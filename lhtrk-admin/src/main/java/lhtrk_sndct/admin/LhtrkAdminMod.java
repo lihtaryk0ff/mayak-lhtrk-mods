@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.placeholders.LhtrkPlaceholdersMod;
+import lhtrk_sndct.portals.LhtrkPortalsMod;
 import lhtrk_sndct.sleep.LhtrkNightSkipperMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -142,6 +143,7 @@ public class LhtrkAdminMod implements ModInitializer {
                         LhtrkAfkMod.reloadConfig();
                         LhtrkNightSkipperMod.reloadConfig();
                         LhtrkPlaceholdersMod.reloadConfig();
+                        LhtrkPortalsMod.reloadConfig();
                         reloadAdminConfig();
                         RestartScheduler.reloadConfig(LOGGER);
                         ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_portals",
+  "version": "${version}",
+  "name": "LHTRK sndct Portals",
+  "description": "Кастомні портали між світами з підтримкою доступів Гість/Гравець для LHTRK sndct",
+  "authors": [
+    "lihtaryk"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "lhtrk_sndct.portals.LhtrkPortalsMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~26.3",
+    "java": ">=21",
+    "fabric-api": "*",
+    "lhtrk_access": "*"
+  }
+}

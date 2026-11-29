@@ -21,6 +21,7 @@
     "lhtrk_access": "*",
     "lhtrk_afk": "*",
     "lhtrk_night_skipper": "*",
-    "lhtrk_placeholders": "*"
+    "lhtrk_placeholders": "*",
+    "lhtrk_portals": "*"
   }
 }

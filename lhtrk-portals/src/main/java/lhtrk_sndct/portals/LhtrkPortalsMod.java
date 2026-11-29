@@ -1,0 +1,413 @@
+package lhtrk_sndct.portals;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import lhtrk_sndct.access.LhtrkAccessMod;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public class LhtrkPortalsMod implements ModInitializer {
+    public static final String MOD_ID = "lhtrk_portals";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final long PORTAL_COOLDOWN_MS = 3000L;
+    private static final long GUEST_MSG_COOLDOWN_MS = 2500L;
+
+    private static Path configPath;
+    private static PortalsConfig config = new PortalsConfig();
+
+    private static final Map<UUID, Long> TELEPORT_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> GUEST_DENY_COOLDOWNS = new HashMap<>();
+
+    public static class PortalsConfig {
+        public String msgTeleported = "✦ Переміщення через портал...";
+        public String msgGuestDenied = "◇ Цей портал відкритий лише з доступом Гравця!";
+        public List<PortalEntry> portals = new ArrayList<>();
+    }
+
+    public static class PortalEntry {
+        public String name;
+        public String sourceDim;
+        public double minX;
+        public double minY;
+        public double minZ;
+        public double maxX;
+        public double maxY;
+        public double maxZ;
+        public String targetDim;
+        public double targetX;
+        public double targetY;
+        public double targetZ;
+        public float targetYaw;
+        public float targetPitch;
+        public String particleColor = "#00F5D4";
+        public boolean requirePlayer = true;
+        public boolean showParticles = true;
+    }
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_portals.json");
+            reloadConfig();
+        });
+
+        ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            dispatcher.register(Commands.literal("portal")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .then(Commands.literal("create")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .executes(ctx -> createPortal(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), 1.25, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))
+                                    .then(Commands.argument("radius", DoubleArgumentType.doubleArg(0.5, 10.0))
+                                            .executes(ctx -> createPortal(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), DoubleArgumentType.getDouble(ctx, "radius"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("target")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .executes(ctx -> setPortalTarget(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                    .then(Commands.literal("color")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("hex", StringArgumentType.greedyString())
+                                            .executes(ctx -> setPortalColor(StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "hex").trim(), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("guest")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("allowed", BoolArgumentType.bool())
+                                            .executes(ctx -> setPortalGuest(StringArgumentType.getString(ctx, "name"), BoolArgumentType.getBool(ctx, "allowed"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("remove")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .executes(ctx -> removePortal(StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                    .then(Commands.literal("list")
+                            .executes(ctx -> {
+                                if (config.portals.isEmpty()) {
+                                    ctx.getSource().sendSuccess(() -> Component.literal("◇ Порталів ще не створено."), false);
+                                } else {
+                                    ctx.getSource().sendSuccess(() -> Component.literal("✦ Портали (" + config.portals.size() + "):").withColor(0x00F5D4), false);
+                                    for (PortalEntry p : config.portals) {
+                                        String info = String.format(" • %s (%s -> %s)", p.name, p.sourceDim, p.targetDim);
+                                        ctx.getSource().sendSuccess(() -> Component.literal(info), false);
+                                    }
+                                }
+                                return 1;
+                            }))
+                    .then(Commands.literal("reload")
+                            .executes(ctx -> {
+                                reloadConfig();
+                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Конфіг порталів перезавантажено (" + config.portals.size() + ").").withColor(0x00F5D4), true);
+                                return 1;
+                            })));
+        });
+
+        LOGGER.info("Модуль LHTRK sndct Portals завантажено!");
+    }
+
+    private void onServerTick(MinecraftServer server) {
+        if (config.portals.isEmpty()) return;
+
+        int tick = server.getTickCount();
+        boolean checkTeleport = (tick % 2 == 0);
+        boolean spawnParticles = (tick % 4 == 0);
+        if (!checkTeleport && !spawnParticles) return;
+
+        long now = System.currentTimeMillis();
+
+        for (PortalEntry portal : config.portals) {
+            ServerLevel sourceLevel = resolveLevel(server, portal.sourceDim);
+            if (sourceLevel == null || sourceLevel.players().isEmpty()) continue;
+
+            AABB box = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ);
+            boolean playerNearby = false;
+
+            for (ServerPlayer player : sourceLevel.players()) {
+                double distSq = player.distanceToSqr((portal.minX + portal.maxX) * 0.5, (portal.minY + portal.maxY) * 0.5, (portal.minZ + portal.maxZ) * 0.5);
+                if (distSq <= 1024.0) { // 32 блоки
+                    playerNearby = true;
+                }
+
+                if (!checkTeleport) continue;
+                if (!player.getBoundingBox().intersects(box)) continue;
+
+                long lastTp = TELEPORT_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+                if (now - lastTp < PORTAL_COOLDOWN_MS) continue;
+
+                if (portal.requirePlayer && !LhtrkAccessMod.isFullPlayer(player)) {
+                    handleGuestDeny(player, portal, now);
+                    continue;
+                }
+
+                ServerLevel targetLevel = resolveLevel(server, portal.targetDim);
+                if (targetLevel == null) continue;
+
+                TELEPORT_COOLDOWNS.put(player.getUUID(), now);
+                player.teleportTo(
+                        targetLevel,
+                        portal.targetX,
+                        portal.targetY,
+                        portal.targetZ,
+                        Set.of(),
+                        portal.targetYaw,
+                        portal.targetPitch,
+                        true
+                );
+                if (!config.msgTeleported.isEmpty()) {
+                    player.sendSystemMessage(Component.literal(config.msgTeleported).withColor(0x00F5D4), true);
+                }
+                player.connection.send(new ClientboundSoundPacket(
+                        BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.ENDERMAN_TELEPORT),
+                        SoundSource.PLAYERS,
+                        portal.targetX, portal.targetY, portal.targetZ,
+                        0.65F, 1.15F,
+                        targetLevel.getRandom().nextLong()
+                ));
+                targetLevel.sendParticles(ParticleTypes.END_ROD, portal.targetX, portal.targetY + 1.0, portal.targetZ, 12, 0.35, 0.5, 0.35, 0.04);
+            }
+
+            if (spawnParticles && portal.showParticles && playerNearby) {
+                spawnPortalParticles(sourceLevel, portal, tick);
+            }
+        }
+    }
+
+    private static void handleGuestDeny(ServerPlayer player, PortalEntry portal, long now) {
+        long lastMsg = GUEST_DENY_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastMsg >= GUEST_MSG_COOLDOWN_MS) {
+            GUEST_DENY_COOLDOWNS.put(player.getUUID(), now);
+            player.sendSystemMessage(Component.literal(config.msgGuestDenied).withColor(0xFF2A85));
+            player.connection.send(new ClientboundSoundPacket(
+                    SoundEvents.NOTE_BLOCK_BASS,
+                    SoundSource.BLOCKS,
+                    player.getX(), player.getY(), player.getZ(),
+                    0.8F, 0.5F,
+                    player.level().getRandom().nextLong()
+            ));
+        }
+    }
+
+    private static void spawnPortalParticles(ServerLevel level, PortalEntry portal, int tick) {
+        int rgb = parseHexColor(portal.particleColor);
+        DustParticleOptions dust = new DustParticleOptions(rgb, 1.25F);
+        var rand = level.getRandom();
+
+        for (int i = 0; i < 3; i++) {
+            double x = portal.minX + rand.nextDouble() * Math.max(0.2, portal.maxX - portal.minX);
+            double y = portal.minY + rand.nextDouble() * Math.max(0.5, portal.maxY - portal.minY);
+            double z = portal.minZ + rand.nextDouble() * Math.max(0.2, portal.maxZ - portal.minZ);
+            level.sendParticles(dust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
+        }
+
+        if (tick % 12 == 0) {
+            double cx = (portal.minX + portal.maxX) * 0.5;
+            double cy = (portal.minY + portal.maxY) * 0.5;
+            double cz = (portal.minZ + portal.maxZ) * 0.5;
+            level.sendParticles(ParticleTypes.END_ROD, cx, cy, cz, 1, 0.35, 0.5, 0.35, 0.01);
+        }
+    }
+
+    private static int createPortal(ServerPlayer player, String name, double radius,
+                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                    java.util.function.Consumer<Component> err) {
+        if (findPortal(name) != null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' вже існує."));
+            return 0;
+        }
+        String srcDim = player.level().dimension().identifier().toString();
+        PortalEntry entry = new PortalEntry();
+        entry.name = name;
+        entry.sourceDim = srcDim;
+        entry.minX = Math.round((player.getX() - radius) * 100.0) / 100.0;
+        entry.minY = Math.round((player.getY() - 0.2) * 100.0) / 100.0;
+        entry.minZ = Math.round((player.getZ() - radius) * 100.0) / 100.0;
+        entry.maxX = Math.round((player.getX() + radius) * 100.0) / 100.0;
+        entry.maxY = Math.round((player.getY() + 2.8) * 100.0) / 100.0;
+        entry.maxZ = Math.round((player.getZ() + radius) * 100.0) / 100.0;
+
+        // Дефолтна точка прибуття: якщо стоїмо в Маяку — у Великі Землі, і навпаки
+        if (srcDim.equals("mayak:mayak")) {
+            entry.targetDim = "minecraft:overworld";
+            ServerLevel ow = player.level().getServer().getLevel(Level.OVERWORLD);
+            if (ow != null) {
+                var pos = ow.getLevelData().getRespawnData().pos();
+                entry.targetX = pos.getX() + 0.5;
+                entry.targetY = pos.getY();
+                entry.targetZ = pos.getZ() + 0.5;
+            }
+        } else {
+            entry.targetDim = "mayak:mayak";
+            entry.targetX = LhtrkAccessMod.getMayakSpawnX();
+            entry.targetY = LhtrkAccessMod.getMayakSpawnY();
+            entry.targetZ = LhtrkAccessMod.getMayakSpawnZ();
+        }
+
+        config.portals.add(entry);
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Портал '" + name + "' створено! Тепер стань у точці прибуття й пропиши /portal target " + name)
+                .withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int setPortalTarget(ServerPlayer player, String name,
+                                       java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                       java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.targetDim = player.level().dimension().identifier().toString();
+        entry.targetX = Math.round(player.getX() * 100.0) / 100.0;
+        entry.targetY = Math.round(player.getY() * 100.0) / 100.0;
+        entry.targetZ = Math.round(player.getZ() * 100.0) / 100.0;
+        entry.targetYaw = player.getYRot();
+        entry.targetPitch = player.getXRot();
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Точку прибуття для '" + name + "' оновлено (" + entry.targetDim + ").").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int setPortalColor(String name, String hex,
+                                      java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                      java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.particleColor = hex.startsWith("#") ? hex : ("#" + hex);
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Колір порталу '" + name + "' змінено на " + entry.particleColor).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int setPortalGuest(String name, boolean allowed,
+                                      java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                      java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.requirePlayer = !allowed;
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Доступ Гостей для '" + name + "': " + (allowed ? "дозволено" : "заборонено")).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int removePortal(String name,
+                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                    java.util.function.Consumer<Component> err) {
+        boolean removed = config.portals.removeIf(p -> p.name.equalsIgnoreCase(name));
+        if (!removed) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        saveConfig();
+        ok.accept(() -> Component.literal("◇ Портал '" + name + "' видалено.").withColor(0xFF2A85), true);
+        return 1;
+    }
+
+    private static PortalEntry findPortal(String name) {
+        for (PortalEntry p : config.portals) {
+            if (p.name.equalsIgnoreCase(name)) return p;
+        }
+        return null;
+    }
+
+    private static List<String> getPortalNames() {
+        return config.portals.stream().map(p -> p.name).toList();
+    }
+
+    private static ServerLevel resolveLevel(MinecraftServer server, String dimId) {
+        Identifier id = Identifier.tryParse(dimId);
+        if (id == null) return null;
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, id));
+    }
+
+    private static int parseHexColor(String hex) {
+        try {
+            String clean = hex.startsWith("#") ? hex.substring(1) : hex;
+            return Integer.parseInt(clean, 16) & 0xFFFFFF;
+        } catch (Exception e) {
+            return 0x00F5D4;
+        }
+    }
+
+    private static boolean serverIsOp(MinecraftServer server, String name) {
+        if (server == null) return false;
+        for (String opName : server.getPlayerList().getOps().getUserList()) {
+            if (opName.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static synchronized void reloadConfig() {
+        if (configPath == null) return;
+        if (!Files.exists(configPath)) {
+            saveConfig();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
+            PortalsConfig loaded = GSON.fromJson(reader, PortalsConfig.class);
+            if (loaded != null) {
+                if (loaded.portals == null) loaded.portals = new ArrayList<>();
+                config = loaded;
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка читання config/lhtrk_portals.json", e);
+        }
+    }
+
+    private static synchronized void saveConfig() {
+        if (configPath == null) return;
+        try {
+            Files.createDirectories(configPath.getParent());
+            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+                GSON.toJson(config, writer);
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка запису config/lhtrk_portals.json", e);
+        }
+    }
+}

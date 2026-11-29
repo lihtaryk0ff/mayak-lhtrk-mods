@@ -3,4 +3,5 @@ dependencies {
     implementation project(':lhtrk-afk')
     implementation project(':lhtrk-night-skipper')
     implementation project(':lhtrk-placeholders')
+    implementation project(':lhtrk-portals')
 }

@@ -26,6 +26,9 @@
 ### lhtrk-placeholders
 Плейсхолдери для `placeholder-api`: `%lhtrk:playtime_ua%`, `%lhtrk:sub_badge%`, `%lhtrk:role_hover%`, `%lhtrk:world_ua%`, `%lhtrk:advancements%`, `%lhtrk:afk_badge%`, `%lhtrk:online_players%`.
 
+### lhtrk-portals
+Зони порталів з партиклами, телепортацією між світами та обмеженням для гостей. Адмін-команди `/portal create <name> [radius]`, `/portal target <name>`, `/portal color <name> <hex>`, `/portal guest <name> <allowed>`, `/portal remove <name>`, `/portal list`, `/portal reload`.
+
 ## Ресурс-пак
 
 У папці `resourcepack/` лежать ресурси для клієнта під `pack_format: 97`: логотип Маяка в шапці табу (`\uE001`), іконка `server-icon.png` і українська локалізація для BlazeandCave's Advancements Pack.
