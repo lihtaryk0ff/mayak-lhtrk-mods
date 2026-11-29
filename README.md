@@ -10,6 +10,8 @@
 Команди:
 - `/sub <player>` та `/unsub <player>` видають або забирають доступ Гравця (OP/консоль)
 - `/media <player>` (`/md`) та `/unmedia <player>` (`/unmd`) видають або знімають статус Медіа (OP/консоль)
+- `/media link <player> <twitch|youtube> <channel>` та `/media unlink <player> <twitch|youtube>` прив'язують Twitch/YouTube для автооголошення стрімів (OP/консоль)
+- `/stream <twitch|youtube> <channel>` та `/stream off <twitch|youtube>` дозволяють Медіа-гравцю самому прив'язати свій стрім
 - `/sublist` (`/sl`) та `/medialist` (`/ml`) показують списки Гравців і Медіа (OP/консоль)
 - `/subreload` (`/sr`) перечитує `subscribers.json` та `media.json` з диска (OP/консоль)
 - `/k <target>` примусово вбиває гравця в обхід захисту Гостя (OP/консоль)

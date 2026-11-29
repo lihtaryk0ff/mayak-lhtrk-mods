@@ -116,6 +116,13 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgUnsubRevoked = "◇ Твій доступ змінено на Гостя. Відкритий лише МАЯК.";
         public String msgMediaGranted = "★ Тобі надано статус Медіа! Дозволено будівництво та всі світи.";
         public String msgMediaRevoked = "◇ Твій статус Медіа знято.";
+        public boolean streamCheckEnabled = true;
+        public int streamCheckIntervalSeconds = 60;
+        public String twitchClientId = "";
+        public String twitchClientSecret = "";
+        public String msgStreamLivePrefix = "🔴 [LIVE] ";
+        public String msgStreamLiveBody = "{player} зараз стрімить на {platform}! ";
+        public String msgStreamOpenLabel = "[Дивитись стрім]";
     }
 
     public static class MayakSpawnConfig {
@@ -135,6 +142,8 @@ public class LhtrkAccessMod implements ModInitializer {
         public String name;
         public String created;
         public String source;
+        public String twitch = "";
+        public String youtube = "";
 
         public SubscriberEntry(String uuid, String name, String created, String source) {
             this.uuid = uuid;
@@ -159,12 +168,18 @@ public class LhtrkAccessMod implements ModInitializer {
             if (isFullPlayer(player)) {
                 updateUuidAndNameOnJoin(player);
                 player.removeEffect(MobEffects.MINING_FATIGUE);
+                if (isMedia(player)) {
+                    MediaStreamTracker.checkOnJoin(server, player, accessConfig, getMediaEntry(player));
+                }
             } else {
                 player.removeTag("subscriber");
                 applyGuestFatigue(player);
                 pacifyMobsAroundGuest(player);
             }
         });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                MediaStreamTracker.onDisconnect(handler.getPlayer().getUUID()));
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
@@ -274,6 +289,10 @@ public class LhtrkAccessMod implements ModInitializer {
                     }
                 }
             }
+
+            if (tickCount % 20 == 0) {
+                MediaStreamTracker.tick(server, accessConfig, List.copyOf(MEDIA_WHITELIST));
+            }
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
@@ -372,6 +391,30 @@ public class LhtrkAccessMod implements ModInitializer {
             for (String cmd : new String[]{"media", "md"}) {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.literal("link")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                        .then(Commands.argument("platform", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .then(Commands.argument("channel", StringArgumentType.greedyString())
+                                                        .executes(ctx -> {
+                                                            String targetName = StringArgumentType.getString(ctx, "player");
+                                                            String platform = StringArgumentType.getString(ctx, "platform");
+                                                            String channel = StringArgumentType.getString(ctx, "channel");
+                                                            return handleMediaLink(ctx.getSource().getServer(), targetName, platform, channel, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                                        })))))
+                        .then(Commands.literal("unlink")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                        .then(Commands.argument("platform", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .executes(ctx -> {
+                                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                                    String platform = StringArgumentType.getString(ctx, "platform");
+                                                    return handleMediaLink(ctx.getSource().getServer(), targetName, platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                                }))))
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
@@ -399,6 +442,26 @@ public class LhtrkAccessMod implements ModInitializer {
                                     return 1;
                                 })));
             }
+
+            dispatcher.register(Commands.literal("stream")
+                    .requires(source -> source.getEntity() instanceof ServerPlayer sp && isMedia(sp))
+                    .then(Commands.literal("off")
+                            .then(Commands.argument("platform", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                    .executes(ctx -> {
+                                        ServerPlayer self = ctx.getSource().getPlayerOrException();
+                                        String platform = StringArgumentType.getString(ctx, "platform");
+                                        return handleMediaLink(ctx.getSource().getServer(), self.getName().getString(), platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                    })))
+                    .then(Commands.argument("platform", StringArgumentType.word())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                            .then(Commands.argument("channel", StringArgumentType.greedyString())
+                                    .executes(ctx -> {
+                                        ServerPlayer self = ctx.getSource().getPlayerOrException();
+                                        String platform = StringArgumentType.getString(ctx, "platform");
+                                        String channel = StringArgumentType.getString(ctx, "channel");
+                                        return handleMediaLink(ctx.getSource().getServer(), self.getName().getString(), platform, channel, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                    }))));
 
             for (String cmd : new String[]{"unmedia", "unmd"}) {
                 dispatcher.register(Commands.literal(cmd)
@@ -436,7 +499,12 @@ public class LhtrkAccessMod implements ModInitializer {
                         if (MEDIA_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Медіа (media.json) порожній."), false);
                         } else {
-                            String names = String.join(", ", MEDIA_WHITELIST.stream().map(s -> s.name).toList());
+                            String names = String.join(", ", MEDIA_WHITELIST.stream().map(s -> {
+                                List<String> tags = new ArrayList<>();
+                                if (s.twitch != null && !s.twitch.isEmpty()) tags.add("TTV:" + s.twitch);
+                                if (s.youtube != null && !s.youtube.isEmpty()) tags.add("YT:" + s.youtube);
+                                return tags.isEmpty() ? s.name : (s.name + " [" + String.join(", ", tags) + "]");
+                            }).toList());
                             ctx.getSource().sendSuccess(() -> Component.literal("★ Медіа (" + MEDIA_WHITELIST.size() + "): ")
                                     .append(Component.literal(names).withColor(0xC77DFF)), false);
                         }
@@ -670,6 +738,59 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         }
         return changed;
+    }
+
+    private static synchronized SubscriberEntry getMediaEntry(ServerPlayer player) {
+        String uuid = player.getUUID().toString();
+        String name = player.getName().getString();
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if ((!entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static synchronized int handleMediaLink(MinecraftServer server, String targetName, String platform, String rawChannel,
+                                                      java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                                      java.util.function.Consumer<Component> err) {
+        String plat = platform.toLowerCase();
+        if (!plat.equals("twitch") && !plat.equals("youtube")) {
+            err.accept(Component.literal("◇ Платформа має бути twitch або youtube."));
+            return 0;
+        }
+        ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+        String uuid = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+        SubscriberEntry target = null;
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if (entry.name.equalsIgnoreCase(targetName) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))) {
+                target = entry;
+                break;
+            }
+        }
+        if (target == null) {
+            err.accept(Component.literal("◇ Гравця '" + targetName + "' не знайдено у списку Медіа."));
+            return 0;
+        }
+        if (plat.equals("twitch")) {
+            target.twitch = MediaStreamTracker.normalizeTwitch(rawChannel);
+        } else {
+            target.youtube = MediaStreamTracker.normalizeYouTube(rawChannel);
+        }
+        saveMedia();
+
+        String resolvedName = target.name;
+        String val = plat.equals("twitch") ? target.twitch : target.youtube;
+        String displayPlat = plat.equals("twitch") ? "Twitch" : "YouTube";
+        if (val.isEmpty()) {
+            ok.accept(() -> Component.literal("◇ Прив'язку " + displayPlat + " для " + resolvedName + " знято.").withColor(0xFF2A85), true);
+        } else {
+            ok.accept(() -> Component.literal("★ Для " + resolvedName + " прив'язано " + displayPlat + ": " + val).withColor(0xC77DFF), true);
+            if (onlinePlayer != null) {
+                MediaStreamTracker.checkOnJoin(server, onlinePlayer, accessConfig, target);
+            }
+        }
+        return 1;
     }
 
     private static synchronized void loadMedia() {
