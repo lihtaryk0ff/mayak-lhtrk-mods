@@ -12,6 +12,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -56,6 +57,9 @@ public class LhtrkPortalsMod implements ModInitializer {
 
     private static final Map<UUID, Long> TELEPORT_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> GUEST_DENY_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, BlockPos> POS1_MAP = new HashMap<>();
+    private static final Map<UUID, BlockPos> POS2_MAP = new HashMap<>();
+    private static final Map<UUID, String> POS_DIM_MAP = new HashMap<>();
 
     public static class PortalsConfig {
         public String msgTeleported = "✦ Переміщення через портал...";
@@ -96,6 +100,17 @@ public class LhtrkPortalsMod implements ModInitializer {
             for (String cmd : new String[]{"portal", "pt"}) {
                 dispatcher.register(Commands.literal(cmd)
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .then(Commands.literal("pos1")
+                            .executes(ctx -> setCornerPos(ctx.getSource().getPlayerOrException(), true, ctx.getSource()::sendSuccess)))
+                    .then(Commands.literal("pos2")
+                            .executes(ctx -> setCornerPos(ctx.getSource().getPlayerOrException(), false, ctx.getSource()::sendSuccess)))
+                    .then(Commands.literal("box")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .executes(ctx -> createBoxPortal(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                    .then(Commands.literal("setbox")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .executes(ctx -> resizeBoxPortal(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
                     .then(Commands.literal("create")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .executes(ctx -> createPortal(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), 1.25, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))
@@ -231,10 +246,15 @@ public class LhtrkPortalsMod implements ModInitializer {
         DustParticleOptions dust = new DustParticleOptions(rgb, 1.25F);
         var rand = level.getRandom();
 
-        for (int i = 0; i < 3; i++) {
-            double x = portal.minX + rand.nextDouble() * Math.max(0.2, portal.maxX - portal.minX);
-            double y = portal.minY + rand.nextDouble() * Math.max(0.5, portal.maxY - portal.minY);
-            double z = portal.minZ + rand.nextDouble() * Math.max(0.2, portal.maxZ - portal.minZ);
+        double dx = Math.max(0.2, portal.maxX - portal.minX);
+        double dy = Math.max(0.5, portal.maxY - portal.minY);
+        double dz = Math.max(0.2, portal.maxZ - portal.minZ);
+        int count = Math.max(3, Math.min(14, (int) Math.round(dx * dy * dz * 0.7)));
+
+        for (int i = 0; i < count; i++) {
+            double x = portal.minX + rand.nextDouble() * dx;
+            double y = portal.minY + rand.nextDouble() * dy;
+            double z = portal.minZ + rand.nextDouble() * dz;
             level.sendParticles(dust, x, y, z, 1, 0.0, 0.0, 0.0, 0.0);
         }
 
@@ -243,6 +263,108 @@ public class LhtrkPortalsMod implements ModInitializer {
             double cy = (portal.minY + portal.maxY) * 0.5;
             double cz = (portal.minZ + portal.maxZ) * 0.5;
             level.sendParticles(ParticleTypes.END_ROD, cx, cy, cz, 1, 0.35, 0.5, 0.35, 0.01);
+        }
+    }
+
+    private static int setCornerPos(ServerPlayer player, boolean first,
+                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok) {
+        UUID uuid = player.getUUID();
+        String dim = player.level().dimension().identifier().toString();
+        String prevDim = POS_DIM_MAP.get(uuid);
+        if (prevDim != null && !prevDim.equals(dim)) {
+            POS1_MAP.remove(uuid);
+            POS2_MAP.remove(uuid);
+        }
+        POS_DIM_MAP.put(uuid, dim);
+
+        BlockPos pos = player.blockPosition();
+        if (first) {
+            POS1_MAP.put(uuid, pos);
+        } else {
+            POS2_MAP.put(uuid, pos);
+        }
+        String label = first ? "pos1" : "pos2";
+        String coords = pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
+        ok.accept(() -> Component.literal("✦ Точку " + label + " встановлено: " + coords + " (" + dim + ")")
+                .withColor(0x00F5D4), false);
+        return 1;
+    }
+
+    private static int createBoxPortal(ServerPlayer player, String name,
+                                       java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                       java.util.function.Consumer<Component> err) {
+        if (findPortal(name) != null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' вже існує."));
+            return 0;
+        }
+        UUID uuid = player.getUUID();
+        BlockPos p1 = POS1_MAP.get(uuid);
+        BlockPos p2 = POS2_MAP.get(uuid);
+        String dim = POS_DIM_MAP.get(uuid);
+        if (p1 == null || p2 == null || dim == null) {
+            err.accept(Component.literal("◇ Спочатку задай обидва кути: /pt pos1 і /pt pos2."));
+            return 0;
+        }
+        PortalEntry entry = new PortalEntry();
+        entry.name = name;
+        entry.sourceDim = dim;
+        applyBoxBounds(entry, p1, p2);
+        applyDefaultTarget(player, dim, entry);
+
+        config.portals.add(entry);
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Рамковий портал '" + name + "' створено! Тепер стань у точці прибуття й пропиши /pt target " + name)
+                .withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int resizeBoxPortal(ServerPlayer player, String name,
+                                       java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                       java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        UUID uuid = player.getUUID();
+        BlockPos p1 = POS1_MAP.get(uuid);
+        BlockPos p2 = POS2_MAP.get(uuid);
+        String dim = POS_DIM_MAP.get(uuid);
+        if (p1 == null || p2 == null || dim == null) {
+            err.accept(Component.literal("◇ Спочатку задай обидва кути: /pt pos1 і /pt pos2."));
+            return 0;
+        }
+        entry.sourceDim = dim;
+        applyBoxBounds(entry, p1, p2);
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Межі порталу '" + name + "' оновлено за pos1/pos2 (" + dim + ").").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static void applyBoxBounds(PortalEntry entry, BlockPos p1, BlockPos p2) {
+        entry.minX = Math.min(p1.getX(), p2.getX());
+        entry.minY = Math.min(p1.getY(), p2.getY());
+        entry.minZ = Math.min(p1.getZ(), p2.getZ());
+        entry.maxX = Math.max(p1.getX(), p2.getX()) + 1.0;
+        entry.maxY = Math.max(p1.getY(), p2.getY()) + 1.0;
+        entry.maxZ = Math.max(p1.getZ(), p2.getZ()) + 1.0;
+    }
+
+    private static void applyDefaultTarget(ServerPlayer player, String srcDim, PortalEntry entry) {
+        if (srcDim.equals("mayak:mayak")) {
+            entry.targetDim = "minecraft:overworld";
+            ServerLevel ow = player.level().getServer().getLevel(Level.OVERWORLD);
+            if (ow != null) {
+                var pos = ow.getLevelData().getRespawnData().pos();
+                entry.targetX = pos.getX() + 0.5;
+                entry.targetY = pos.getY();
+                entry.targetZ = pos.getZ() + 0.5;
+            }
+        } else {
+            entry.targetDim = "mayak:mayak";
+            entry.targetX = LhtrkAccessMod.getMayakSpawnX();
+            entry.targetY = LhtrkAccessMod.getMayakSpawnY();
+            entry.targetZ = LhtrkAccessMod.getMayakSpawnZ();
         }
     }
 
@@ -263,23 +385,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         entry.maxX = Math.round((player.getX() + radius) * 100.0) / 100.0;
         entry.maxY = Math.round((player.getY() + 2.8) * 100.0) / 100.0;
         entry.maxZ = Math.round((player.getZ() + radius) * 100.0) / 100.0;
-
-        // Дефолтна точка прибуття: якщо стоїмо в Маяку — у Великі Землі, і навпаки
-        if (srcDim.equals("mayak:mayak")) {
-            entry.targetDim = "minecraft:overworld";
-            ServerLevel ow = player.level().getServer().getLevel(Level.OVERWORLD);
-            if (ow != null) {
-                var pos = ow.getLevelData().getRespawnData().pos();
-                entry.targetX = pos.getX() + 0.5;
-                entry.targetY = pos.getY();
-                entry.targetZ = pos.getZ() + 0.5;
-            }
-        } else {
-            entry.targetDim = "mayak:mayak";
-            entry.targetX = LhtrkAccessMod.getMayakSpawnX();
-            entry.targetY = LhtrkAccessMod.getMayakSpawnY();
-            entry.targetZ = LhtrkAccessMod.getMayakSpawnZ();
-        }
+        applyDefaultTarget(player, srcDim, entry);
 
         config.portals.add(entry);
         saveConfig();
