@@ -69,52 +69,58 @@ public class LhtrkAdminMod implements ModInitializer {
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            dispatcher.register(Commands.literal("mayak")
-                    .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
-                    .executes(ctx -> {
-                        ServerPlayer self = ctx.getSource().getPlayerOrException();
-                        teleportToDimensionSpawn(self, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
-                        return 1;
-                    })
-                    .then(Commands.argument("target", EntityArgument.player())
-                            .executes(ctx -> {
-                                ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
-                                teleportToDimensionSpawn(target, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
-                                ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
-                                        .append(Component.literal(target.getName().getString()).withColor(0x00F5D4))
-                                        .append(" телепортовано у світ Маяк."), true);
-                                return 1;
-                            })));
+            for (String cmd : new String[]{"mayak", "mk"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> {
+                            ServerPlayer self = ctx.getSource().getPlayerOrException();
+                            teleportToDimensionSpawn(self, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
+                            return 1;
+                        })
+                        .then(Commands.argument("target", EntityArgument.player())
+                                .executes(ctx -> {
+                                    ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
+                                    teleportToDimensionSpawn(target, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
+                                            .append(Component.literal(target.getName().getString()).withColor(0x00F5D4))
+                                            .append(" телепортовано у світ Маяк."), true);
+                                    return 1;
+                                })));
+            }
 
-            dispatcher.register(Commands.literal("overworld")
-                    .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
-                    .executes(ctx -> {
-                        ServerPlayer self = ctx.getSource().getPlayerOrException();
-                        teleportToDimensionSpawn(self, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
-                        return 1;
-                    })
-                    .then(Commands.argument("target", EntityArgument.player())
-                            .executes(ctx -> {
-                                ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
-                                teleportToDimensionSpawn(target, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
-                                ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
-                                        .append(Component.literal(target.getName().getString()).withColor(0x55FF55))
-                                        .append(" телепортовано у Великі Землі."), true);
-                                return 1;
-                            })));
+            for (String cmd : new String[]{"overworld", "ow"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> {
+                            ServerPlayer self = ctx.getSource().getPlayerOrException();
+                            teleportToDimensionSpawn(self, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
+                            return 1;
+                        })
+                        .then(Commands.argument("target", EntityArgument.player())
+                                .executes(ctx -> {
+                                    ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
+                                    teleportToDimensionSpawn(target, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
+                                            .append(Component.literal(target.getName().getString()).withColor(0x55FF55))
+                                            .append(" телепортовано у Великі Землі."), true);
+                                    return 1;
+                                })));
+            }
 
-            dispatcher.register(Commands.literal("setmayakspawn")
-                    .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
-                    .executes(ctx -> {
-                        ServerPlayer self = ctx.getSource().getPlayerOrException();
-                        LhtrkAccessMod.setMayakSpawn(self.getX(), self.getY(), self.getZ());
-                        String coords = String.format(Locale.ROOT, "%.2f, %.2f, %.2f", self.getX(), self.getY(), self.getZ());
-                        ctx.getSource().sendSuccess(() -> Component.literal("✦ Спавн Маяка оновлено: ")
-                                .append(Component.literal(coords).withColor(0x00F5D4)), true);
-                        return 1;
-                    }));
+            for (String cmd : new String[]{"setmayakspawn", "sms"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> {
+                            ServerPlayer self = ctx.getSource().getPlayerOrException();
+                            LhtrkAccessMod.setMayakSpawn(self.getX(), self.getY(), self.getZ());
+                            String coords = String.format(Locale.ROOT, "%.2f, %.2f, %.2f", self.getX(), self.getY(), self.getZ());
+                            ctx.getSource().sendSuccess(() -> Component.literal("✦ Спавн Маяка оновлено: ")
+                                    .append(Component.literal(coords).withColor(0x00F5D4)), true);
+                            return 1;
+                        }));
+            }
 
-            for (String cmdName : new String[]{"techrestart", "trestart"}) {
+            for (String cmdName : new String[]{"techrestart", "trestart", "tr"}) {
                 dispatcher.register(Commands.literal(cmdName)
                         .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
                         .executes(ctx -> {
@@ -137,29 +143,33 @@ public class LhtrkAdminMod implements ModInitializer {
                                 })));
             }
 
-            dispatcher.register(Commands.literal("lhtrkreload")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
-                    .executes(ctx -> {
-                        LhtrkAccessMod.reloadConfig();
-                        LhtrkAfkMod.reloadConfig();
-                        LhtrkNightSkipperMod.reloadConfig();
-                        LhtrkPlaceholdersMod.reloadConfig();
-                        LhtrkPortalsMod.reloadConfig();
-                        LhtrkMilestonesMod.reloadConfig();
-                        reloadAdminConfig();
-                        RestartScheduler.reloadConfig(LOGGER);
-                        ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);
-                        return 1;
-                    }));
+            for (String cmd : new String[]{"lhtrkreload", "lr"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> {
+                            LhtrkAccessMod.reloadConfig();
+                            LhtrkAfkMod.reloadConfig();
+                            LhtrkNightSkipperMod.reloadConfig();
+                            LhtrkPlaceholdersMod.reloadConfig();
+                            LhtrkPortalsMod.reloadConfig();
+                            LhtrkMilestonesMod.reloadConfig();
+                            reloadAdminConfig();
+                            RestartScheduler.reloadConfig(LOGGER);
+                            ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);
+                            return 1;
+                        }));
+            }
 
-            dispatcher.register(Commands.literal("fixmayakmap")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
-                    .executes(ctx -> fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, 32))
-                    .then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 64))
-                            .executes(ctx -> {
-                                int radius = IntegerArgumentType.getInteger(ctx, "radiusChunks");
-                                return fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, radius);
-                            })));
+            for (String cmd : new String[]{"fixmayakmap", "fmm"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, 32))
+                        .then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 64))
+                                .executes(ctx -> {
+                                    int radius = IntegerArgumentType.getInteger(ctx, "radiusChunks");
+                                    return fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, radius);
+                                })));
+            }
         });
 
         LOGGER.info("Модуль LHTRK sndct Admin завантажено!");

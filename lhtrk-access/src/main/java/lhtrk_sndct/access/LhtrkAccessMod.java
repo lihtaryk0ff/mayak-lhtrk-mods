@@ -91,7 +91,9 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z");
     private static final List<SubscriberEntry> PLAYERS_WHITELIST = new ArrayList<>();
+    private static final List<SubscriberEntry> MEDIA_WHITELIST = new ArrayList<>();
     private static Path subscribersFilePath;
+    private static Path mediaFilePath;
     private static Path mayakSpawnConfigPath;
     private static Path accessConfigPath;
     private static AccessConfig accessConfig = new AccessConfig();
@@ -112,6 +114,8 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgStuckSuccess = "✦ Тебе повернуто на точку спавну МАЯКА!";
         public String msgSubGranted = "✦ Тобі відкрито доступ Гравця! Дозволено будівництво та всі світи.";
         public String msgUnsubRevoked = "◇ Твій доступ змінено на Гостя. Відкритий лише МАЯК.";
+        public String msgMediaGranted = "★ Тобі надано статус Медіа! Дозволено будівництво та всі світи.";
+        public String msgMediaRevoked = "◇ Твій статус Медіа знято.";
     }
 
     public static class MayakSpawnConfig {
@@ -144,6 +148,7 @@ public class LhtrkAccessMod implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             subscribersFilePath = server.getServerDirectory().resolve("subscribers.json");
+            mediaFilePath = server.getServerDirectory().resolve("media.json");
             mayakSpawnConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_mayak.json");
             accessConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_access.json");
             reloadConfig();
@@ -329,7 +334,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                 return 1;
                             })));
 
-            dispatcher.register(Commands.literal("sublist")
+            var sublistNode = dispatcher.register(Commands.literal("sublist")
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
                     .executes(ctx -> {
                         if (PLAYERS_WHITELIST.isEmpty()) {
@@ -341,11 +346,15 @@ public class LhtrkAccessMod implements ModInitializer {
                         }
                         return 1;
                     }));
+            dispatcher.register(Commands.literal("sl")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(sublistNode.getCommand()));
 
-            dispatcher.register(Commands.literal("subreload")
+            var subreloadNode = dispatcher.register(Commands.literal("subreload")
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
                     .executes(ctx -> {
                         loadSubscribers();
+                        loadMedia();
                         for (ServerPlayer online : ctx.getSource().getServer().getPlayerList().getPlayers()) {
                             if (isFullPlayer(online)) {
                                 online.removeEffect(MobEffects.MINING_FATIGUE);
@@ -353,9 +362,89 @@ public class LhtrkAccessMod implements ModInitializer {
                                 applyGuestFatigue(online);
                             }
                         }
-                        ctx.getSource().sendSuccess(() -> Component.literal("✦ Файл subscribers.json перезавантажено (" + PLAYERS_WHITELIST.size() + " записів)."), true);
+                        ctx.getSource().sendSuccess(() -> Component.literal("✦ Списки subscribers.json (" + PLAYERS_WHITELIST.size() + ") та media.json (" + MEDIA_WHITELIST.size() + ") перезавантажено."), true);
                         return 1;
                     }));
+            dispatcher.register(Commands.literal("sr")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(subreloadNode.getCommand()));
+
+            for (String cmd : new String[]{"media", "md"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    String uuidStr = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+                                    String exactName = onlinePlayer != null ? onlinePlayer.getName().getString() : targetName;
+                                    String adminName = ctx.getSource().getTextName();
+
+                                    if (addMediaEntry(uuidStr, exactName, adminName)) {
+                                        if (onlinePlayer != null) {
+                                            onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaGranted)
+                                                    .withColor(0xC77DFF));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("★ ")
+                                                .append(Component.literal(exactName).withColor(0xC77DFF))
+                                                .append(" отримав статус Медіа (додано у media.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(exactName + " вже має статус Медіа."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            for (String cmd : new String[]{"unmedia", "unmd"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    if (removeMediaEntry(targetName, onlinePlayer != null ? onlinePlayer.getUUID().toString() : "")) {
+                                        if (onlinePlayer != null) {
+                                            if (!isFullPlayer(onlinePlayer)) {
+                                                applyGuestFatigue(onlinePlayer);
+                                                pacifyMobsAroundGuest(onlinePlayer);
+                                            }
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaRevoked)
+                                                    .withColor(0xFF2A85));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
+                                                .append(Component.literal(targetName).withColor(0xFF2A85))
+                                                .append(" втратив статус Медіа (видалено з media.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Медіа."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            var medialistNode = dispatcher.register(Commands.literal("medialist")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(ctx -> {
+                        if (MEDIA_WHITELIST.isEmpty()) {
+                            ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Медіа (media.json) порожній."), false);
+                        } else {
+                            String names = String.join(", ", MEDIA_WHITELIST.stream().map(s -> s.name).toList());
+                            ctx.getSource().sendSuccess(() -> Component.literal("★ Медіа (" + MEDIA_WHITELIST.size() + "): ")
+                                    .append(Component.literal(names).withColor(0xC77DFF)), false);
+                        }
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("ml")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(medialistNode.getCommand()));
 
             dispatcher.register(Commands.literal("stuck")
                     .executes(ctx -> {
@@ -456,9 +545,21 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     public static synchronized boolean isFullPlayer(ServerPlayer player) {
+        return isSubscriber(player) || isMedia(player);
+    }
+
+    public static synchronized boolean isSubscriber(ServerPlayer player) {
+        return matchesList(PLAYERS_WHITELIST, player);
+    }
+
+    public static synchronized boolean isMedia(ServerPlayer player) {
+        return matchesList(MEDIA_WHITELIST, player);
+    }
+
+    private static boolean matchesList(List<SubscriberEntry> list, ServerPlayer player) {
         String uuid = player.getUUID().toString();
         String name = player.getName().getString();
-        for (SubscriberEntry entry : PLAYERS_WHITELIST) {
+        for (SubscriberEntry entry : list) {
             if ((!entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
                 return true;
             }
@@ -547,10 +648,19 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     private static synchronized void updateUuidAndNameOnJoin(ServerPlayer player) {
+        if (syncListOnJoin(PLAYERS_WHITELIST, player)) {
+            saveSubscribers();
+        }
+        if (syncListOnJoin(MEDIA_WHITELIST, player)) {
+            saveMedia();
+        }
+    }
+
+    private static boolean syncListOnJoin(List<SubscriberEntry> list, ServerPlayer player) {
         String uuid = player.getUUID().toString();
         String name = player.getName().getString();
         boolean changed = false;
-        for (SubscriberEntry entry : PLAYERS_WHITELIST) {
+        for (SubscriberEntry entry : list) {
             if (uuid.equalsIgnoreCase(entry.uuid) || name.equalsIgnoreCase(entry.name)) {
                 if (!uuid.equals(entry.uuid) || !name.equals(entry.name)) {
                     entry.uuid = uuid;
@@ -559,8 +669,62 @@ public class LhtrkAccessMod implements ModInitializer {
                 }
             }
         }
-        if (changed) {
-            saveSubscribers();
+        return changed;
+    }
+
+    private static synchronized void loadMedia() {
+        loadWhitelist(mediaFilePath, MEDIA_WHITELIST, "media.json");
+    }
+
+    private static synchronized void saveMedia() {
+        saveWhitelist(mediaFilePath, MEDIA_WHITELIST, "media.json");
+    }
+
+    private static synchronized boolean addMediaEntry(String uuid, String name, String source) {
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if ((!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return false;
+            }
+        }
+        MEDIA_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
+        saveMedia();
+        return true;
+    }
+
+    private static synchronized boolean removeMediaEntry(String name, String uuid) {
+        boolean removed = MEDIA_WHITELIST.removeIf(entry ->
+                entry.name.equalsIgnoreCase(name) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))
+        );
+        if (removed) {
+            saveMedia();
+        }
+        return removed;
+    }
+
+    private static void loadWhitelist(Path path, List<SubscriberEntry> target, String label) {
+        if (path == null) return;
+        target.clear();
+        if (!Files.exists(path)) {
+            saveWhitelist(path, target, label);
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            Type listType = new TypeToken<List<SubscriberEntry>>() {}.getType();
+            List<SubscriberEntry> loaded = GSON.fromJson(reader, listType);
+            if (loaded != null) {
+                target.addAll(loaded);
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка читання " + label, e);
+        }
+    }
+
+    private static void saveWhitelist(Path path, List<SubscriberEntry> list, String label) {
+        if (path == null) return;
+        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            GSON.toJson(list, writer);
+        } catch (IOException e) {
+            LOGGER.error("Помилка запису " + label, e);
         }
     }
 
@@ -652,6 +816,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
     public static synchronized void reloadConfig() {
         loadSubscribers();
+        loadMedia();
         loadMayakSpawn();
         loadAccessConfig();
     }

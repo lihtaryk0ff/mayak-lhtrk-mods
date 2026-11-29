@@ -93,7 +93,8 @@ public class LhtrkPortalsMod implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-            dispatcher.register(Commands.literal("portal")
+            for (String cmd : new String[]{"portal", "pt"}) {
+                dispatcher.register(Commands.literal(cmd)
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
                     .then(Commands.literal("create")
                             .then(Commands.argument("name", StringArgumentType.word())
@@ -137,6 +138,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                                 ctx.getSource().sendSuccess(() -> Component.literal("✦ Конфіг порталів перезавантажено (" + config.portals.size() + ").").withColor(0x00F5D4), true);
                                 return 1;
                             })));
+            }
         });
 
         LOGGER.info("Модуль LHTRK sndct Portals завантажено!");

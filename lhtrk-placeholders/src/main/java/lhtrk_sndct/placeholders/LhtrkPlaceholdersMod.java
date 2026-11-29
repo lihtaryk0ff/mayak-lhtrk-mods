@@ -34,8 +34,10 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
 
     public static class PlaceholdersConfig {
         public String playerBadge = "✦";
+        public String mediaBadge = "★";
         public String guestBadge = "◇";
         public String playerRoleText = "✦ Гравець";
+        public String mediaRoleText = "★ Медіа";
         public String guestRoleText = "◇ Гість";
         public String afkBadgeText = " [AFK]";
         public String worldMayak = "Маяк";
@@ -71,6 +73,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
+            if (LhtrkAccessMod.isMedia(player)) {
+                return PlaceholderResult.value(Component.literal(config.mediaBadge).withColor(0xC77DFF));
+            }
             return LhtrkAccessMod.isFullPlayer(player)
                     ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0x00F5D4))
                     : PlaceholderResult.value(Component.literal(config.guestBadge).withColor(0x888888));
@@ -79,6 +84,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "role_hover"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAccessMod.isMedia(player)) {
+                return PlaceholderResult.value(Component.literal(config.mediaRoleText).withColor(0xC77DFF));
             }
             return LhtrkAccessMod.isFullPlayer(player)
                     ? PlaceholderResult.value(Component.literal(config.playerRoleText).withColor(0x00F5D4))
