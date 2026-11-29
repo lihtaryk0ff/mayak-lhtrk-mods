@@ -4,12 +4,16 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
@@ -26,6 +30,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.EndCrystalItem;
+import net.minecraft.world.item.FireChargeItem;
+import net.minecraft.world.item.FlintAndSteelItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -57,6 +69,7 @@ public class LhtrkPortalsMod implements ModInitializer {
 
     private static final Map<UUID, Long> TELEPORT_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> GUEST_DENY_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> PROTECT_MSG_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, BlockPos> POS1_MAP = new HashMap<>();
     private static final Map<UUID, BlockPos> POS2_MAP = new HashMap<>();
     private static final Map<UUID, String> POS_DIM_MAP = new HashMap<>();
@@ -64,6 +77,7 @@ public class LhtrkPortalsMod implements ModInitializer {
     public static class PortalsConfig {
         public String msgTeleported = "✦ Переміщення через портал...";
         public String msgGuestDenied = "◇ Цей портал відкритий лише з доступом Гравця!";
+        public String msgProtected = "◇ Територія навколо порталу захищена від змін!";
         public List<PortalEntry> portals = new ArrayList<>();
     }
 
@@ -85,6 +99,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public String particleColor = "#00F5D4";
         public boolean requirePlayer = true;
         public boolean showParticles = true;
+        public Integer protectRadius = 2;
     }
 
     @Override
@@ -95,6 +110,36 @@ public class LhtrkPortalsMod implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer sp && isProtectedFrom(sp, pos)) {
+                sendProtectedWarning(sp);
+                return false;
+            }
+            return true;
+        });
+
+        AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer sp && isProtectedFrom(sp, pos)) {
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer sp) {
+                ItemStack stack = player.getItemInHand(hand);
+                if (isGriefItem(stack)) {
+                    BlockPos hitPos = hitResult.getBlockPos();
+                    BlockPos placePos = hitPos.relative(hitResult.getDirection());
+                    if (isProtectedFrom(sp, hitPos) || isProtectedFrom(sp, placePos)) {
+                        sendProtectedWarning(sp);
+                        return InteractionResult.FAIL;
+                    }
+                }
+            }
+            return InteractionResult.PASS;
+        });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"portal", "pt"}) {
@@ -130,6 +175,11 @@ public class LhtrkPortalsMod implements ModInitializer {
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .then(Commands.argument("allowed", BoolArgumentType.bool())
                                             .executes(ctx -> setPortalGuest(StringArgumentType.getString(ctx, "name"), BoolArgumentType.getBool(ctx, "allowed"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("protect")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("radius", IntegerArgumentType.integer(0, 16))
+                                            .executes(ctx -> setPortalProtect(StringArgumentType.getString(ctx, "name"), IntegerArgumentType.getInteger(ctx, "radius"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
                     .then(Commands.literal("remove")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
@@ -222,6 +272,17 @@ public class LhtrkPortalsMod implements ModInitializer {
 
             if (spawnParticles && portal.showParticles && playerNearby) {
                 spawnPortalParticles(sourceLevel, portal, tick);
+            }
+
+            int prot = portal.protectRadius != null ? portal.protectRadius : 2;
+            if (spawnParticles && prot > 0 && playerNearby) {
+                AABB creeperBox = box.inflate(prot + 4.0);
+                for (Creeper creeper : sourceLevel.getEntitiesOfClass(Creeper.class, creeperBox)) {
+                    if (creeper.getSwellDir() > 0) {
+                        creeper.setTarget(null);
+                        creeper.setSwellDir(-1);
+                    }
+                }
             }
         }
     }
@@ -424,6 +485,70 @@ public class LhtrkPortalsMod implements ModInitializer {
         entry.particleColor = hex.startsWith("#") ? hex : ("#" + hex);
         saveConfig();
         ok.accept(() -> Component.literal("✦ Колір порталу '" + name + "' змінено на " + entry.particleColor).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static boolean isGriefItem(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        var item = stack.getItem();
+        return item instanceof BlockItem
+                || item instanceof BucketItem
+                || item instanceof FlintAndSteelItem
+                || item instanceof FireChargeItem
+                || item instanceof EndCrystalItem;
+    }
+
+    private static boolean isProtectedFrom(ServerPlayer player, BlockPos pos) {
+        if (serverIsOp(player.level().getServer(), player.getName().getString())) {
+            return false;
+        }
+        String dim = player.level().dimension().identifier().toString();
+        double bx = pos.getX() + 0.5;
+        double by = pos.getY() + 0.5;
+        double bz = pos.getZ() + 0.5;
+        for (PortalEntry p : config.portals) {
+            int r = p.protectRadius != null ? p.protectRadius : 2;
+            if (r <= 0 || !dim.equals(p.sourceDim)) continue;
+            if (bx >= p.minX - r && bx <= p.maxX + r
+                    && by >= p.minY - r && by <= p.maxY + r
+                    && bz >= p.minZ - r && bz <= p.maxZ + r) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void sendProtectedWarning(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        long last = PROTECT_MSG_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - last >= GUEST_MSG_COOLDOWN_MS) {
+            PROTECT_MSG_COOLDOWNS.put(player.getUUID(), now);
+            player.sendSystemMessage(Component.literal(config.msgProtected).withColor(0xFF2A85), true);
+            player.connection.send(new ClientboundSoundPacket(
+                    SoundEvents.NOTE_BLOCK_BASS,
+                    SoundSource.BLOCKS,
+                    player.getX(), player.getY(), player.getZ(),
+                    0.7F, 0.5F,
+                    player.level().getRandom().nextLong()
+            ));
+        }
+    }
+
+    private static int setPortalProtect(String name, int radius,
+                                        java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                        java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.protectRadius = radius;
+        saveConfig();
+        if (radius == 0) {
+            ok.accept(() -> Component.literal("◇ Захист порталу '" + name + "' вимкнено.").withColor(0xFF2A85), true);
+        } else {
+            ok.accept(() -> Component.literal("✦ Захист порталу '" + name + "' встановлено: " + radius + " бл.").withColor(0x00F5D4), true);
+        }
         return 1;
     }
 
