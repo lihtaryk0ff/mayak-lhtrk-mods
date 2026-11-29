@@ -41,10 +41,11 @@ public class LhtrkMilestonesMod implements ModInitializer {
 
     public static class MilestonesConfig {
         public int step = 50;
+        public int checkIntervalSeconds = 5;
         public float soundVolume = 0.55F;
         public float soundPitch = 1.0F;
         public String msgPrefix = "✦ ";
-        public String msgTemplate = "{player} досягнув(ла) {count} виконаних досягнень!";
+        public String msgTemplate = "{player} досягнув(ла) {count} рівня!";
     }
 
     @Override
@@ -71,7 +72,8 @@ public class LhtrkMilestonesMod implements ModInitializer {
     }
 
     private void onServerTick(MinecraftServer server) {
-        if (server.getTickCount() % 20 != 0) return;
+        int intervalTicks = Math.max(20, config.checkIntervalSeconds * 20);
+        if (server.getTickCount() % intervalTicks != 0) return;
 
         int step = Math.max(1, config.step);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
