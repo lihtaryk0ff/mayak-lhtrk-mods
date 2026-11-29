@@ -152,14 +152,14 @@ public class LhtrkPortalsMod implements ModInitializer {
 
         long now = System.currentTimeMillis();
 
-        for (PortalEntry portal : config.portals) {
+        for (PortalEntry portal : List.copyOf(config.portals)) {
             ServerLevel sourceLevel = resolveLevel(server, portal.sourceDim);
             if (sourceLevel == null || sourceLevel.players().isEmpty()) continue;
 
             AABB box = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ);
             boolean playerNearby = false;
 
-            for (ServerPlayer player : sourceLevel.players()) {
+            for (ServerPlayer player : List.copyOf(sourceLevel.players())) {
                 double distSq = player.distanceToSqr((portal.minX + portal.maxX) * 0.5, (portal.minY + portal.maxY) * 0.5, (portal.minZ + portal.maxZ) * 0.5);
                 if (distSq <= 1024.0) { // 32 блоки
                     playerNearby = true;
