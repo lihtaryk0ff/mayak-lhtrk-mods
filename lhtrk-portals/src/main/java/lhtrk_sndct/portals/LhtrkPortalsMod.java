@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
@@ -78,6 +79,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public String msgTeleported = "✦ Переміщення через портал...";
         public String msgGuestDenied = "◇ Цей портал відкритий лише з доступом Гравця!";
         public String msgProtected = "◇ Територія навколо порталу захищена від змін!";
+        public String msgAdvancementsDenied = "◇ Для входу в портал потрібно {required} досягнень (у тебе {current})!";
         public List<PortalEntry> portals = new ArrayList<>();
     }
 
@@ -100,6 +102,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public boolean requirePlayer = true;
         public boolean showParticles = true;
         public Integer protectRadius = 2;
+        public int requiredAdvancements = 0;
     }
 
     @Override
@@ -180,6 +183,11 @@ public class LhtrkPortalsMod implements ModInitializer {
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .then(Commands.argument("radius", IntegerArgumentType.integer(0, 16))
                                             .executes(ctx -> setPortalProtect(StringArgumentType.getString(ctx, "name"), IntegerArgumentType.getInteger(ctx, "radius"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("req")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("count", IntegerArgumentType.integer(0, 10000))
+                                            .executes(ctx -> setPortalReq(StringArgumentType.getString(ctx, "name"), IntegerArgumentType.getInteger(ctx, "count"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
                     .then(Commands.literal("remove")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
@@ -241,6 +249,14 @@ public class LhtrkPortalsMod implements ModInitializer {
                 if (portal.requirePlayer && !LhtrkAccessMod.isFullPlayer(player)) {
                     handleGuestDeny(player, portal, now);
                     continue;
+                }
+
+                if (portal.requiredAdvancements > 0) {
+                    int done = countDoneAdvancements(server, player);
+                    if (done < portal.requiredAdvancements) {
+                        handleAdvancementsDeny(player, portal.requiredAdvancements, done, now);
+                        continue;
+                    }
                 }
 
                 ServerLevel targetLevel = resolveLevel(server, portal.targetDim);
@@ -532,6 +548,52 @@ public class LhtrkPortalsMod implements ModInitializer {
                     player.level().getRandom().nextLong()
             ));
         }
+    }
+
+    private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
+        int done = 0;
+        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    private static void handleAdvancementsDeny(ServerPlayer player, int required, int current, long now) {
+        long lastMsg = GUEST_DENY_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastMsg >= GUEST_MSG_COOLDOWN_MS) {
+            GUEST_DENY_COOLDOWNS.put(player.getUUID(), now);
+            String msg = config.msgAdvancementsDenied
+                    .replace("{required}", String.valueOf(required))
+                    .replace("{current}", String.valueOf(current));
+            player.sendSystemMessage(Component.literal(msg).withColor(0xFF2A85));
+            player.connection.send(new ClientboundSoundPacket(
+                    SoundEvents.NOTE_BLOCK_BASS,
+                    SoundSource.BLOCKS,
+                    player.getX(), player.getY(), player.getZ(),
+                    0.8F, 0.5F,
+                    player.level().getRandom().nextLong()
+            ));
+        }
+    }
+
+    private static int setPortalReq(String name, int count,
+                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                    java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.requiredAdvancements = count;
+        saveConfig();
+        if (count == 0) {
+            ok.accept(() -> Component.literal("◇ Вимогу досягнень для '" + name + "' знято.").withColor(0xFF2A85), true);
+        } else {
+            ok.accept(() -> Component.literal("✦ Для входу в '" + name + "' тепер потрібно " + count + " досягнень.").withColor(0x00F5D4), true);
+        }
+        return 1;
     }
 
     private static int setPortalProtect(String name, int radius,

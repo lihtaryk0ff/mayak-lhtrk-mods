@@ -30,7 +30,7 @@
 Плейсхолдери для `placeholder-api`: `%lhtrk:playtime_ua%`, `%lhtrk:sub_badge%`, `%lhtrk:role_hover%`, `%lhtrk:world_ua%`, `%lhtrk:advancements%`, `%lhtrk:afk_badge%`, `%lhtrk:online_players%`.
 
 ### lhtrk-portals
-Зони порталів з партиклами, телепортацією між світами, захистом від гріфу (радіус 2 блоки) та обмеженням для гостей. Адмін-команди `/portal` (або `/pt`): `pos1`, `pos2`, `box`, `setbox`, `create`, `target`, `color`, `guest`, `protect`, `remove`, `list`, `reload`.
+Зони порталів з партиклами, телепортацією між світами, захистом від гріфу (радіус 2 блоки) та обмеженням для гостей. Адмін-команди `/portal` (або `/pt`): `pos1`, `pos2`, `box`, `setbox`, `create`, `target`, `color`, `guest`, `protect`, `req`, `remove`, `list`, `reload`.
 
 ### lhtrk-milestones
 Вітання в чат та урочистий звук для всього сервера за кожні 50 виконаних досягнень гравця. Налаштовується у `config/lhtrk_milestones.json`.

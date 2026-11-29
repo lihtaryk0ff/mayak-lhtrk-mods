@@ -45,7 +45,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
         public float soundVolume = 0.55F;
         public float soundPitch = 1.0F;
         public String msgPrefix = "✦ ";
-        public String msgTemplate = "{player} досягнув(ла) {count} рівня!";
+        public String msgTemplate = "{player} досягнув(ла) {count} виконаних досягнень!";
     }
 
     @Override
