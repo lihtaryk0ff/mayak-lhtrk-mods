@@ -41,7 +41,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
 
     public static class MilestonesConfig {
         public int step = 50;
-        public int checkIntervalSeconds = 5;
+        public int checkIntervalSeconds = 60;
         public float soundVolume = 0.55F;
         public float soundPitch = 1.0F;
         public String msgPrefix = "✦ ";
