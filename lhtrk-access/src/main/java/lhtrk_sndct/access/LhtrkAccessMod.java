@@ -380,6 +380,7 @@ public class LhtrkAccessMod implements ModInitializer {
                             } else {
                                 applyGuestFatigue(online);
                             }
+                            ctx.getSource().getServer().getCommands().sendCommands(online);
                         }
                         ctx.getSource().sendSuccess(() -> Component.literal("✦ Списки subscribers.json (" + PLAYERS_WHITELIST.size() + ") та media.json (" + MEDIA_WHITELIST.size() + ") перезавантажено."), true);
                         return 1;
@@ -430,6 +431,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                     if (addMediaEntry(uuidStr, exactName, adminName)) {
                                         if (onlinePlayer != null) {
                                             onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                            server.getCommands().sendCommands(onlinePlayer);
                                             onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaGranted)
                                                     .withColor(0xC77DFF));
                                         }
@@ -480,6 +482,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                                 applyGuestFatigue(onlinePlayer);
                                                 pacifyMobsAroundGuest(onlinePlayer);
                                             }
+                                            server.getCommands().sendCommands(onlinePlayer);
                                             onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaRevoked)
                                                     .withColor(0xFF2A85));
                                         }
