@@ -7,6 +7,7 @@ import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -25,7 +26,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 public class LhtrkNightSkipperMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_night_skipper";
@@ -46,6 +50,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         public int maxWarpDurationTicks = 1200;
         public boolean ignoreAfkPlayers = true;
         public boolean clearWeatherOnDawn = true;
+        public int disconnectGraceSeconds = 60;
         public String msgSleepingPrefix = "🛏 Сплять: ";
         public String msgSleepingNeeded = " • Ще потрібно: ";
         public String msgDawnChat = "☀ Настає світанок... Ніч пропускається!";
@@ -60,6 +65,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
     private static long targetMayakTotalTicks = 0L;
     private static double fractionalAccumulator = 0.0;
     private static boolean wasSleepOverlayActive = false;
+    private static final Map<UUID, Long> RECENTLY_DISCONNECTED = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -67,6 +73,20 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_night_skipper.json");
             reloadConfig();
             currentSleepPercentage = config.defaultSleepPercentage;
+            RECENTLY_DISCONNECTED.clear();
+        });
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                RECENTLY_DISCONNECTED.remove(handler.getPlayer().getUUID()));
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            if (config.disconnectGraceSeconds > 0 && isEligible(player)) {
+                var dim = player.level().dimension();
+                if (dim.equals(Level.OVERWORLD) || dim.equals(LhtrkAccessMod.MAYAK_DIM)) {
+                    RECENTLY_DISCONNECTED.put(player.getUUID(), System.currentTimeMillis());
+                }
+            }
         });
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
@@ -88,7 +108,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         int sleepingCount = 0;
 
         for (ServerPlayer p : overworld.players()) {
-            if (!p.isSpectator() && LhtrkAccessMod.isFullPlayer(p) && (!config.ignoreAfkPlayers || !LhtrkAfkMod.isAfk(p))) {
+            if (isEligible(p)) {
                 eligiblePlayers.add(p);
                 if (p.isSleeping()) {
                     sleepingCount++;
@@ -98,13 +118,20 @@ public class LhtrkNightSkipperMod implements ModInitializer {
 
         if (mayakLevel != null) {
             for (ServerPlayer p : mayakLevel.players()) {
-                if (!p.isSpectator() && LhtrkAccessMod.isFullPlayer(p) && (!config.ignoreAfkPlayers || !LhtrkAfkMod.isAfk(p))) {
+                if (isEligible(p)) {
                     eligiblePlayers.add(p);
                     if (p.isSleeping()) {
                         sleepingCount++;
                     }
                 }
             }
+        }
+
+        long now = System.currentTimeMillis();
+        long graceMs = Math.max(0, config.disconnectGraceSeconds) * 1000L;
+        RECENTLY_DISCONNECTED.entrySet().removeIf(e -> now - e.getValue() >= graceMs);
+        for (ServerPlayer p : eligiblePlayers) {
+            RECENTLY_DISCONNECTED.remove(p.getUUID());
         }
 
         if (eligiblePlayers.isEmpty()) {
@@ -138,7 +165,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 return;
             }
 
-            int requiredCount = Math.max(1, (int) Math.ceil(eligiblePlayers.size() * currentSleepPercentage));
+            int totalCount = eligiblePlayers.size() + RECENTLY_DISCONNECTED.size();
+            int requiredCount = Math.max(1, (int) Math.ceil(totalCount * currentSleepPercentage));
             int neededMore = Math.max(0, requiredCount - sleepingCount);
 
             if (neededMore > 0) {
@@ -281,6 +309,12 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_night_skipper.json", e);
         }
+    }
+
+    private static boolean isEligible(ServerPlayer p) {
+        return !p.isSpectator()
+                && LhtrkAccessMod.isFullPlayer(p)
+                && (!config.ignoreAfkPlayers || !LhtrkAfkMod.isAfk(p));
     }
 
     private static void resetWarpState() {
