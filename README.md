@@ -29,6 +29,9 @@
 ### lhtrk-portals
 Зони порталів з партиклами, телепортацією між світами та обмеженням для гостей. Адмін-команди `/portal create <name> [radius]`, `/portal target <name>`, `/portal color <name> <hex>`, `/portal guest <name> <allowed>`, `/portal remove <name>`, `/portal list`, `/portal reload`.
 
+### lhtrk-milestones
+Вітання в чат та урочистий звук для всього сервера за кожні 50 виконаних досягнень гравця. Налаштовується у `config/lhtrk_milestones.json`.
+
 ## Ресурс-пак
 
 У папці `resourcepack/` лежать ресурси для клієнта під `pack_format: 97`: логотип Маяка в шапці табу (`\uE001`), іконка `server-icon.png` і українська локалізація для BlazeandCave's Advancements Pack.

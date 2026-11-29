@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_milestones",
+  "version": "${version}",
+  "name": "LHTRK sndct Milestones",
+  "description": "Святкові оголошення в чат та урочистий звук за кожні 50 виконаних досягнень для LHTRK sndct",
+  "authors": [
+    "lihtaryk"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "lhtrk_sndct.milestones.LhtrkMilestonesMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~26.3",
+    "java": ">=21",
+    "fabric-api": "*",
+    "lhtrk_access": "*"
+  }
+}

@@ -1,0 +1,160 @@
+package lhtrk_sndct.milestones;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import lhtrk_sndct.access.LhtrkAccessMod;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class LhtrkMilestonesMod implements ModInitializer {
+    public static final String MOD_ID = "lhtrk_milestones";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+
+    private static Path configPath;
+    private static MilestonesConfig config = new MilestonesConfig();
+    private static final Map<UUID, Integer> LAST_TIER = new HashMap<>();
+
+    public static class MilestonesConfig {
+        public int step = 50;
+        public float soundVolume = 0.55F;
+        public float soundPitch = 1.0F;
+        public String msgPrefix = "✦ ";
+        public String msgTemplate = "{player} досягнув(ла) {count} виконаних досягнень!";
+    }
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_milestones.json");
+            reloadConfig();
+            LAST_TIER.clear();
+        });
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            int step = Math.max(1, config.step);
+            int done = countDoneAdvancements(server, player);
+            LAST_TIER.put(player.getUUID(), done / step);
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                LAST_TIER.remove(handler.getPlayer().getUUID()));
+
+        ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+
+        LOGGER.info("Модуль LHTRK sndct Milestones завантажено!");
+    }
+
+    private void onServerTick(MinecraftServer server) {
+        if (server.getTickCount() % 20 != 0) return;
+
+        int step = Math.max(1, config.step);
+        for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
+            if (!LhtrkAccessMod.isFullPlayer(player)) continue;
+
+            int done = countDoneAdvancements(server, player);
+            int tier = done / step;
+            UUID uuid = player.getUUID();
+            Integer prevTier = LAST_TIER.get(uuid);
+
+            if (prevTier == null) {
+                LAST_TIER.put(uuid, tier);
+                continue;
+            }
+
+            if (tier > prevTier) {
+                LAST_TIER.put(uuid, tier);
+                int milestone = tier * step;
+                announceMilestone(server, player, milestone);
+            } else if (tier < prevTier) {
+                LAST_TIER.put(uuid, tier);
+            }
+        }
+    }
+
+    private static void announceMilestone(MinecraftServer server, ServerPlayer achiever, int milestone) {
+        String text = config.msgTemplate
+                .replace("{player}", achiever.getName().getString())
+                .replace("{count}", String.valueOf(milestone));
+
+        Component msg = Component.literal(config.msgPrefix).withColor(0xFEE440)
+                .append(Component.literal(text).withColor(0x00F5D4));
+
+        server.getPlayerList().broadcastSystemMessage(msg, false);
+
+        var soundHolder = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            p.connection.send(new ClientboundSoundPacket(
+                    soundHolder,
+                    SoundSource.PLAYERS,
+                    p.getX(), p.getY(), p.getZ(),
+                    config.soundVolume,
+                    config.soundPitch,
+                    p.level().getRandom().nextLong()
+            ));
+        }
+    }
+
+    private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
+        int done = 0;
+        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    public static synchronized void reloadConfig() {
+        if (configPath == null) return;
+        if (!Files.exists(configPath)) {
+            saveConfig();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
+            MilestonesConfig loaded = GSON.fromJson(reader, MilestonesConfig.class);
+            if (loaded != null) {
+                config = loaded;
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка читання config/lhtrk_milestones.json", e);
+        }
+    }
+
+    private static void saveConfig() {
+        if (configPath == null) return;
+        try {
+            Files.createDirectories(configPath.getParent());
+            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+                GSON.toJson(config, writer);
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка запису config/lhtrk_milestones.json", e);
+        }
+    }
+}

@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
+import lhtrk_sndct.milestones.LhtrkMilestonesMod;
 import lhtrk_sndct.placeholders.LhtrkPlaceholdersMod;
 import lhtrk_sndct.portals.LhtrkPortalsMod;
 import lhtrk_sndct.sleep.LhtrkNightSkipperMod;
@@ -144,6 +145,7 @@ public class LhtrkAdminMod implements ModInitializer {
                         LhtrkNightSkipperMod.reloadConfig();
                         LhtrkPlaceholdersMod.reloadConfig();
                         LhtrkPortalsMod.reloadConfig();
+                        LhtrkMilestonesMod.reloadConfig();
                         reloadAdminConfig();
                         RestartScheduler.reloadConfig(LOGGER);
                         ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);
