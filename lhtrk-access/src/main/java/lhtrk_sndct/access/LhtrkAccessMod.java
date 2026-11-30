@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
@@ -16,6 +17,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -175,6 +177,23 @@ public class LhtrkAccessMod implements ModInitializer {
                 player.removeTag("subscriber");
                 applyGuestFatigue(player);
                 pacifyMobsAroundGuest(player);
+                if (!player.level().dimension().equals(MAYAK_DIM)) {
+                    teleportBackToMayak(player, server);
+                }
+            }
+        });
+
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            if (!alive && !isFullPlayer(newPlayer)) {
+                applyGuestFatigue(newPlayer);
+                if (!newPlayer.level().dimension().equals(MAYAK_DIM)) {
+                    teleportBackToMayak(newPlayer, newPlayer.level().getServer());
+                } else {
+                    ServerLevel mayakLevel = newPlayer.level().getServer().getLevel(MAYAK_DIM);
+                    if (mayakLevel != null) {
+                        newPlayer.teleportTo(mayakLevel, getMayakSpawnX(), getMayakSpawnY(), getMayakSpawnZ(), Set.of(), newPlayer.getYRot(), newPlayer.getXRot(), true);
+                    }
+                }
             }
         });
 
@@ -316,6 +335,9 @@ public class LhtrkAccessMod implements ModInitializer {
                                         onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
                                         onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgSubGranted)
                                                 .withColor(0x00F5D4));
+                                        if (countDoneAdvancements(server, onlinePlayer) < 100) {
+                                            teleportToOverworldSpawn(onlinePlayer, server);
+                                        }
                                     }
                                     ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
                                             .append(Component.literal(exactName).withColor(0x00F5D4))
@@ -849,6 +871,24 @@ public class LhtrkAccessMod implements ModInitializer {
             GSON.toJson(list, writer);
         } catch (IOException e) {
             LOGGER.error("Помилка запису " + label, e);
+        }
+    }
+
+    private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
+        int done = 0;
+        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    private static void teleportToOverworldSpawn(ServerPlayer player, MinecraftServer server) {
+        ServerLevel ow = server.getLevel(Level.OVERWORLD);
+        if (ow != null) {
+            var pos = ow.getLevelData().getRespawnData().pos();
+            player.teleportTo(ow, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
         }
     }
 

@@ -109,7 +109,8 @@ public class LhtrkMilestonesMod implements ModInitializer {
 
         server.getPlayerList().broadcastSystemMessage(msg, false);
 
-        var soundHolder = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.UI_TOAST_CHALLENGE_COMPLETE);
+        var soundEvent = selectMilestoneSound(milestone);
+        var soundHolder = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(soundEvent);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             p.connection.send(new ClientboundSoundPacket(
                     soundHolder,
@@ -120,6 +121,19 @@ public class LhtrkMilestonesMod implements ModInitializer {
                     p.level().getRandom().nextLong()
             ));
         }
+    }
+
+    private static net.minecraft.sounds.SoundEvent selectMilestoneSound(int milestone) {
+        if (milestone < 100) {
+            return SoundEvents.EXPERIENCE_ORB_PICKUP;
+        } else if (milestone < 200) {
+            return SoundEvents.PLAYER_LEVELUP;
+        } else if (milestone < 300) {
+            return SoundEvents.BEACON_POWER_SELECT;
+        } else if (milestone < 500) {
+            return SoundEvents.BEACON_ACTIVATE;
+        }
+        return SoundEvents.UI_TOAST_CHALLENGE_COMPLETE;
     }
 
     private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
