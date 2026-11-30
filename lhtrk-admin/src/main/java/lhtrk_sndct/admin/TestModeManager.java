@@ -1,40 +1,37 @@
 package lhtrk_sndct.admin;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.reflect.TypeToken;
-import net.minecraft.advancements.AdvancementHolder;
-import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.PlayerAdvancements;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.ItemStackWithSlot;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
 import org.slf4j.Logger;
 
-import java.io.IOException;
-import java.io.Reader;
-import java.io.Writer;
-import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
-import java.util.Map;
 
 public final class TestModeManager {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
+            EquipmentSlot.HEAD,
+            EquipmentSlot.CHEST,
+            EquipmentSlot.LEGS,
+            EquipmentSlot.FEET,
+            EquipmentSlot.OFFHAND
+    );
+
     private static Path storeDir;
 
     private TestModeManager() {
@@ -63,46 +60,52 @@ public final class TestModeManager {
     private static int enterTestMode(ServerPlayer player, Logger logger) {
         try {
             Files.createDirectories(storeDir);
+            MinecraftServer server = player.level().getServer();
 
-            // 1. Save inventory + XP
+            // 1. Save main inventory, armor/offhand equipment, and XP
             TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
             player.getInventory().save(output.list("Inventory", ItemStackWithSlot.CODEC));
             output.putInt("SelectedItemSlot", player.getInventory().getSelectedSlot());
+            for (EquipmentSlot slot : EXTRA_SLOTS) {
+                ItemStack stack = player.getItemBySlot(slot);
+                if (!stack.isEmpty()) {
+                    output.store("eq_" + slot.getName(), ItemStack.CODEC, stack);
+                }
+            }
             output.putFloat("XpP", player.experienceProgress);
             output.putInt("XpLevel", player.experienceLevel);
             output.putInt("XpTotal", player.totalExperience);
             CompoundTag tag = output.buildResult();
             NbtIo.writeCompressed(tag, nbtPath(player));
 
-            // 2. Save advancements snapshot
-            MinecraftServer server = player.level().getServer();
-            PlayerAdvancements advs = player.getAdvancements();
-            Map<String, List<String>> savedAdvs = new HashMap<>();
-            for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
-                AdvancementProgress prog = advs.getOrStartProgress(holder);
-                List<String> completed = new ArrayList<>();
-                for (String criterion : prog.getCompletedCriteria()) {
-                    completed.add(criterion);
-                }
-                if (!completed.isEmpty()) {
-                    savedAdvs.put(holder.id().toString(), completed);
-                }
-            }
-            try (Writer writer = Files.newBufferedWriter(advPath(player), StandardCharsets.UTF_8)) {
-                GSON.toJson(savedAdvs, writer);
+            // 2. Save advancements file directly (zero chat spam & zero datapack reward triggers)
+            player.getAdvancements().save();
+            Path worldAdvFile = worldAdvPath(server, player);
+            Path backupAdvFile = advPath(player);
+            if (Files.exists(worldAdvFile)) {
+                Files.copy(worldAdvFile, backupAdvFile, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.writeString(backupAdvFile, "{}", StandardCharsets.UTF_8);
             }
 
-            // 3. Clear inventory, XP, and advancements
+            // 3. Clear inventory, equipment, XP, and advancements silently
             player.getInventory().clearContent();
+            for (EquipmentSlot slot : EXTRA_SLOTS) {
+                player.setItemSlot(slot, ItemStack.EMPTY);
+            }
             player.containerMenu.broadcastChanges();
+
             player.experienceProgress = 0.0F;
             player.experienceLevel = 0;
             player.totalExperience = 0;
             player.connection.send(new ClientboundSetExperiencePacket(0.0F, 0, 0));
 
-            revokeAllAdvancements(server, player);
+            Files.createDirectories(worldAdvFile.getParent());
+            Files.writeString(worldAdvFile, "{}", StandardCharsets.UTF_8);
+            player.getAdvancements().reload(server.getAdvancements());
+            player.getAdvancements().flushDirty(player, false);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар, досвід і досягнення збережено та очищено.")
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар, броню, досвід і досягнення збережено та очищено.")
                     .withColor(0xFEE440));
             return 1;
         } catch (Exception e) {
@@ -116,32 +119,17 @@ public final class TestModeManager {
         try {
             MinecraftServer server = player.level().getServer();
 
-            // 1. Revoke any advancements earned during testing
-            revokeAllAdvancements(server, player);
-
-            // 2. Restore advancements snapshot
-            Path advFile = advPath(player);
-            if (Files.exists(advFile)) {
-                Type mapType = new TypeToken<Map<String, List<String>>>() {}.getType();
-                Map<String, List<String>> savedAdvs;
-                try (Reader reader = Files.newBufferedReader(advFile, StandardCharsets.UTF_8)) {
-                    savedAdvs = GSON.fromJson(reader, mapType);
-                }
-                if (savedAdvs != null) {
-                    PlayerAdvancements advs = player.getAdvancements();
-                    for (Map.Entry<String, List<String>> entry : savedAdvs.entrySet()) {
-                        Identifier id = Identifier.tryParse(entry.getKey());
-                        if (id == null) continue;
-                        AdvancementHolder holder = server.getAdvancements().get(id);
-                        if (holder == null) continue;
-                        for (String criterion : entry.getValue()) {
-                            advs.award(holder, criterion);
-                        }
-                    }
-                }
+            // 1. Restore advancements file silently (no chat spam, no duplicate rewards)
+            Path worldAdvFile = worldAdvPath(server, player);
+            Path backupAdvFile = advPath(player);
+            if (Files.exists(backupAdvFile)) {
+                Files.createDirectories(worldAdvFile.getParent());
+                Files.copy(backupAdvFile, worldAdvFile, StandardCopyOption.REPLACE_EXISTING);
+                player.getAdvancements().reload(server.getAdvancements());
+                player.getAdvancements().flushDirty(player, false);
             }
 
-            // 3. Restore inventory + XP
+            // 2. Restore inventory, armor/offhand equipment, and XP
             Path nbtFile = nbtPath(player);
             if (Files.exists(nbtFile)) {
                 CompoundTag tag = NbtIo.readCompressed(nbtFile, NbtAccounter.unlimitedHeap());
@@ -149,6 +137,10 @@ public final class TestModeManager {
                 player.getInventory().clearContent();
                 player.getInventory().load(input.listOrEmpty("Inventory", ItemStackWithSlot.CODEC));
                 player.getInventory().setSelectedSlot(input.getIntOr("SelectedItemSlot", 0));
+                for (EquipmentSlot slot : EXTRA_SLOTS) {
+                    ItemStack restored = input.read("eq_" + slot.getName(), ItemStack.CODEC).orElse(ItemStack.EMPTY);
+                    player.setItemSlot(slot, restored);
+                }
                 player.containerMenu.broadcastChanges();
 
                 player.experienceProgress = input.getFloatOr("XpP", 0.0F);
@@ -159,9 +151,9 @@ public final class TestModeManager {
             }
 
             Files.deleteIfExists(nbtFile);
-            Files.deleteIfExists(advFile);
+            Files.deleteIfExists(backupAdvFile);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, досвід і досягнення повернуто.")
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, броню, досвід і досягнення повернуто.")
                     .withColor(0x00F5D4));
             return 1;
         } catch (Exception e) {
@@ -172,16 +164,8 @@ public final class TestModeManager {
         }
     }
 
-    private static void revokeAllAdvancements(MinecraftServer server, ServerPlayer player) {
-        PlayerAdvancements advs = player.getAdvancements();
-        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
-            AdvancementProgress prog = advs.getOrStartProgress(holder);
-            List<String> criteria = new ArrayList<>();
-            prog.getCompletedCriteria().forEach(criteria::add);
-            for (String criterion : criteria) {
-                advs.revoke(holder, criterion);
-            }
-        }
+    private static Path worldAdvPath(MinecraftServer server, ServerPlayer player) {
+        return server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).resolve(player.getUUID() + ".json");
     }
 
     private static Path nbtPath(ServerPlayer player) {
