@@ -79,19 +79,35 @@ public class LhtrkRoflMod implements ModInitializer {
 
     private void onServerTick(MinecraftServer server) {
         if (!config.enabled) return;
-        if (server.getTickCount() % 20 != 0) return;
+        if (server.getTickCount() % 100 != 0) return;
+
+        boolean anyRaining = false;
+        for (ServerLevel lvl : server.getAllLevels()) {
+            if (lvl.isRaining()) {
+                anyRaining = true;
+                break;
+            }
+        }
+        if (!anyRaining) {
+            if (!LOOK_STATES.isEmpty()) {
+                LOOK_STATES.clear();
+            }
+            return;
+        }
 
         long now = System.currentTimeMillis();
         long cooldownMs = Math.max(10, config.cooldownSeconds) * 1000L;
 
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             UUID uuid = player.getUUID();
+            // Найшвидша перевірка: якщо гравець не дивиться вгору, не чіпаємо чанки й біоми
+            if (player.getXRot() > config.minLookUpPitch) {
+                LOOK_STATES.remove(uuid);
+                continue;
+            }
+
             ServerLevel level = player.level();
-
-            boolean rainingOnPlayer = level.isRainingAt(player.blockPosition().above());
-            boolean lookingUp = player.getXRot() <= config.minLookUpPitch;
-
-            if (!rainingOnPlayer || !lookingUp) {
+            if (!level.isRaining() || !level.isRainingAt(player.blockPosition().above())) {
                 LOOK_STATES.remove(uuid);
                 continue;
             }
@@ -121,7 +137,7 @@ public class LhtrkRoflMod implements ModInitializer {
                 continue;
             }
 
-            prev.seconds++;
+            prev.seconds += 5;
             if (prev.seconds >= Math.max(1, config.rainLookUpSeconds)) {
                 long lastShown = COOLDOWNS.getOrDefault(uuid, 0L);
                 if (now - lastShown >= cooldownMs) {
