@@ -58,6 +58,7 @@ public class LhtrkAdminMod implements ModInitializer {
             adminConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_admin.json");
             reloadAdminConfig();
             RestartScheduler.init(server, LOGGER);
+            TestModeManager.init(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(RestartScheduler::onServerTick);
 
@@ -169,6 +170,12 @@ public class LhtrkAdminMod implements ModInitializer {
                                     int radius = IntegerArgumentType.getInteger(ctx, "radiusChunks");
                                     return fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, radius);
                                 })));
+            }
+
+            for (String cmd : new String[]{"testmode", "tm"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .executes(ctx -> TestModeManager.toggle(ctx.getSource().getPlayerOrException(), LOGGER)));
             }
         });
 
