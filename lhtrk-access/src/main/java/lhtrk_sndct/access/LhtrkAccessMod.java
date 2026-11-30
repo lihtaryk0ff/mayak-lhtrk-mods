@@ -118,6 +118,7 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgUnsubRevoked = "◇ Твій доступ змінено на Гостя. Відкритий лише МАЯК.";
         public String msgMediaGranted = "★ Тобі надано статус Медіа! Дозволено будівництво та всі світи.";
         public String msgMediaRevoked = "◇ Твій статус Медіа знято.";
+        public String msgElytraDenied = "◇ Політ на елітрах на Маяку заборонено!";
         public boolean streamCheckEnabled = true;
         public int streamCheckIntervalSeconds = 60;
         public String twitchClientId = "";
@@ -267,6 +268,14 @@ public class LhtrkAccessMod implements ModInitializer {
             int tickCount = server.getTickCount();
 
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player.level().dimension().equals(MAYAK_DIM)
+                        && player.isFallFlying()
+                        && !player.isCreative()
+                        && !player.isSpectator()) {
+                    player.stopFallFlying();
+                    sendElytraWarning(player);
+                }
+
                 if (isFullPlayer(player)) {
                     OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
                     continue;
@@ -351,26 +360,34 @@ public class LhtrkAccessMod implements ModInitializer {
             dispatcher.register(Commands.literal("unsub")
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
                     .then(Commands.argument("player", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                    PLAYERS_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                            .suggests((ctx, builder) -> {
+                                List<String> names = new ArrayList<>();
+                                PLAYERS_WHITELIST.forEach(s -> names.add(s.name));
+                                MEDIA_WHITELIST.forEach(s -> names.add(s.name));
+                                return SharedSuggestionProvider.suggest(names, builder);
+                            })
                             .executes(ctx -> {
                                 String targetName = StringArgumentType.getString(ctx, "player");
                                 MinecraftServer server = ctx.getSource().getServer();
                                 ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+                                String uuid = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
 
-                                if (removePlayerEntry(targetName, onlinePlayer != null ? onlinePlayer.getUUID().toString() : "")) {
+                                boolean removedSub = removePlayerEntry(targetName, uuid);
+                                boolean removedMedia = removeMediaEntry(targetName, uuid);
+                                if (removedSub || removedMedia) {
                                     if (onlinePlayer != null) {
                                         onlinePlayer.removeTag("subscriber");
                                         applyGuestFatigue(onlinePlayer);
                                         pacifyMobsAroundGuest(onlinePlayer);
+                                        server.getCommands().sendCommands(onlinePlayer);
                                         onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgUnsubRevoked)
                                                 .withColor(0xFF2A85));
                                     }
                                     ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
                                             .append(Component.literal(targetName).withColor(0xFF2A85))
-                                            .append(" переведено на доступ Гостя (видалено зі subscribers.json)."), true);
+                                            .append(" переведено на доступ Гостя (видалено зі subscribers.json/media.json)."), true);
                                 } else {
-                                    ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Гравців."));
+                                    ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Гравців чи Медіа."));
                                 }
                                 return 1;
                             })));
@@ -953,6 +970,23 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         }
         return false;
+    }
+
+    private static void sendElytraWarning(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        long lastSent = MESSAGE_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastSent < 2000L) {
+            return;
+        }
+        MESSAGE_COOLDOWNS.put(player.getUUID(), now);
+        player.sendSystemMessage(Component.literal(accessConfig.msgElytraDenied).withColor(0xFF2A85), true);
+        player.connection.send(new ClientboundSoundPacket(
+                SoundEvents.NOTE_BLOCK_BASS,
+                SoundSource.BLOCKS,
+                player.getX(), player.getY(), player.getZ(),
+                0.7F, 0.5F,
+                player.level().getRandom().nextLong()
+        ));
     }
 
     private static void sendGuestWarning(ServerPlayer player) {
