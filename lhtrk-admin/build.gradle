@@ -5,4 +5,5 @@ dependencies {
     implementation project(':lhtrk-placeholders')
     implementation project(':lhtrk-portals')
     implementation project(':lhtrk-milestones')
+    implementation project(':lhtrk-rofl')
 }

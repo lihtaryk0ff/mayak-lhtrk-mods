@@ -8,6 +8,7 @@ import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.milestones.LhtrkMilestonesMod;
 import lhtrk_sndct.placeholders.LhtrkPlaceholdersMod;
 import lhtrk_sndct.portals.LhtrkPortalsMod;
+import lhtrk_sndct.rofl.LhtrkRoflMod;
 import lhtrk_sndct.sleep.LhtrkNightSkipperMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -154,6 +155,7 @@ public class LhtrkAdminMod implements ModInitializer {
                             LhtrkPlaceholdersMod.reloadConfig();
                             LhtrkPortalsMod.reloadConfig();
                             LhtrkMilestonesMod.reloadConfig();
+                            LhtrkRoflMod.reloadConfig();
                             reloadAdminConfig();
                             RestartScheduler.reloadConfig(LOGGER);
                             ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);

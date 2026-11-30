@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_rofl",
+  "version": "${version}",
+  "name": "LHTRK sndct Rofl",
+  "description": "Рофло-модуль із приколами та великодками для сервера Маяк (LHTRK sndct)",
+  "authors": [
+    "lihtaryk"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "lhtrk_sndct.rofl.LhtrkRoflMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~26.3",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
