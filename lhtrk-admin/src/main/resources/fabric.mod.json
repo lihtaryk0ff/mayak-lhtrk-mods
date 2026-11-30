@@ -13,6 +13,9 @@
       "lhtrk_sndct.admin.LhtrkAdminMod"
     ]
   },
+  "mixins": [
+    "lhtrk_admin.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~26.3",

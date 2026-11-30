@@ -4,9 +4,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -15,6 +18,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.scores.TeamColor;
 import org.slf4j.Logger;
 
 import java.nio.charset.StandardCharsets;
@@ -22,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Optional;
 
 public final class TestModeManager {
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
@@ -105,6 +110,8 @@ public final class TestModeManager {
             player.getAdvancements().reload(server.getAdvancements());
             player.getAdvancements().flushDirty(player, false);
 
+            updateRedName(server, player, true);
+
             player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар, броню, досвід і досягнення збережено та очищено.")
                     .withColor(0xFEE440));
             return 1;
@@ -153,6 +160,8 @@ public final class TestModeManager {
             Files.deleteIfExists(nbtFile);
             Files.deleteIfExists(backupAdvFile);
 
+            updateRedName(server, player, false);
+
             player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, броню, досвід і досягнення повернуто.")
                     .withColor(0x00F5D4));
             return 1;
@@ -162,6 +171,23 @@ public final class TestModeManager {
                     .withColor(0xFF2A85));
             return 0;
         }
+    }
+
+    private static void updateRedName(MinecraftServer server, ServerPlayer player, boolean active) {
+        ServerScoreboard scoreboard = server.getScoreboard();
+        String teamName = "lhtrk_testmode";
+        PlayerTeam team = scoreboard.getPlayerTeam(teamName);
+        if (active) {
+            if (team == null) {
+                team = scoreboard.addPlayerTeam(teamName);
+                team.setColor(Optional.of(TeamColor.RED));
+            }
+            scoreboard.addPlayerToTeam(player.getScoreboardName(), team);
+        } else if (team != null) {
+            scoreboard.removePlayerFromTeam(player.getScoreboardName(), team);
+        }
+        server.getPlayerList().broadcastAll(
+                new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME, player));
     }
 
     private static Path worldAdvPath(MinecraftServer server, ServerPlayer player) {
