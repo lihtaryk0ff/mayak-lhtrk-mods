@@ -120,6 +120,7 @@ public final class TestModeManager {
             player.getAdvancements().reload(server.getAdvancements());
             player.getAdvancements().flushDirty(player, false);
             setBacScore(server, player, 0);
+            player.setGameMode(GameType.CREATIVE);
 
             updateRedName(server, player, true);
 
