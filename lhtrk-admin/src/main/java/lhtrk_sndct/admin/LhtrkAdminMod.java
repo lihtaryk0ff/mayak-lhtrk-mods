@@ -12,6 +12,7 @@ import lhtrk_sndct.rofl.LhtrkRoflMod;
 import lhtrk_sndct.sleep.LhtrkNightSkipperMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -62,6 +63,13 @@ public class LhtrkAdminMod implements ModInitializer {
             TestModeManager.init(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(RestartScheduler::onServerTick);
+
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer player && TestModeManager.isPostExitInvulnerable(player)) {
+                return false;
+            }
+            return true;
+        });
 
         ServerChunkEvents.CHUNK_LOAD.register((world, chunk, newlyGenerated) -> {
             if (world.dimension().equals(LhtrkAccessMod.MAYAK_DIM) && hasStaleSurfaceHeightmap(chunk)) {

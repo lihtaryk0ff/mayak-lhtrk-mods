@@ -14,6 +14,7 @@ import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -27,10 +28,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 public final class TestModeManager {
+    private static final long POST_EXIT_INVULN_MS = 8000L;
+    private static final Map<UUID, Long> INVULNERABLE_UNTIL = new HashMap<>();
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -83,6 +89,7 @@ public final class TestModeManager {
             output.putInt("XpLevel", player.experienceLevel);
             output.putInt("XpTotal", player.totalExperience);
             output.putInt("BacAdvancements", getBacScore(server, player));
+            output.putString("GameMode", player.gameMode.getGameModeForPlayer().getName());
             CompoundTag tag = output.buildResult();
             NbtIo.writeCompressed(tag, nbtPath(player));
 
@@ -160,14 +167,21 @@ public final class TestModeManager {
                 player.connection.send(new ClientboundSetExperiencePacket(
                         player.experienceProgress, player.totalExperience, player.experienceLevel));
                 setBacScore(server, player, input.getIntOr("BacAdvancements", 0));
+
+                String modeName = input.getStringOr("GameMode", "survival");
+                GameType savedMode = GameType.byName(modeName, GameType.SURVIVAL);
+                player.setGameMode(savedMode);
             }
 
             Files.deleteIfExists(nbtFile);
             Files.deleteIfExists(backupAdvFile);
 
+            player.resetFallDistance();
+            INVULNERABLE_UNTIL.put(player.getUUID(), System.currentTimeMillis() + POST_EXIT_INVULN_MS);
+
             updateRedName(server, player, false);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, броню, досвід і досягнення повернуто.")
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, броню, режим гри, досвід і досягнення повернуто (8 сек невразливості).")
                     .withColor(0x00F5D4));
             return 1;
         } catch (Exception e) {
@@ -176,6 +190,16 @@ public final class TestModeManager {
                     .withColor(0xFF2A85));
             return 0;
         }
+    }
+
+    public static boolean isPostExitInvulnerable(ServerPlayer player) {
+        Long until = INVULNERABLE_UNTIL.get(player.getUUID());
+        if (until == null) return false;
+        if (System.currentTimeMillis() >= until) {
+            INVULNERABLE_UNTIL.remove(player.getUUID());
+            return false;
+        }
+        return true;
     }
 
     private static int getBacScore(MinecraftServer server, ServerPlayer player) {
