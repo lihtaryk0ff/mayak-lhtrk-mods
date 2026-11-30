@@ -18,6 +18,8 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ScoreAccess;
 import net.minecraft.world.scores.TeamColor;
 import org.slf4j.Logger;
 
@@ -80,6 +82,7 @@ public final class TestModeManager {
             output.putFloat("XpP", player.experienceProgress);
             output.putInt("XpLevel", player.experienceLevel);
             output.putInt("XpTotal", player.totalExperience);
+            output.putInt("BacAdvancements", getBacScore(server, player));
             CompoundTag tag = output.buildResult();
             NbtIo.writeCompressed(tag, nbtPath(player));
 
@@ -109,6 +112,7 @@ public final class TestModeManager {
             Files.writeString(worldAdvFile, "{}", StandardCharsets.UTF_8);
             player.getAdvancements().reload(server.getAdvancements());
             player.getAdvancements().flushDirty(player, false);
+            setBacScore(server, player, 0);
 
             updateRedName(server, player, true);
 
@@ -155,6 +159,7 @@ public final class TestModeManager {
                 player.totalExperience = input.getIntOr("XpTotal", 0);
                 player.connection.send(new ClientboundSetExperiencePacket(
                         player.experienceProgress, player.totalExperience, player.experienceLevel));
+                setBacScore(server, player, input.getIntOr("BacAdvancements", 0));
             }
 
             Files.deleteIfExists(nbtFile);
@@ -170,6 +175,23 @@ public final class TestModeManager {
             player.sendSystemMessage(Component.literal("◇ Помилка відновлення даних тестового режиму (бекап збережено на диску).")
                     .withColor(0xFF2A85));
             return 0;
+        }
+    }
+
+    private static int getBacScore(MinecraftServer server, ServerPlayer player) {
+        ServerScoreboard scoreboard = server.getScoreboard();
+        Objective obj = scoreboard.getObjective("bac_advancements");
+        if (obj == null) return 0;
+        var info = scoreboard.getPlayerScoreInfo(player, obj);
+        return info != null ? info.value() : 0;
+    }
+
+    private static void setBacScore(MinecraftServer server, ServerPlayer player, int value) {
+        ServerScoreboard scoreboard = server.getScoreboard();
+        Objective obj = scoreboard.getObjective("bac_advancements");
+        if (obj != null) {
+            ScoreAccess access = scoreboard.getOrCreatePlayerScore(player, obj);
+            access.set(value);
         }
     }
 
