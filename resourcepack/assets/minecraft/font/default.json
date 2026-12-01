@@ -12,8 +12,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_mayak.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2600"
       ]
@@ -21,8 +21,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_overworld.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2618"
       ]
@@ -30,8 +30,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_nether.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2668"
       ]
@@ -39,8 +39,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_end.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2727"
       ]
@@ -48,8 +48,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_moder.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2756"
       ]
@@ -57,8 +57,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_player.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u2726"
       ]
@@ -66,8 +66,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_media.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u25B6"
       ]
@@ -75,8 +75,8 @@
     {
       "type": "bitmap",
       "file": "mayak:font/icon_guest.png",
-      "ascent": 7,
-      "height": 8,
+      "ascent": 8,
+      "height": 10,
       "chars": [
         "\u25C7"
       ]
