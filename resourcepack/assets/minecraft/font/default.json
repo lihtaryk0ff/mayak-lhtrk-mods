@@ -98,6 +98,15 @@
       "chars": [
         "\u26A0"
       ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_time.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\u231A"
+      ]
     }
   ]
 }
