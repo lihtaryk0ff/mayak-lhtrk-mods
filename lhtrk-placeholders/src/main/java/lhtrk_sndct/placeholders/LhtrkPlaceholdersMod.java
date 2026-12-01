@@ -8,6 +8,7 @@ import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -167,6 +168,19 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             return isInTestMode(player)
                     ? PlaceholderResult.value(Component.literal(config.testBadgeText).withColor(0xFFFFFF))
                     : PlaceholderResult.value(Component.empty());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "tab_name"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAfkMod.isAfk(player)) {
+                return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.GRAY));
+            }
+            if (isInTestMode(player)) {
+                return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.RED));
+            }
+            return PlaceholderResult.value(player.getDisplayName());
         });
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "online_players"), (ctx, arg) -> {
