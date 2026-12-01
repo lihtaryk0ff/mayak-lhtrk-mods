@@ -1,13 +1,17 @@
 package lhtrk_sndct.admin;
 
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.util.ProblemReporter;
@@ -32,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public final class TestModeManager {
@@ -59,15 +64,28 @@ public final class TestModeManager {
         return Files.exists(nbtPath(player));
     }
 
-    public static int toggle(ServerPlayer player, Logger logger) {
+    public static int enable(ServerPlayer player, Logger logger) {
         if (storeDir == null) {
             player.sendSystemMessage(Component.literal("◇ Сховище тестового режиму ще не ініціалізовано.").withColor(0xFF2A85));
             return 0;
         }
         if (isInTestMode(player)) {
-            return exitTestMode(player, logger);
+            player.sendSystemMessage(Component.literal("◇ Ти вже в тестовому режимі! Вихід: /tm off").withColor(0xFF2A85));
+            return 0;
         }
         return enterTestMode(player, logger);
+    }
+
+    public static int disable(ServerPlayer player, Logger logger) {
+        if (storeDir == null) {
+            player.sendSystemMessage(Component.literal("◇ Сховище тестового режиму ще не ініціалізовано.").withColor(0xFF2A85));
+            return 0;
+        }
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Ти зараз не в тестовому режимі! Вхід: /tm on").withColor(0xFF2A85));
+            return 0;
+        }
+        return exitTestMode(player, logger);
     }
 
     private static int enterTestMode(ServerPlayer player, Logger logger) {
@@ -90,6 +108,12 @@ public final class TestModeManager {
             output.putInt("XpTotal", player.totalExperience);
             output.putInt("BacAdvancements", getBacScore(server, player));
             output.putString("GameMode", player.gameMode.getGameModeForPlayer().getName());
+            output.putString("ReturnDim", player.level().dimension().identifier().toString());
+            output.putDouble("ReturnX", player.getX());
+            output.putDouble("ReturnY", player.getY());
+            output.putDouble("ReturnZ", player.getZ());
+            output.putFloat("ReturnYaw", player.getYRot());
+            output.putFloat("ReturnPitch", player.getXRot());
             CompoundTag tag = output.buildResult();
             NbtIo.writeCompressed(tag, nbtPath(player));
 
@@ -172,6 +196,22 @@ public final class TestModeManager {
                 String modeName = input.getStringOr("GameMode", "survival");
                 GameType savedMode = GameType.byName(modeName, GameType.SURVIVAL);
                 player.setGameMode(savedMode);
+
+                String dimStr = input.getStringOr("ReturnDim", "");
+                if (!dimStr.isEmpty()) {
+                    Identifier dimId = Identifier.tryParse(dimStr);
+                    ServerLevel returnLevel = dimId != null
+                            ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId))
+                            : null;
+                    if (returnLevel != null) {
+                        double rx = input.getDoubleOr("ReturnX", player.getX());
+                        double ry = input.getDoubleOr("ReturnY", player.getY());
+                        double rz = input.getDoubleOr("ReturnZ", player.getZ());
+                        float ryaw = input.getFloatOr("ReturnYaw", player.getYRot());
+                        float rpitch = input.getFloatOr("ReturnPitch", player.getXRot());
+                        player.teleportTo(returnLevel, rx, ry, rz, Set.of(), ryaw, rpitch, true);
+                    }
+                }
             }
 
             Files.deleteIfExists(nbtFile);

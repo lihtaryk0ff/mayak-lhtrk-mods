@@ -185,7 +185,14 @@ public class LhtrkAdminMod implements ModInitializer {
             for (String cmd : new String[]{"testmode", "tm"}) {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
-                        .executes(ctx -> TestModeManager.toggle(ctx.getSource().getPlayerOrException(), LOGGER)));
+                        .executes(ctx -> {
+                            ctx.getSource().sendFailure(Component.literal("◇ Використання: /" + cmd + " on або /" + cmd + " off"));
+                            return 0;
+                        })
+                        .then(Commands.literal("on")
+                                .executes(ctx -> TestModeManager.enable(ctx.getSource().getPlayerOrException(), LOGGER)))
+                        .then(Commands.literal("off")
+                                .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER))));
             }
         });
 
