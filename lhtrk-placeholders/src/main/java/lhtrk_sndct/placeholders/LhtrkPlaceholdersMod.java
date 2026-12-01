@@ -44,6 +44,11 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         public String worldOverworld = "Великі Землі";
         public String worldNether = "Незер";
         public String worldEnd = "Енд";
+        public String worldIconMayak = "☀";
+        public String worldIconOverworld = "☘";
+        public String worldIconNether = "♨";
+        public String worldIconEnd = "✧";
+        public String worldIconOther = "•";
         public String hourLabel = "год";
         public String minuteLabel = "хв";
     }
@@ -104,6 +109,20 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldNether).withColor(0xFF5555));
                 case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldEnd).withColor(0xAA00AA));
                 default -> PlaceholderResult.value(dim);
+            };
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "world_icon"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            String dim = player.level().dimension().identifier().toString();
+            return switch (dim) {
+                case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldIconMayak).withColor(0xFEE440));
+                case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldIconOverworld).withColor(0x55FF55));
+                case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldIconNether).withColor(0xFF5555));
+                case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldIconEnd).withColor(0xC77DFF));
+                default -> PlaceholderResult.value(Component.literal(config.worldIconOther).withColor(0xAAAAAA));
             };
         });
 

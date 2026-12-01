@@ -27,7 +27,7 @@
 Плавно перемотує ніч до світанку (0 тіків), замість того щоб різко перекидати час. Рахує лише Гравців без AFK у `overworld` та `mayak:mayak`. Поріг сну стартує з 50% і сам підлаштовується від 20% до 90% залежно від того, чи вдалося заснути.
 
 ### lhtrk-placeholders
-Плейсхолдери для `placeholder-api`: `%lhtrk:playtime_ua%`, `%lhtrk:sub_badge%`, `%lhtrk:role_hover%`, `%lhtrk:world_ua%`, `%lhtrk:advancements%`, `%lhtrk:afk_badge%`, `%lhtrk:online_players%`.
+Плейсхолдери для `placeholder-api`: `%lhtrk:playtime_ua%`, `%lhtrk:sub_badge%`, `%lhtrk:role_hover%`, `%lhtrk:world_ua%`, `%lhtrk:world_icon%`, `%lhtrk:advancements%`, `%lhtrk:afk_badge%`, `%lhtrk:online_players%`.
 
 ### lhtrk-portals
 Зони порталів з партиклами, телепортацією між світами, захистом від гріфу (радіус 2 блоки) та обмеженням для гостей. Адмін-команди `/portal` (або `/pt`): `pos1`, `pos2`, `box`, `setbox`, `create`, `target`, `color`, `guest`, `protect`, `req`, `remove`, `list`, `reload`.
