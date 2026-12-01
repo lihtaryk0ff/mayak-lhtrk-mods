@@ -126,7 +126,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             }
             String dim = player.level().dimension().identifier().toString();
             return switch (dim) {
-                case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldIconMayak).withColor(0xFEE440));
+                case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldIconMayak).withColor(0xFFFFFF));
                 case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldIconOverworld).withColor(0x55FF55));
                 case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldIconNether).withColor(0xFF5555));
                 case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldIconEnd).withColor(0xC77DFF));
