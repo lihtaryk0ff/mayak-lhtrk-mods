@@ -41,7 +41,8 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         public String playerRoleText = "✦ Гравець";
         public String mediaRoleText = "▶ Медіа";
         public String guestRoleText = "◇ Гість";
-        public String afkBadgeText = " [AFK]";
+        public String afkBadgeText = "\u263E";
+        public String testBadgeText = "\u26A0";
         public String worldMayak = "Маяк";
         public String worldOverworld = "Великі Землі";
         public String worldNether = "Незер";
@@ -81,13 +82,13 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 return PlaceholderResult.invalid("No player");
             }
             if (LhtrkAccessMod.isModer(player)) {
-                return PlaceholderResult.value(Component.literal(config.moderBadge).withColor(0xFF5555));
+                return PlaceholderResult.value(Component.literal(config.moderBadge).withColor(0xFFFFFF));
             }
             if (LhtrkAccessMod.isMedia(player)) {
-                return PlaceholderResult.value(Component.literal(config.mediaBadge).withColor(0xC77DFF));
+                return PlaceholderResult.value(Component.literal(config.mediaBadge).withColor(0xFFFFFF));
             }
             return LhtrkAccessMod.isFullPlayer(player)
-                    ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0x00F5D4))
+                    ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0xFFFFFF))
                     : PlaceholderResult.value(Component.literal(config.guestBadge).withColor(0x888888));
         });
 
@@ -127,9 +128,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             String dim = player.level().dimension().identifier().toString();
             return switch (dim) {
                 case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldIconMayak).withColor(0xFFFFFF));
-                case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldIconOverworld).withColor(0x55FF55));
-                case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldIconNether).withColor(0xFF5555));
-                case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldIconEnd).withColor(0xC77DFF));
+                case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldIconOverworld).withColor(0xFFFFFF));
+                case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldIconNether).withColor(0xFFFFFF));
+                case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldIconEnd).withColor(0xFFFFFF));
                 default -> PlaceholderResult.value(Component.literal(config.worldIconOther).withColor(0xAAAAAA));
             };
         });
@@ -155,7 +156,16 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 return PlaceholderResult.invalid("No player");
             }
             return LhtrkAfkMod.isAfk(player)
-                    ? PlaceholderResult.value(Component.literal(config.afkBadgeText).withColor(0x888888))
+                    ? PlaceholderResult.value(Component.literal(config.afkBadgeText).withColor(0xFFFFFF))
+                    : PlaceholderResult.value(Component.empty());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "test_badge"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            return isInTestMode(player)
+                    ? PlaceholderResult.value(Component.literal(config.testBadgeText).withColor(0xFFFFFF))
                     : PlaceholderResult.value(Component.empty());
         });
 
@@ -198,6 +208,27 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_placeholders.json", e);
+        }
+    }
+
+    private static volatile java.lang.reflect.Method testModeMethod;
+    private static volatile boolean testModeLookupDone;
+
+    private static boolean isInTestMode(ServerPlayer player) {
+        if (!testModeLookupDone) {
+            try {
+                Class<?> cls = Class.forName("lhtrk_sndct.admin.TestModeManager");
+                testModeMethod = cls.getMethod("isInTestMode", ServerPlayer.class);
+            } catch (Throwable ignored) {
+                testModeMethod = null;
+            }
+            testModeLookupDone = true;
+        }
+        if (testModeMethod == null) return false;
+        try {
+            return Boolean.TRUE.equals(testModeMethod.invoke(null, player));
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }

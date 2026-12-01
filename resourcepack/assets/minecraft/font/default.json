@@ -80,6 +80,24 @@
       "chars": [
         "\u25C7"
       ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_afk.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\u263E"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_test.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\u26A0"
+      ]
     }
   ]
 }
