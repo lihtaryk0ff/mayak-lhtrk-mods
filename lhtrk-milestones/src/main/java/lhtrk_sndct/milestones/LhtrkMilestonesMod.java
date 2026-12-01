@@ -2,6 +2,7 @@ package lhtrk_sndct.milestones;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.reflect.TypeToken;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -36,8 +37,9 @@ public class LhtrkMilestonesMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private static Path configPath;
+    private static Path statePath;
     private static MilestonesConfig config = new MilestonesConfig();
-    private static final Map<UUID, Integer> LAST_TIER = new HashMap<>();
+    private static final Map<UUID, Integer> ANNOUNCED_TIER = new HashMap<>();
 
     public static class MilestonesConfig {
         public int step = 50;
@@ -52,19 +54,20 @@ public class LhtrkMilestonesMod implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_milestones.json");
+            statePath = server.getServerDirectory().resolve("config").resolve("lhtrk_milestones_state.json");
             reloadConfig();
-            LAST_TIER.clear();
+            loadState();
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
+            if (isInTestMode(player)) return;
             int step = Math.max(1, config.step);
             int done = countDoneAdvancements(server, player);
-            LAST_TIER.put(player.getUUID(), done / step);
+            int tier = done / step;
+            ANNOUNCED_TIER.merge(player.getUUID(), tier, Math::max);
+            saveState();
         });
-
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                LAST_TIER.remove(handler.getPlayer().getUUID()));
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
 
@@ -77,24 +80,24 @@ public class LhtrkMilestonesMod implements ModInitializer {
 
         int step = Math.max(1, config.step);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
-            if (!LhtrkAccessMod.isFullPlayer(player)) continue;
+            if (!LhtrkAccessMod.isFullPlayer(player) || isInTestMode(player)) continue;
 
             int done = countDoneAdvancements(server, player);
             int tier = done / step;
             UUID uuid = player.getUUID();
-            Integer prevTier = LAST_TIER.get(uuid);
+            Integer prevTier = ANNOUNCED_TIER.get(uuid);
 
             if (prevTier == null) {
-                LAST_TIER.put(uuid, tier);
+                ANNOUNCED_TIER.put(uuid, tier);
+                saveState();
                 continue;
             }
 
             if (tier > prevTier) {
-                LAST_TIER.put(uuid, tier);
+                ANNOUNCED_TIER.put(uuid, tier);
+                saveState();
                 int milestone = tier * step;
                 announceMilestone(server, player, milestone);
-            } else if (tier < prevTier) {
-                LAST_TIER.put(uuid, tier);
             }
         }
     }
@@ -171,6 +174,61 @@ public class LhtrkMilestonesMod implements ModInitializer {
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_milestones.json", e);
+        }
+    }
+
+    private static void loadState() {
+        ANNOUNCED_TIER.clear();
+        if (statePath == null || !Files.exists(statePath)) return;
+        try (Reader reader = Files.newBufferedReader(statePath, StandardCharsets.UTF_8)) {
+            Map<String, Integer> loaded = GSON.fromJson(reader, new TypeToken<Map<String, Integer>>() {}.getType());
+            if (loaded != null) {
+                for (var entry : loaded.entrySet()) {
+                    try {
+                        ANNOUNCED_TIER.put(UUID.fromString(entry.getKey()), entry.getValue());
+                    } catch (IllegalArgumentException ignored) {
+                    }
+                }
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка читання config/lhtrk_milestones_state.json", e);
+        }
+    }
+
+    private static void saveState() {
+        if (statePath == null) return;
+        try {
+            Files.createDirectories(statePath.getParent());
+            Map<String, Integer> out = new HashMap<>();
+            for (var entry : ANNOUNCED_TIER.entrySet()) {
+                out.put(entry.getKey().toString(), entry.getValue());
+            }
+            try (Writer writer = Files.newBufferedWriter(statePath, StandardCharsets.UTF_8)) {
+                GSON.toJson(out, writer);
+            }
+        } catch (IOException e) {
+            LOGGER.error("Помилка запису config/lhtrk_milestones_state.json", e);
+        }
+    }
+
+    private static volatile java.lang.reflect.Method testModeMethod;
+    private static volatile boolean testModeLookupDone;
+
+    private static boolean isInTestMode(ServerPlayer player) {
+        if (!testModeLookupDone) {
+            try {
+                Class<?> cls = Class.forName("lhtrk_sndct.admin.TestModeManager");
+                testModeMethod = cls.getMethod("isInTestMode", ServerPlayer.class);
+            } catch (Throwable ignored) {
+                testModeMethod = null;
+            }
+            testModeLookupDone = true;
+        }
+        if (testModeMethod == null) return false;
+        try {
+            return Boolean.TRUE.equals(testModeMethod.invoke(null, player));
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 }
