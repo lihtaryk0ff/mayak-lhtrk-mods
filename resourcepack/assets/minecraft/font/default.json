@@ -47,6 +47,15 @@
     },
     {
       "type": "bitmap",
+      "file": "mayak:font/icon_moder.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\u2756"
+      ]
+    },
+    {
+      "type": "bitmap",
       "file": "mayak:font/icon_player.png",
       "ascent": 7,
       "height": 8,
@@ -60,7 +69,7 @@
       "ascent": 7,
       "height": 8,
       "chars": [
-        "\u2605"
+        "\u25B6"
       ]
     },
     {

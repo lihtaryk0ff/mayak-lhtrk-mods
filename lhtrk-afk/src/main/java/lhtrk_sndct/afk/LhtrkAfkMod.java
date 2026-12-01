@@ -2,6 +2,7 @@ package lhtrk_sndct.afk;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -133,7 +134,7 @@ public class LhtrkAfkMod implements ModInitializer {
                             return 1;
                         })
                         .then(Commands.argument("target", EntityArgument.player())
-                                .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                                .requires(LhtrkAccessMod::hasStaffAccess)
                                 .executes(ctx -> {
                                     ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
                                     if (isAfk(target)) {

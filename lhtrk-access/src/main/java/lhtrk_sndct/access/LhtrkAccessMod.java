@@ -94,8 +94,10 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z");
     private static final List<SubscriberEntry> PLAYERS_WHITELIST = new ArrayList<>();
     private static final List<SubscriberEntry> MEDIA_WHITELIST = new ArrayList<>();
+    private static final List<SubscriberEntry> MODER_WHITELIST = new ArrayList<>();
     private static Path subscribersFilePath;
     private static Path mediaFilePath;
+    private static Path moderFilePath;
     private static Path mayakSpawnConfigPath;
     private static Path accessConfigPath;
     private static AccessConfig accessConfig = new AccessConfig();
@@ -118,6 +120,8 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgUnsubRevoked = "◇ Твій доступ змінено на Гостя. Відкритий лише МАЯК.";
         public String msgMediaGranted = "★ Тобі надано статус Медіа! Дозволено будівництво та всі світи.";
         public String msgMediaRevoked = "◇ Твій статус Медіа знято.";
+        public String msgModerGranted = "❖ Тобі надано статус Модера! Доступні команди модерації.";
+        public String msgModerRevoked = "◇ Твій статус Модера знято.";
         public String msgElytraDenied = "◇ Політ на елітрах на Маяку заборонено!";
         public boolean streamCheckEnabled = true;
         public int streamCheckIntervalSeconds = 60;
@@ -161,6 +165,7 @@ public class LhtrkAccessMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             subscribersFilePath = server.getServerDirectory().resolve("subscribers.json");
             mediaFilePath = server.getServerDirectory().resolve("media.json");
+            moderFilePath = server.getServerDirectory().resolve("moder.json");
             mayakSpawnConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_mayak.json");
             accessConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_access.json");
             reloadConfig();
@@ -325,7 +330,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             dispatcher.register(Commands.literal("sub")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("player", StringArgumentType.word())
                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                     ctx.getSource().getServer().getPlayerNames(), builder))
@@ -358,12 +363,13 @@ public class LhtrkAccessMod implements ModInitializer {
                             })));
 
             dispatcher.register(Commands.literal("unsub")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("player", StringArgumentType.word())
                             .suggests((ctx, builder) -> {
                                 List<String> names = new ArrayList<>();
                                 PLAYERS_WHITELIST.forEach(s -> names.add(s.name));
                                 MEDIA_WHITELIST.forEach(s -> names.add(s.name));
+                                MODER_WHITELIST.forEach(s -> names.add(s.name));
                                 return SharedSuggestionProvider.suggest(names, builder);
                             })
                             .executes(ctx -> {
@@ -374,7 +380,8 @@ public class LhtrkAccessMod implements ModInitializer {
 
                                 boolean removedSub = removePlayerEntry(targetName, uuid);
                                 boolean removedMedia = removeMediaEntry(targetName, uuid);
-                                if (removedSub || removedMedia) {
+                                boolean removedModer = removeModerEntry(targetName, uuid);
+                                if (removedSub || removedMedia || removedModer) {
                                     if (onlinePlayer != null) {
                                         onlinePlayer.removeTag("subscriber");
                                         applyGuestFatigue(onlinePlayer);
@@ -393,7 +400,7 @@ public class LhtrkAccessMod implements ModInitializer {
                             })));
 
             var sublistNode = dispatcher.register(Commands.literal("sublist")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(ctx -> {
                         if (PLAYERS_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Гравців (subscribers.json) порожній."), false);
@@ -405,14 +412,15 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("sl")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(sublistNode.getCommand()));
 
             var subreloadNode = dispatcher.register(Commands.literal("subreload")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(ctx -> {
                         loadSubscribers();
                         loadMedia();
+                        loadModer();
                         for (ServerPlayer online : ctx.getSource().getServer().getPlayerList().getPlayers()) {
                             if (isFullPlayer(online)) {
                                 online.removeEffect(MobEffects.MINING_FATIGUE);
@@ -425,12 +433,12 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("sr")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(subreloadNode.getCommand()));
 
             for (String cmd : new String[]{"media", "md"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::hasStaffAccess)
                         .then(Commands.literal("link")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
@@ -506,7 +514,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"unmedia", "unmd"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::hasStaffAccess)
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                         MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
@@ -536,7 +544,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             var medialistNode = dispatcher.register(Commands.literal("medialist")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(ctx -> {
                         if (MEDIA_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Медіа (media.json) порожній."), false);
@@ -553,7 +561,7 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("ml")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .executes(medialistNode.getCommand()));
 
             dispatcher.register(Commands.literal("stuck")
@@ -597,8 +605,87 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
 
-            dispatcher.register(Commands.literal("k")
+            for (String cmd : new String[]{"moder", "mod"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    String uuidStr = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+                                    String exactName = onlinePlayer != null ? onlinePlayer.getName().getString() : targetName;
+                                    String adminName = ctx.getSource().getTextName();
+
+                                    if (addModerEntry(uuidStr, exactName, adminName)) {
+                                        if (onlinePlayer != null) {
+                                            onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgModerGranted)
+                                                    .withColor(0xFF5555));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("❖ ")
+                                                .append(Component.literal(exactName).withColor(0xFF5555))
+                                                .append(" отримав статус Модера (додано у moder.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(exactName + " вже має статус Модера."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            for (String cmd : new String[]{"unmoder", "unmod"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        MODER_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    if (removeModerEntry(targetName, onlinePlayer != null ? onlinePlayer.getUUID().toString() : "")) {
+                                        if (onlinePlayer != null) {
+                                            if (!isFullPlayer(onlinePlayer)) {
+                                                applyGuestFatigue(onlinePlayer);
+                                                pacifyMobsAroundGuest(onlinePlayer);
+                                            }
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgModerRevoked)
+                                                    .withColor(0xFF2A85));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
+                                                .append(Component.literal(targetName).withColor(0xFF2A85))
+                                                .append(" втратив статус Модера (видалено з moder.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Модерів."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            var moderlistNode = dispatcher.register(Commands.literal("moderlist")
                     .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(ctx -> {
+                        if (MODER_WHITELIST.isEmpty()) {
+                            ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Модерів (moder.json) порожній."), false);
+                        } else {
+                            String names = String.join(", ", MODER_WHITELIST.stream().map(s -> s.name).toList());
+                            ctx.getSource().sendSuccess(() -> Component.literal("❖ Модери (" + MODER_WHITELIST.size() + "): ")
+                                    .append(Component.literal(names).withColor(0xFF5555)), false);
+                        }
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("modlist")
+                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .executes(moderlistNode.getCommand()));
+
+            dispatcher.register(Commands.literal("k")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("target", EntityArgument.player())
                             .executes(ctx -> {
                                 ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
@@ -655,7 +742,7 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     public static synchronized boolean isFullPlayer(ServerPlayer player) {
-        return isSubscriber(player) || isMedia(player);
+        return isSubscriber(player) || isMedia(player) || isModer(player);
     }
 
     public static synchronized boolean isSubscriber(ServerPlayer player) {
@@ -664,6 +751,16 @@ public class LhtrkAccessMod implements ModInitializer {
 
     public static synchronized boolean isMedia(ServerPlayer player) {
         return matchesList(MEDIA_WHITELIST, player);
+    }
+
+    public static synchronized boolean isModer(ServerPlayer player) {
+        return matchesList(MODER_WHITELIST, player);
+    }
+
+    public static boolean hasStaffAccess(net.minecraft.commands.CommandSourceStack source) {
+        if (source.getEntity() == null) return true;
+        if (serverIsOp(source.getServer(), source.getTextName())) return true;
+        return source.getEntity() instanceof ServerPlayer sp && isModer(sp);
     }
 
     private static boolean matchesList(List<SubscriberEntry> list, ServerPlayer player) {
@@ -764,6 +861,9 @@ public class LhtrkAccessMod implements ModInitializer {
         if (syncListOnJoin(MEDIA_WHITELIST, player)) {
             saveMedia();
         }
+        if (syncListOnJoin(MODER_WHITELIST, player)) {
+            saveModer();
+        }
     }
 
     private static boolean syncListOnJoin(List<SubscriberEntry> list, ServerPlayer player) {
@@ -833,6 +933,35 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         }
         return 1;
+    }
+
+    private static synchronized void loadModer() {
+        loadWhitelist(moderFilePath, MODER_WHITELIST, "moder.json");
+    }
+
+    private static synchronized void saveModer() {
+        saveWhitelist(moderFilePath, MODER_WHITELIST, "moder.json");
+    }
+
+    private static synchronized boolean addModerEntry(String uuid, String name, String source) {
+        for (SubscriberEntry entry : MODER_WHITELIST) {
+            if ((!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return false;
+            }
+        }
+        MODER_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
+        saveModer();
+        return true;
+    }
+
+    private static synchronized boolean removeModerEntry(String name, String uuid) {
+        boolean removed = MODER_WHITELIST.removeIf(entry ->
+                entry.name.equalsIgnoreCase(name) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))
+        );
+        if (removed) {
+            saveModer();
+        }
+        return removed;
     }
 
     private static synchronized void loadMedia() {
@@ -1015,6 +1144,7 @@ public class LhtrkAccessMod implements ModInitializer {
     public static synchronized void reloadConfig() {
         loadSubscribers();
         loadMedia();
+        loadModer();
         loadMayakSpawn();
         loadAccessConfig();
     }

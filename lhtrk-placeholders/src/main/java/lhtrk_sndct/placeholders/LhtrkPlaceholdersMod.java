@@ -33,11 +33,13 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     private static PlaceholdersConfig config = new PlaceholdersConfig();
 
     public static class PlaceholdersConfig {
+        public String moderBadge = "❖";
         public String playerBadge = "✦";
-        public String mediaBadge = "★";
+        public String mediaBadge = "▶";
         public String guestBadge = "◇";
+        public String moderRoleText = "❖ Модер";
         public String playerRoleText = "✦ Гравець";
-        public String mediaRoleText = "★ Медіа";
+        public String mediaRoleText = "▶ Медіа";
         public String guestRoleText = "◇ Гість";
         public String afkBadgeText = " [AFK]";
         public String worldMayak = "Маяк";
@@ -78,6 +80,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
+            if (LhtrkAccessMod.isModer(player)) {
+                return PlaceholderResult.value(Component.literal(config.moderBadge).withColor(0xFF5555));
+            }
             if (LhtrkAccessMod.isMedia(player)) {
                 return PlaceholderResult.value(Component.literal(config.mediaBadge).withColor(0xC77DFF));
             }
@@ -89,6 +94,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "role_hover"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAccessMod.isModer(player)) {
+                return PlaceholderResult.value(Component.literal(config.moderRoleText).withColor(0xFF5555));
             }
             if (LhtrkAccessMod.isMedia(player)) {
                 return PlaceholderResult.value(Component.literal(config.mediaRoleText).withColor(0xC77DFF));

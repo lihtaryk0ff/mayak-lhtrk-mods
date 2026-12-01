@@ -81,7 +81,7 @@ public class LhtrkAdminMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"mayak", "mk"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             teleportToDimensionSpawn(self, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
@@ -100,7 +100,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"overworld", "ow"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             teleportToDimensionSpawn(self, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
@@ -119,7 +119,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"setmayakspawn", "sms"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             LhtrkAccessMod.setMayakSpawn(self.getX(), self.getY(), self.getZ());
@@ -132,7 +132,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmdName : new String[]{"techrestart", "trestart", "tr"}) {
                 dispatcher.register(Commands.literal(cmdName)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::hasStaffAccess)
                         .executes(ctx -> {
                             RestartScheduler.startTechRestart(ctx.getSource().getServer(), RestartScheduler.getDefaultTechSeconds());
                             return 1;
@@ -155,7 +155,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"lhtrkreload", "lr"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::hasStaffAccess)
                         .executes(ctx -> {
                             LhtrkAccessMod.reloadConfig();
                             LhtrkAfkMod.reloadConfig();
@@ -173,7 +173,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"fixmayakmap", "fmm"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::hasStaffAccess)
                         .executes(ctx -> fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, 32))
                         .then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 64))
                                 .executes(ctx -> {

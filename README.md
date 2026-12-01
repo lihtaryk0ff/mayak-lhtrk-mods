@@ -9,7 +9,8 @@
 
 Команди:
 - `/sub <player>` та `/unsub <player>` видають або забирають доступ Гравця (OP/консоль)
-- `/media <player>` (`/md`) та `/unmedia <player>` (`/unmd`) видають або знімають статус Медіа (OP/консоль)
+- `/media <player>` (`/md`) та `/unmedia <player>` (`/unmd`) видають або знімають статус Медіа (OP/консоль/Модер)
+- `/moder <player>` (`/mod`), `/unmoder <player>` (`/unmod`) та `/moderlist` (`/modlist`) керують статусом Модера (тільки OP/консоль; Модер має доступ до всіх адмін-команд без OP)
 - `/media link <player> <twitch|youtube> <channel>` та `/media unlink <player> <twitch|youtube>` прив'язують Twitch/YouTube для автооголошення стрімів (OP/консоль)
 - `/stream <twitch|youtube> <channel>` та `/stream off <twitch|youtube>` дозволяють Медіа-гравцю самому прив'язати свій стрім
 - `/sublist` (`/sl`) та `/medialist` (`/ml`) показують списки Гравців і Медіа (OP/консоль)

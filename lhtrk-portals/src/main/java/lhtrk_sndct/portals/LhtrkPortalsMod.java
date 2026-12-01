@@ -147,7 +147,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"portal", "pt"}) {
                 dispatcher.register(Commands.literal(cmd)
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.literal("pos1")
                             .executes(ctx -> setCornerPos(ctx.getSource().getPlayerOrException(), true, ctx.getSource()::sendSuccess)))
                     .then(Commands.literal("pos2")
@@ -515,7 +515,7 @@ public class LhtrkPortalsMod implements ModInitializer {
     }
 
     private static boolean isProtectedFrom(ServerPlayer player, BlockPos pos) {
-        if (serverIsOp(player.level().getServer(), player.getName().getString())) {
+        if (serverIsOp(player.level().getServer(), player.getName().getString()) || LhtrkAccessMod.isModer(player)) {
             return false;
         }
         String dim = player.level().dimension().identifier().toString();
