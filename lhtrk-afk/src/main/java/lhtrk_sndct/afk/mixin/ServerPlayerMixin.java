@@ -17,7 +17,8 @@ public abstract class ServerPlayerMixin {
     @Inject(method = "awardStat(Lnet/minecraft/stats/Stat;I)V", at = @At("HEAD"), cancellable = true)
     private void lhtrk$pausePlayTimeWhenAfk(Stat<?> stat, int increment, CallbackInfo ci) {
         ServerPlayer self = (ServerPlayer) (Object) this;
-        if (LhtrkAfkMod.getConfig().pausePlayTime && LhtrkAfkMod.isAfk(self) && Stats.PLAY_TIME.equals(stat.getValue())) {
+        if (LhtrkAfkMod.getConfig().pausePlayTime && LhtrkAfkMod.isAfk(self)
+                && (Stats.PLAY_TIME.equals(stat.getValue()) || Stats.TOTAL_WORLD_TIME.equals(stat.getValue()))) {
             ci.cancel();
         }
     }
