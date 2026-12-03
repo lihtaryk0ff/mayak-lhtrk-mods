@@ -25,6 +25,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Input;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -207,7 +208,7 @@ public class LhtrkAfkMod implements ModInitializer {
                 PlayerPose currentPose = capturePose(player);
                 PlayerPose prevPose = LAST_POSES.put(uuid, currentPose);
 
-                if (prevPose != null && hasMovedOrLooked(prevPose, currentPose)) {
+                if (hasClientInput(player) || (prevPose != null && hasLooked(prevPose, currentPose))) {
                     markActive(player, now);
                 } else if (!AFK_PLAYERS.contains(uuid)) {
                     long lastActive = LAST_ACTIVITY_MS.getOrDefault(uuid, now);
@@ -285,13 +286,13 @@ public class LhtrkAfkMod implements ModInitializer {
         return new PlayerPose(player.getX(), player.getZ(), player.getYRot(), player.getXRot());
     }
 
-    private static boolean hasMovedOrLooked(PlayerPose prev, PlayerPose curr) {
-        if (Math.abs(prev.yRot() - curr.yRot()) > 0.1F || Math.abs(prev.xRot() - curr.xRot()) > 0.1F) {
-            return true;
-        }
-        double dx = prev.x() - curr.x();
-        double dz = prev.z() - curr.z();
-        return (dx * dx + dz * dz) > MOVE_THRESHOLD_SQ;
+    private static boolean hasLooked(PlayerPose prev, PlayerPose curr) {
+        return Math.abs(prev.yRot() - curr.yRot()) > 0.1F || Math.abs(prev.xRot() - curr.xRot()) > 0.1F;
+    }
+
+    private static boolean hasClientInput(ServerPlayer player) {
+        Input input = player.getLastClientInput();
+        return input.forward() || input.backward() || input.left() || input.right() || input.jump() || input.shift();
     }
 
     private static boolean serverIsOp(MinecraftServer server, String name) {
