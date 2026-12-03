@@ -186,13 +186,26 @@ public class LhtrkAdminMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
                         .executes(ctx -> {
-                            ctx.getSource().sendFailure(Component.literal("◇ Використання: /" + cmd + " on або /" + cmd + " off"));
+                            ctx.getSource().sendFailure(Component.literal("◇ Використання: /" + cmd + " on | off [stay] | stay | keep | sandbox <on|off> | clear"));
                             return 0;
                         })
                         .then(Commands.literal("on")
                                 .executes(ctx -> TestModeManager.enable(ctx.getSource().getPlayerOrException(), LOGGER)))
                         .then(Commands.literal("off")
-                                .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER))));
+                                .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, false))
+                                .then(Commands.literal("stay")
+                                        .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true))))
+                        .then(Commands.literal("stay")
+                                .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true)))
+                        .then(Commands.literal("keep")
+                                .executes(ctx -> TestModeManager.toggleSandbox(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.literal("sandbox")
+                                .then(Commands.literal("on")
+                                        .executes(ctx -> TestModeManager.setSandbox(ctx.getSource().getPlayerOrException(), true)))
+                                .then(Commands.literal("off")
+                                        .executes(ctx -> TestModeManager.setSandbox(ctx.getSource().getPlayerOrException(), false))))
+                        .then(Commands.literal("clear")
+                                .executes(ctx -> TestModeManager.clearTestInventory(ctx.getSource().getPlayerOrException(), LOGGER))));
             }
         });
 

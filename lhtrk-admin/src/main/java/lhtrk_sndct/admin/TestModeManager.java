@@ -1,9 +1,14 @@
 package lhtrk_sndct.admin;
 
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
@@ -13,17 +18,24 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.ScoreAccess;
 import net.minecraft.world.scores.TeamColor;
 import org.slf4j.Logger;
@@ -33,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -42,6 +55,7 @@ import java.util.UUID;
 public final class TestModeManager {
     private static final long POST_EXIT_INVULN_MS = 8000L;
     private static final Map<UUID, Long> INVULNERABLE_UNTIL = new HashMap<>();
+    private static final Set<UUID> KEEP_CONTAINERS = new HashSet<>();
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -51,12 +65,25 @@ public final class TestModeManager {
     );
 
     private static Path storeDir;
+    private static boolean eventsRegistered;
 
     private TestModeManager() {
     }
 
     public static void init(MinecraftServer server) {
         storeDir = server.getServerDirectory().resolve("config").resolve("lhtrk_testmode");
+        if (!eventsRegistered) {
+            eventsRegistered = true;
+            UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+                if (world.isClientSide() || !(player instanceof ServerPlayer sp)) {
+                    return InteractionResult.PASS;
+                }
+                if (isInTestMode(sp) && !KEEP_CONTAINERS.contains(sp.getUUID()) && world instanceof ServerLevel level) {
+                    snapshotContainerAt(sp, level, hitResult.getBlockPos());
+                }
+                return InteractionResult.PASS;
+            });
+        }
     }
 
     public static boolean isInTestMode(ServerPlayer player) {
@@ -76,7 +103,7 @@ public final class TestModeManager {
         return enterTestMode(player, logger);
     }
 
-    public static int disable(ServerPlayer player, Logger logger) {
+    public static int disable(ServerPlayer player, Logger logger, boolean stayHere) {
         if (storeDir == null) {
             player.sendSystemMessage(Component.literal("◇ Сховище тестового режиму ще не ініціалізовано.").withColor(0xFF2A85));
             return 0;
@@ -85,24 +112,61 @@ public final class TestModeManager {
             player.sendSystemMessage(Component.literal("◇ Ти зараз не в тестовому режимі! Вхід: /tm on").withColor(0xFF2A85));
             return 0;
         }
-        return exitTestMode(player, logger);
+        return exitTestMode(player, logger, stayHere);
+    }
+
+    public static int setSandbox(ServerPlayer player, boolean sandbox) {
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Ця команда працює лише в тестовому режимі (/tm on).").withColor(0xFF2A85));
+            return 0;
+        }
+        if (sandbox) {
+            KEEP_CONTAINERS.remove(player.getUUID());
+            player.sendSystemMessage(Component.literal("✦ Відкат скринь УВІМКНЕНО — усі відкриті скрині повернуться до початкового стану при виході.")
+                    .withColor(0x00F5D4));
+        } else {
+            KEEP_CONTAINERS.add(player.getUUID());
+            player.sendSystemMessage(Component.literal("⚠ Відкат скринь ВИМКНЕНО — зміни в скринях збережуться після виходу з тест-моду.")
+                    .withColor(0xFEE440));
+        }
+        return 1;
+    }
+
+    public static int toggleSandbox(ServerPlayer player) {
+        boolean currentlyKeeping = KEEP_CONTAINERS.contains(player.getUUID());
+        return setSandbox(player, currentlyKeeping);
+    }
+
+    public static int clearTestInventory(ServerPlayer player, Logger logger) {
+        if (storeDir == null) return 0;
+        try {
+            Files.deleteIfExists(testInvPath(player));
+            if (isInTestMode(player)) {
+                player.getInventory().clearContent();
+                for (EquipmentSlot slot : EXTRA_SLOTS) {
+                    player.setItemSlot(slot, ItemStack.EMPTY);
+                }
+                player.containerMenu.broadcastChanges();
+            }
+            player.sendSystemMessage(Component.literal("✦ Збережений інвентар тест-моду очищено.").withColor(0x00F5D4));
+            return 1;
+        } catch (Exception e) {
+            logger.error("Помилка очищення інвентаря тест-моду для " + player.getName().getString(), e);
+            return 0;
+        }
     }
 
     private static int enterTestMode(ServerPlayer player, Logger logger) {
         try {
             Files.createDirectories(storeDir);
             MinecraftServer server = player.level().getServer();
+            KEEP_CONTAINERS.remove(player.getUUID());
+            Files.deleteIfExists(containersPath(player));
 
-            // 1. Save main inventory, armor/offhand equipment, and XP
+            // 1. Save survival inventory, armor/offhand, ender chest, XP, and return spot
             TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
-            player.getInventory().save(output.list("Inventory", ItemStackWithSlot.CODEC));
-            output.putInt("SelectedItemSlot", player.getInventory().getSelectedSlot());
-            for (EquipmentSlot slot : EXTRA_SLOTS) {
-                ItemStack stack = player.getItemBySlot(slot);
-                if (!stack.isEmpty()) {
-                    output.store("eq_" + slot.getName(), ItemStack.CODEC, stack);
-                }
-            }
+            writeInventory(player, output);
+            player.getEnderChestInventory().storeAsSlots(output.list("EnderItems", ItemStackWithSlot.CODEC));
             output.putFloat("XpP", player.experienceProgress);
             output.putInt("XpLevel", player.experienceLevel);
             output.putInt("XpTotal", player.totalExperience);
@@ -114,8 +178,7 @@ public final class TestModeManager {
             output.putDouble("ReturnZ", player.getZ());
             output.putFloat("ReturnYaw", player.getYRot());
             output.putFloat("ReturnPitch", player.getXRot());
-            CompoundTag tag = output.buildResult();
-            NbtIo.writeCompressed(tag, nbtPath(player));
+            NbtIo.writeCompressed(output.buildResult(), nbtPath(player));
 
             // 2. Save advancements file directly (zero chat spam & zero datapack reward triggers)
             player.getAdvancements().save();
@@ -127,10 +190,14 @@ public final class TestModeManager {
                 Files.writeString(backupAdvFile, "{}", StandardCharsets.UTF_8);
             }
 
-            // 3. Clear inventory, equipment, XP, and advancements silently
-            player.getInventory().clearContent();
-            for (EquipmentSlot slot : EXTRA_SLOTS) {
-                player.setItemSlot(slot, ItemStack.EMPTY);
+            // 3. Load saved test-mode inventory if present, otherwise clear
+            clearPlayerItems(player);
+            player.getEnderChestInventory().clearContent();
+            Path testInv = testInvPath(player);
+            if (Files.exists(testInv)) {
+                CompoundTag testTag = NbtIo.readCompressed(testInv, NbtAccounter.unlimitedHeap());
+                ValueInput testInput = TagValueInput.create(ProblemReporter.DISCARDING, player.registryAccess(), testTag);
+                readInventory(player, testInput);
             }
             player.containerMenu.broadcastChanges();
 
@@ -148,7 +215,7 @@ public final class TestModeManager {
 
             updateRedName(server, player, true);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар, броню, досвід і досягнення збережено та очищено.")
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар виживання збережено, завантажено тестовий інвентар. Відкат скринь активний (/tm keep щоб вимкнути).")
                     .withColor(0xFEE440));
             return 1;
         } catch (Exception e) {
@@ -158,11 +225,24 @@ public final class TestModeManager {
         }
     }
 
-    private static int exitTestMode(ServerPlayer player, Logger logger) {
+    private static int exitTestMode(ServerPlayer player, Logger logger, boolean stayHere) {
         try {
             MinecraftServer server = player.level().getServer();
 
-            // 1. Restore advancements file silently (no chat spam, no duplicate rewards)
+            // 1. Save current test-mode inventory for future /tm on sessions
+            TagValueOutput testOut = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
+            writeInventory(player, testOut);
+            NbtIo.writeCompressed(testOut.buildResult(), testInvPath(player));
+
+            // 2. Roll back any survival containers touched during this session (unless /tm keep was used)
+            int restoredContainers = 0;
+            if (!KEEP_CONTAINERS.contains(player.getUUID())) {
+                restoredContainers = rollbackContainers(server, player, logger);
+            }
+            KEEP_CONTAINERS.remove(player.getUUID());
+            Files.deleteIfExists(containersPath(player));
+
+            // 3. Restore advancements file silently (no chat spam, no duplicate rewards)
             Path worldAdvFile = worldAdvPath(server, player);
             Path backupAdvFile = advPath(player);
             if (Files.exists(backupAdvFile)) {
@@ -172,18 +252,15 @@ public final class TestModeManager {
                 player.getAdvancements().flushDirty(player, false);
             }
 
-            // 2. Restore inventory, armor/offhand equipment, and XP
+            // 4. Restore survival inventory, armor/offhand, ender chest, and XP
             Path nbtFile = nbtPath(player);
             if (Files.exists(nbtFile)) {
                 CompoundTag tag = NbtIo.readCompressed(nbtFile, NbtAccounter.unlimitedHeap());
                 ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, player.registryAccess(), tag);
-                player.getInventory().clearContent();
-                player.getInventory().load(input.listOrEmpty("Inventory", ItemStackWithSlot.CODEC));
-                player.getInventory().setSelectedSlot(input.getIntOr("SelectedItemSlot", 0));
-                for (EquipmentSlot slot : EXTRA_SLOTS) {
-                    ItemStack restored = input.read("eq_" + slot.getName(), ItemStack.CODEC).orElse(ItemStack.EMPTY);
-                    player.setItemSlot(slot, restored);
-                }
+                clearPlayerItems(player);
+                readInventory(player, input);
+                player.getEnderChestInventory().clearContent();
+                player.getEnderChestInventory().fromSlots(input.listOrEmpty("EnderItems", ItemStackWithSlot.CODEC));
                 player.containerMenu.broadcastChanges();
 
                 player.experienceProgress = input.getFloatOr("XpP", 0.0F);
@@ -197,19 +274,21 @@ public final class TestModeManager {
                 GameType savedMode = GameType.byName(modeName, GameType.SURVIVAL);
                 player.setGameMode(savedMode);
 
-                String dimStr = input.getStringOr("ReturnDim", "");
-                if (!dimStr.isEmpty()) {
-                    Identifier dimId = Identifier.tryParse(dimStr);
-                    ServerLevel returnLevel = dimId != null
-                            ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId))
-                            : null;
-                    if (returnLevel != null) {
-                        double rx = input.getDoubleOr("ReturnX", player.getX());
-                        double ry = input.getDoubleOr("ReturnY", player.getY());
-                        double rz = input.getDoubleOr("ReturnZ", player.getZ());
-                        float ryaw = input.getFloatOr("ReturnYaw", player.getYRot());
-                        float rpitch = input.getFloatOr("ReturnPitch", player.getXRot());
-                        player.teleportTo(returnLevel, rx, ry, rz, Set.of(), ryaw, rpitch, true);
+                if (!stayHere) {
+                    String dimStr = input.getStringOr("ReturnDim", "");
+                    if (!dimStr.isEmpty()) {
+                        Identifier dimId = Identifier.tryParse(dimStr);
+                        ServerLevel returnLevel = dimId != null
+                                ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId))
+                                : null;
+                        if (returnLevel != null) {
+                            double rx = input.getDoubleOr("ReturnX", player.getX());
+                            double ry = input.getDoubleOr("ReturnY", player.getY());
+                            double rz = input.getDoubleOr("ReturnZ", player.getZ());
+                            float ryaw = input.getFloatOr("ReturnYaw", player.getYRot());
+                            float rpitch = input.getFloatOr("ReturnPitch", player.getXRot());
+                            player.teleportTo(returnLevel, rx, ry, rz, Set.of(), ryaw, rpitch, true);
+                        }
                     }
                 }
             }
@@ -222,7 +301,8 @@ public final class TestModeManager {
 
             updateRedName(server, player, false);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Інвентар, броню, режим гри, досвід і досягнення повернуто (8 сек невразливості).")
+            String extra = restoredContainers > 0 ? (" Відкочено контейнерів: " + restoredContainers + ".") : "";
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим ВИМКНЕНО! Тестовий інвентар збережено, дані виживання повернуто (8 сек невразливості)." + extra)
                     .withColor(0x00F5D4));
             return 1;
         } catch (Exception e) {
@@ -230,6 +310,125 @@ public final class TestModeManager {
             player.sendSystemMessage(Component.literal("◇ Помилка відновлення даних тестового режиму (бекап збережено на диску).")
                     .withColor(0xFF2A85));
             return 0;
+        }
+    }
+
+    private static void snapshotContainerAt(ServerPlayer player, ServerLevel level, BlockPos pos) {
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof Container)) {
+            return;
+        }
+        snapshotSingleBlockEntity(player, level, pos, be);
+
+        BlockState state = level.getBlockState(pos);
+        if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            Direction connectedDir = ChestBlock.getConnectedDirection(state);
+            BlockPos otherPos = pos.relative(connectedDir);
+            BlockEntity otherBe = level.getBlockEntity(otherPos);
+            if (otherBe instanceof Container) {
+                snapshotSingleBlockEntity(player, level, otherPos, otherBe);
+            }
+        }
+    }
+
+    private static synchronized void snapshotSingleBlockEntity(ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity be) {
+        if (storeDir == null) return;
+        try {
+            Path file = containersPath(player);
+            CompoundTag root = Files.exists(file)
+                    ? NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap())
+                    : new CompoundTag();
+            ListTag list = root.getListOrEmpty("Containers");
+            String dim = level.dimension().identifier().toString();
+
+            for (int i = 0; i < list.size(); i++) {
+                Optional<CompoundTag> opt = list.getCompound(i);
+                if (opt.isPresent()) {
+                    CompoundTag entry = opt.get();
+                    if (dim.equals(entry.getStringOr("Dim", ""))
+                            && entry.getIntOr("X", 0) == pos.getX()
+                            && entry.getIntOr("Y", 0) == pos.getY()
+                            && entry.getIntOr("Z", 0) == pos.getZ()) {
+                        return;
+                    }
+                }
+            }
+
+            TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            be.saveWithFullMetadata(out);
+            CompoundTag entry = new CompoundTag();
+            entry.putString("Dim", dim);
+            entry.putInt("X", pos.getX());
+            entry.putInt("Y", pos.getY());
+            entry.putInt("Z", pos.getZ());
+            entry.put("Data", out.buildResult());
+            list.add(entry);
+            root.put("Containers", list);
+            NbtIo.writeCompressed(root, file);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static synchronized int rollbackContainers(MinecraftServer server, ServerPlayer player, Logger logger) {
+        Path file = containersPath(player);
+        if (!Files.exists(file)) return 0;
+        int count = 0;
+        try {
+            CompoundTag root = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+            ListTag list = root.getListOrEmpty("Containers");
+            for (int i = 0; i < list.size(); i++) {
+                Optional<CompoundTag> opt = list.getCompound(i);
+                if (opt.isEmpty()) continue;
+                CompoundTag entry = opt.get();
+                String dimStr = entry.getStringOr("Dim", "");
+                Identifier dimId = Identifier.tryParse(dimStr);
+                if (dimId == null) continue;
+                ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId));
+                if (level == null) continue;
+
+                BlockPos pos = new BlockPos(
+                        entry.getIntOr("X", 0),
+                        entry.getIntOr("Y", 0),
+                        entry.getIntOr("Z", 0));
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be instanceof Container) {
+                    CompoundTag data = entry.getCompoundOrEmpty("Data");
+                    ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), data);
+                    be.loadWithComponents(input);
+                    be.setChanged();
+                    count++;
+                }
+            }
+        } catch (Exception e) {
+            logger.error("Помилка відкату контейнерів для " + player.getName().getString(), e);
+        }
+        return count;
+    }
+
+    private static void writeInventory(ServerPlayer player, TagValueOutput output) {
+        player.getInventory().save(output.list("Inventory", ItemStackWithSlot.CODEC));
+        output.putInt("SelectedItemSlot", player.getInventory().getSelectedSlot());
+        for (EquipmentSlot slot : EXTRA_SLOTS) {
+            ItemStack stack = player.getItemBySlot(slot);
+            if (!stack.isEmpty()) {
+                output.store("eq_" + slot.getName(), ItemStack.CODEC, stack);
+            }
+        }
+    }
+
+    private static void readInventory(ServerPlayer player, ValueInput input) {
+        player.getInventory().load(input.listOrEmpty("Inventory", ItemStackWithSlot.CODEC));
+        player.getInventory().setSelectedSlot(input.getIntOr("SelectedItemSlot", 0));
+        for (EquipmentSlot slot : EXTRA_SLOTS) {
+            ItemStack restored = input.read("eq_" + slot.getName(), ItemStack.CODEC).orElse(ItemStack.EMPTY);
+            player.setItemSlot(slot, restored);
+        }
+    }
+
+    private static void clearPlayerItems(ServerPlayer player) {
+        player.getInventory().clearContent();
+        for (EquipmentSlot slot : EXTRA_SLOTS) {
+            player.setItemSlot(slot, ItemStack.EMPTY);
         }
     }
 
@@ -283,6 +482,14 @@ public final class TestModeManager {
 
     private static Path nbtPath(ServerPlayer player) {
         return storeDir.resolve(player.getUUID() + ".nbt");
+    }
+
+    private static Path testInvPath(ServerPlayer player) {
+        return storeDir.resolve(player.getUUID() + "_testinv.nbt");
+    }
+
+    private static Path containersPath(ServerPlayer player) {
+        return storeDir.resolve(player.getUUID() + "_containers.nbt");
     }
 
     private static Path advPath(ServerPlayer player) {
