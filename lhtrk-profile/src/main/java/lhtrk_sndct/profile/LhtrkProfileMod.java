@@ -1,0 +1,221 @@
+package lhtrk_sndct.profile;
+
+import com.mojang.brigadier.arguments.StringArgumentType;
+import lhtrk_sndct.access.LhtrkAccessMod;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class LhtrkProfileMod implements ModInitializer {
+    public static final String MOD_ID = "lhtrk_profile";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> ProfileStorage.init(server, LOGGER));
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                ProfileStorage.updateSnapshot(handler.getPlayer()));
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                ProfileStorage.updateSnapshot(handler.getPlayer()));
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            for (String cmd : new String[]{"profile", "p"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            ProfileStorage.updateSnapshot(player);
+                            ProfileGui.openProfile(player, ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString()));
+                            return 1;
+                        })
+                        .then(Commands.literal("bio")
+                                .then(Commands.literal("clear")
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
+                                            data.bio = "";
+                                            ProfileStorage.save(data);
+                                            player.sendSystemMessage(Component.literal("✦ Твоє біо очищено.").withColor(0x00F5D4));
+                                            return 1;
+                                        }))
+                                .then(Commands.argument("text", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            String text = StringArgumentType.getString(ctx, "text").trim();
+                                            if (text.length() > 80) {
+                                                text = text.substring(0, 80);
+                                            }
+                                            ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
+                                            data.bio = text;
+                                            ProfileStorage.save(data);
+                                            player.sendSystemMessage(Component.literal("✦ Біо оновлено: ").withColor(0x00F5D4)
+                                                    .append(Component.literal(text).withColor(0xE2E8F0)));
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("wall")
+                                .then(Commands.argument("target", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                ProfileStorage.getKnownNames(), builder))
+                                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                                .executes(ctx -> {
+                                                    ServerPlayer author = ctx.getSource().getPlayerOrException();
+                                                    String targetName = StringArgumentType.getString(ctx, "target");
+                                                    String text = StringArgumentType.getString(ctx, "text").trim();
+                                                    if (text.length() > 80) {
+                                                        text = text.substring(0, 80);
+                                                    }
+                                                    ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                                    if (target == null) {
+                                                        ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                        return 0;
+                                                    }
+                                                    ProfileStorage.addWallComment(target, author, text);
+                                                    author.sendSystemMessage(Component.literal("✦ Коментар додано на стіну " + target.name + "!").withColor(0x00F5D4));
+                                                    return 1;
+                                                }))))
+                        .then(Commands.literal("title")
+                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .then(Commands.argument("target", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                ProfileStorage.getKnownNames(), builder))
+                                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                                                .executes(ctx -> {
+                                                    String targetName = StringArgumentType.getString(ctx, "target");
+                                                    String text = StringArgumentType.getString(ctx, "text").trim();
+                                                    ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                                    if (target == null) {
+                                                        ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                        return 0;
+                                                    }
+                                                    if (text.equalsIgnoreCase("clear")) {
+                                                        target.title = "";
+                                                        ProfileStorage.save(target);
+                                                        ctx.getSource().sendSuccess(() -> Component.literal("◇ Титул для " + target.name + " знято.").withColor(0xFF2A85), true);
+                                                    } else {
+                                                        target.title = text.length() > 40 ? text.substring(0, 40) : text;
+                                                        ProfileStorage.save(target);
+                                                        ctx.getSource().sendSuccess(() -> Component.literal("✦ Для " + target.name + " встановлено титул: " + target.title).withColor(0xFEE440), true);
+                                                    }
+                                                    return 1;
+                                                }))))
+                        .then(Commands.literal("clearbio")
+                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .then(Commands.argument("target", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                ProfileStorage.getKnownNames(), builder))
+                                        .executes(ctx -> {
+                                            String targetName = StringArgumentType.getString(ctx, "target");
+                                            ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                            if (target == null) {
+                                                ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                return 0;
+                                            }
+                                            target.bio = "";
+                                            ProfileStorage.save(target);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("✦ Біо гравця " + target.name + " очищено.").withColor(0x00F5D4), true);
+                                            return 1;
+                                        })))
+                        .then(Commands.argument("target", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ProfileStorage.getKnownNames(), builder))
+                                .executes(ctx -> {
+                                    ServerPlayer viewer = ctx.getSource().getPlayerOrException();
+                                    String targetName = StringArgumentType.getString(ctx, "target");
+                                    ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                    if (target == null) {
+                                        ctx.getSource().sendFailure(Component.literal("◇ Профіль гравця '" + targetName + "' не знайдено."));
+                                        return 0;
+                                    }
+                                    ProfileGui.openProfile(viewer, target);
+                                    return 1;
+                                })));
+            }
+
+            dispatcher.register(Commands.literal("badge")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .then(Commands.literal("list")
+                            .executes(ctx -> {
+                                var badges = ProfileStorage.getBadges();
+                                String list = String.join(", ", badges.keySet());
+                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Бейджі (" + badges.size() + "): " + list).withColor(0xFEE440), false);
+                                return 1;
+                            }))
+                    .then(Commands.literal("reload")
+                            .executes(ctx -> {
+                                ProfileStorage.reloadBadges(LOGGER);
+                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Бейджі перезавантажено з config/lhtrk_profile_badges.json.").withColor(0x00F5D4), true);
+                                return 1;
+                            }))
+                    .then(Commands.literal("give")
+                            .then(Commands.argument("target", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                            ProfileStorage.getKnownNames(), builder))
+                                    .then(Commands.argument("badgeId", StringArgumentType.word())
+                                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                    ProfileStorage.getBadges().keySet(), builder))
+                                            .executes(ctx -> {
+                                                String targetName = StringArgumentType.getString(ctx, "target");
+                                                String badgeId = StringArgumentType.getString(ctx, "badgeId");
+                                                ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                                if (target == null) {
+                                                    ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                    return 0;
+                                                }
+                                                ProfileStorage.BadgeDef def = ProfileStorage.getBadge(badgeId);
+                                                if (def == null) {
+                                                    ctx.getSource().sendFailure(Component.literal("◇ Бейдж '" + badgeId + "' не знайдено. Список: /badge list"));
+                                                    return 0;
+                                                }
+                                                if (!target.customBadges.contains(badgeId)) {
+                                                    target.customBadges.add(badgeId);
+                                                    ProfileStorage.save(target);
+                                                }
+                                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Гравцю " + target.name + " видано бейдж: " + def.name).withColor(0xFEE440), true);
+                                                return 1;
+                                            }))))
+                    .then(Commands.literal("take")
+                            .then(Commands.argument("target", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                            ProfileStorage.getKnownNames(), builder))
+                                    .then(Commands.argument("badgeId", StringArgumentType.word())
+                                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                    ProfileStorage.getBadges().keySet(), builder))
+                                            .executes(ctx -> {
+                                                String targetName = StringArgumentType.getString(ctx, "target");
+                                                String badgeId = StringArgumentType.getString(ctx, "badgeId");
+                                                ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
+                                                if (target == null) {
+                                                    ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                    return 0;
+                                                }
+                                                target.customBadges.remove(badgeId);
+                                                if (badgeId.equals(target.pinnedBadge)) {
+                                                    target.pinnedBadge = "";
+                                                }
+                                                ProfileStorage.save(target);
+                                                ctx.getSource().sendSuccess(() -> Component.literal("◇ Бейдж '" + badgeId + "' знято з " + target.name + ".").withColor(0xFF2A85), true);
+                                                return 1;
+                                            })))));
+        });
+
+        LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
+    }
+
+    private static ProfileStorage.ProfileData resolveTarget(MinecraftServer server, String name) {
+        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        if (online != null) {
+            ProfileStorage.updateSnapshot(online);
+            return ProfileStorage.getOrCreate(online.getUUID(), online.getName().getString());
+        }
+        return ProfileStorage.findByName(name);
+    }
+}

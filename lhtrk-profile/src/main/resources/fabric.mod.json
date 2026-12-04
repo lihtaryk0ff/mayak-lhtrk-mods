@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_profile",
+  "version": "${version}",
+  "name": "LHTRK sndct Profile",
+  "description": "Discord/Steam-style player profile GUI, stats, badges, and wall for Mayak.",
+  "authors": ["lihtaryk"],
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "main": [
+      "lhtrk_sndct.profile.LhtrkProfileMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "fabric-api": "*",
+    "minecraft": "~26.3",
+    "java": ">=21",
+    "lhtrk_access": "*",
+    "lhtrk_afk": "*"
+  }
+}

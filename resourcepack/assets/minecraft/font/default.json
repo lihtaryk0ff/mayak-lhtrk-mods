@@ -107,6 +107,22 @@
       "chars": [
         "\u231A"
       ]
+    },
+    {
+      "type": "space",
+      "advances": {
+        "\uE003": -8,
+        "\uE004": -168
+      }
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/profile_bg.png",
+      "ascent": 13,
+      "height": 222,
+      "chars": [
+        "\uE002"
+      ]
     }
   ]
 }
