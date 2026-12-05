@@ -18,7 +18,10 @@ public abstract class ServerPlayerMixin {
     private void lhtrk$pausePlayTimeWhenAfk(Stat<?> stat, int increment, CallbackInfo ci) {
         ServerPlayer self = (ServerPlayer) (Object) this;
         if (LhtrkAfkMod.getConfig().pausePlayTime && LhtrkAfkMod.isAfk(self)
-                && (Stats.PLAY_TIME.equals(stat.getValue()) || Stats.TOTAL_WORLD_TIME.equals(stat.getValue()))) {
+                && (Stats.PLAY_TIME.equals(stat.getValue())
+                || Stats.TOTAL_WORLD_TIME.equals(stat.getValue())
+                || Stats.TIME_SINCE_REST.equals(stat.getValue())
+                || Stats.TIME_SINCE_DEATH.equals(stat.getValue()))) {
             ci.cancel();
         }
     }
