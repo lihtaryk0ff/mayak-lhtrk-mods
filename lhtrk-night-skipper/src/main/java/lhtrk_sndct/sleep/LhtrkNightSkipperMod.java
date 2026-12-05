@@ -59,6 +59,9 @@ public class LhtrkNightSkipperMod implements ModInitializer {
 
     private static double currentSleepPercentage = 0.50;
     private static boolean failedAttemptPending = false;
+    private static boolean adjustedDownThisNight = false;
+    private static int attemptSleepTicks = 0;
+    private static long lastDayIndex = -1L;
 
     private static boolean isWarping = false;
     private static long targetOverworldTotalTicks = 0L;
@@ -148,13 +151,23 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 : null;
         boolean hasSeparateMayakClock = mayakClock != null && !mayakClock.equals(overworldClock);
 
+        long dayIndex = Math.floorDiv(clockManager.getInstance(overworldClock).totalTicks(), DAY_LENGTH);
+        if (dayIndex != lastDayIndex) {
+            lastDayIndex = dayIndex;
+            adjustedDownThisNight = false;
+        }
+
         if (!isWarping) {
             if (sleepingCount == 0) {
                 if (failedAttemptPending) {
                     failedAttemptPending = false;
-                    currentSleepPercentage = Math.max(config.minSleepPercentage,
-                            Math.round((currentSleepPercentage - config.percentageStep) * 100.0) / 100.0);
+                    if (!adjustedDownThisNight && attemptSleepTicks >= 100) {
+                        adjustedDownThisNight = true;
+                        currentSleepPercentage = Math.max(config.minSleepPercentage,
+                                Math.round((currentSleepPercentage - config.percentageStep) * 100.0) / 100.0);
+                    }
                 }
+                attemptSleepTicks = 0;
 
                 if (wasSleepOverlayActive) {
                     for (ServerPlayer p : eligiblePlayers) {
@@ -171,6 +184,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
 
             if (neededMore > 0) {
                 failedAttemptPending = true;
+                attemptSleepTicks++;
 
                 String peopleWord = switch (neededMore) {
                     case 1 -> "1 гравець";
@@ -203,6 +217,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             }
 
             failedAttemptPending = false;
+            attemptSleepTicks = 0;
+            adjustedDownThisNight = false;
             currentSleepPercentage = Math.min(config.maxSleepPercentage,
                     Math.round((currentSleepPercentage + config.percentageStep) * 100.0) / 100.0);
 
