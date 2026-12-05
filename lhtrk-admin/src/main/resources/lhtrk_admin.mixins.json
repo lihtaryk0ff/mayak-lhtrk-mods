@@ -3,7 +3,8 @@
   "package": "lhtrk_sndct.admin.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "PlayerAdvancementsMixin"
+    "PlayerAdvancementsMixin",
+    "DistanceManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
