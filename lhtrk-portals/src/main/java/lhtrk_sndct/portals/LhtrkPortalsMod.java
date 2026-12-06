@@ -38,8 +38,11 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
@@ -434,7 +437,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             AABB companionBox = player.getBoundingBox().inflate(12.0);
             for (Mob mob : sourceLevel.getEntitiesOfClass(Mob.class, companionBox)) {
                 if (mob.isRemoved() || mob.isPassenger()) continue;
-                if (mob.isLeashed() && mob.getLeashHolder() == player && isAllowedMob(mob)) {
+                if (mob.isLeashed() && mob.getLeashHolder() == player && !isBossEntity(mob)) {
                     leashedMobs.add(mob);
                 } else if (mob instanceof TamableAnimal pet
                         && pet.isTame()
@@ -519,7 +522,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             if (now - ENTITY_COOLDOWNS.getOrDefault(entity.getUUID(), 0L) < entityCd) return false;
             if (hasPlayerPassenger(entity)) return false;
             if (entity instanceof VehicleEntity) {
-                return !hasHostilePassenger(entity);
+                return !hasBossPassenger(entity);
             }
             return entity instanceof Mob mob && isAllowedMob(mob);
         });
@@ -563,20 +566,25 @@ public class LhtrkPortalsMod implements ModInitializer {
         return false;
     }
 
-    private static boolean hasHostilePassenger(Entity entity) {
+    private static boolean isBossEntity(Entity entity) {
+        return entity instanceof WitherBoss || entity instanceof EnderDragon || entity instanceof Warden;
+    }
+
+    private static boolean hasBossPassenger(Entity entity) {
         for (Entity p : entity.getPassengers()) {
-            if ((p instanceof Enemy && !(p instanceof TamableAnimal)) || hasHostilePassenger(p)) return true;
+            if (isBossEntity(p) || hasBossPassenger(p)) return true;
         }
         return false;
     }
 
     private static boolean isAllowedMob(Mob mob) {
+        if (isBossEntity(mob)) return false;
         return !(mob instanceof Enemy) || mob instanceof TamableAnimal;
     }
 
     private static boolean isAllowedVehicleOrMount(Entity entity) {
         if (entity instanceof VehicleEntity) {
-            return !hasHostilePassenger(entity);
+            return !hasBossPassenger(entity);
         }
         return entity instanceof Mob mob && isAllowedMob(mob);
     }
