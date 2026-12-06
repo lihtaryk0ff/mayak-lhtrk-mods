@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -32,7 +33,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.EndCrystalItem;
@@ -40,7 +48,9 @@ import net.minecraft.world.item.FireChargeItem;
 import net.minecraft.world.item.FlintAndSteelItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,7 +62,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -69,17 +81,33 @@ public class LhtrkPortalsMod implements ModInitializer {
     private static PortalsConfig config = new PortalsConfig();
 
     private static final Map<UUID, Long> TELEPORT_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> ENTITY_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, PortalChargeState> CHARGING_PLAYERS = new HashMap<>();
     private static final Map<UUID, Long> GUEST_DENY_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> PROTECT_MSG_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, BlockPos> POS1_MAP = new HashMap<>();
     private static final Map<UUID, BlockPos> POS2_MAP = new HashMap<>();
     private static final Map<UUID, String> POS_DIM_MAP = new HashMap<>();
 
+    private static class PortalChargeState {
+        final String portalName;
+        int ticks;
+        boolean appliedNausea;
+
+        PortalChargeState(String portalName) {
+            this.portalName = portalName;
+            this.ticks = 0;
+            this.appliedNausea = false;
+        }
+    }
+
     public static class PortalsConfig {
         public String msgTeleported = "✦ Переміщення через портал...";
         public String msgGuestDenied = "◇ Цей портал відкритий лише з доступом Гравця!";
         public String msgProtected = "◇ Територія навколо порталу захищена від змін!";
         public String msgAdvancementsDenied = "◇ Для входу в портал потрібно {required} досягнень (у тебе {current})!";
+        public int defaultDelayTicks = 50;
+        public long entityCooldownMs = 6000L;
         public List<PortalEntry> portals = new ArrayList<>();
     }
 
@@ -103,6 +131,8 @@ public class LhtrkPortalsMod implements ModInitializer {
         public boolean showParticles = true;
         public Integer protectRadius = 2;
         public int requiredAdvancements = 0;
+        public Boolean allowEntities = true;
+        public Integer delayTicks = null;
     }
 
     @Override
@@ -110,6 +140,16 @@ public class LhtrkPortalsMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_portals.json");
             reloadConfig();
+            CHARGING_PLAYERS.clear();
+            ENTITY_COOLDOWNS.clear();
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            PortalChargeState state = CHARGING_PLAYERS.remove(player.getUUID());
+            if (state != null && state.appliedNausea) {
+                player.removeEffect(MobEffects.NAUSEA);
+            }
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
@@ -188,6 +228,16 @@ public class LhtrkPortalsMod implements ModInitializer {
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .then(Commands.argument("count", IntegerArgumentType.integer(0, 10000))
                                             .executes(ctx -> setPortalReq(StringArgumentType.getString(ctx, "name"), IntegerArgumentType.getInteger(ctx, "count"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("entities")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("allowed", BoolArgumentType.bool())
+                                            .executes(ctx -> setPortalEntities(StringArgumentType.getString(ctx, "name"), BoolArgumentType.getBool(ctx, "allowed"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("delay")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("seconds", DoubleArgumentType.doubleArg(0.0, 10.0))
+                                            .executes(ctx -> setPortalDelay(StringArgumentType.getString(ctx, "name"), DoubleArgumentType.getDouble(ctx, "seconds"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
                     .then(Commands.literal("remove")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
@@ -226,6 +276,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         if (!checkTeleport && !spawnParticles) return;
 
         long now = System.currentTimeMillis();
+        Set<UUID> stillCharging = checkTeleport ? new HashSet<>() : null;
 
         for (PortalEntry portal : List.copyOf(config.portals)) {
             ServerLevel sourceLevel = resolveLevel(server, portal.sourceDim);
@@ -262,32 +313,19 @@ public class LhtrkPortalsMod implements ModInitializer {
                 ServerLevel targetLevel = resolveLevel(server, portal.targetDim);
                 if (targetLevel == null) continue;
 
-                TELEPORT_COOLDOWNS.put(player.getUUID(), now);
-                player.teleportTo(
-                        targetLevel,
-                        portal.targetX,
-                        portal.targetY,
-                        portal.targetZ,
-                        Set.of(),
-                        portal.targetYaw,
-                        portal.targetPitch,
-                        true
-                );
-                if (!config.msgTeleported.isEmpty()) {
-                    player.sendSystemMessage(Component.literal(config.msgTeleported).withColor(0x00F5D4), true);
-                }
-                player.connection.send(new ClientboundSoundPacket(
-                        BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.ENDERMAN_TELEPORT),
-                        SoundSource.PLAYERS,
-                        portal.targetX, portal.targetY, portal.targetZ,
-                        0.65F, 1.15F,
-                        targetLevel.getRandom().nextLong()
-                ));
-                targetLevel.sendParticles(ParticleTypes.END_ROD, portal.targetX, portal.targetY + 1.0, portal.targetZ, 12, 0.35, 0.5, 0.35, 0.04);
+                stillCharging.add(player.getUUID());
+                handlePlayerPortalCharge(sourceLevel, targetLevel, player, portal, tick, now);
             }
 
             if (spawnParticles && portal.showParticles && playerNearby) {
                 spawnPortalParticles(sourceLevel, portal, tick);
+            }
+
+            if (spawnParticles && playerNearby && isEntitiesAllowed(portal)) {
+                ServerLevel targetLevel = resolveLevel(server, portal.targetDim);
+                if (targetLevel != null) {
+                    teleportEntitiesInPortal(sourceLevel, targetLevel, portal, box, now);
+                }
             }
 
             int prot = portal.protectRadius != null ? portal.protectRadius : 2;
@@ -301,6 +339,255 @@ public class LhtrkPortalsMod implements ModInitializer {
                 }
             }
         }
+
+        if (checkTeleport && !CHARGING_PLAYERS.isEmpty()) {
+            var it = CHARGING_PLAYERS.entrySet().iterator();
+            while (it.hasNext()) {
+                var entry = it.next();
+                if (stillCharging.contains(entry.getKey())) continue;
+                ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+                if (player != null) {
+                    if (entry.getValue().appliedNausea) {
+                        player.removeEffect(MobEffects.NAUSEA);
+                    }
+                    player.sendSystemMessage(Component.empty(), true);
+                }
+                it.remove();
+            }
+        }
+
+        if (tick % 200 == 0 && !ENTITY_COOLDOWNS.isEmpty()) {
+            long cd = Math.max(1000L, config.entityCooldownMs);
+            ENTITY_COOLDOWNS.entrySet().removeIf(e -> now - e.getValue() > cd * 2L);
+        }
+    }
+
+    private static void handlePlayerPortalCharge(ServerLevel sourceLevel, ServerLevel targetLevel,
+                                                 ServerPlayer player, PortalEntry portal, int tick, long now) {
+        UUID uuid = player.getUUID();
+        int delayTicks = getPortalDelayTicks(portal);
+        PortalChargeState state = CHARGING_PLAYERS.get(uuid);
+
+        if (state == null || !state.portalName.equalsIgnoreCase(portal.name)) {
+            if (state != null && state.appliedNausea) {
+                player.removeEffect(MobEffects.NAUSEA);
+            }
+            state = new PortalChargeState(portal.name);
+            CHARGING_PLAYERS.put(uuid, state);
+
+            if (delayTicks > 0) {
+                player.connection.send(new ClientboundSoundPacket(
+                        BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.PORTAL_TRIGGER),
+                        SoundSource.BLOCKS,
+                        player.getX(), player.getY(), player.getZ(),
+                        0.45F, 0.9F,
+                        sourceLevel.getRandom().nextLong()
+                ));
+                if (!player.hasEffect(MobEffects.NAUSEA)) {
+                    player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, delayTicks + 40, 0, true, false, false));
+                    state.appliedNausea = true;
+                }
+            }
+        }
+
+        if (delayTicks > 0 && state.ticks < delayTicks) {
+            state.ticks += 2;
+
+            if (tick % 4 == 0) {
+                int rgb = parseHexColor(portal.particleColor);
+                DustParticleOptions dust = new DustParticleOptions(rgb, 1.1F);
+                sourceLevel.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 1.0, player.getZ(), 10, 0.4, 0.65, 0.4, 0.15);
+                sourceLevel.sendParticles(dust, player.getX(), player.getY() + 1.0, player.getZ(), 5, 0.45, 0.6, 0.45, 0.02);
+            }
+
+            int totalBars = 10;
+            int filled = Math.min(totalBars, (int) Math.round((state.ticks / (double) delayTicks) * totalBars));
+            double secLeft = Math.max(0.0, (delayTicks - state.ticks) / 20.0);
+            String bar = "█".repeat(filled) + "░".repeat(totalBars - filled);
+            String msg = String.format(Locale.ROOT, "✦ %s  %.1fс", bar, secLeft);
+            player.sendSystemMessage(Component.literal(msg).withColor(parseHexColor(portal.particleColor)), true);
+
+            if (state.ticks < delayTicks) {
+                return;
+            }
+        }
+
+        CHARGING_PLAYERS.remove(uuid);
+        if (state.appliedNausea) {
+            player.removeEffect(MobEffects.NAUSEA);
+        }
+
+        executePlayerTeleport(sourceLevel, targetLevel, player, portal, now);
+    }
+
+    private static void executePlayerTeleport(ServerLevel sourceLevel, ServerLevel targetLevel,
+                                              ServerPlayer player, PortalEntry portal, long now) {
+        UUID playerUuid = player.getUUID();
+        TELEPORT_COOLDOWNS.put(playerUuid, now);
+
+        Vec3 targetPos = new Vec3(portal.targetX, portal.targetY, portal.targetZ);
+        boolean allowMobs = isEntitiesAllowed(portal);
+
+        List<Mob> leashedMobs = new ArrayList<>();
+        List<TamableAnimal> followingPets = new ArrayList<>();
+        if (allowMobs) {
+            AABB companionBox = player.getBoundingBox().inflate(12.0);
+            for (Mob mob : sourceLevel.getEntitiesOfClass(Mob.class, companionBox)) {
+                if (mob.isRemoved() || mob.isPassenger()) continue;
+                if (mob.isLeashed() && mob.getLeashHolder() == player && isAllowedMob(mob)) {
+                    leashedMobs.add(mob);
+                } else if (mob instanceof TamableAnimal pet
+                        && pet.isTame()
+                        && pet.isOwnedBy(player)
+                        && !pet.isOrderedToSit()) {
+                    followingPets.add(pet);
+                }
+            }
+        }
+
+        TeleportTransition playerTransition = new TeleportTransition(
+                targetLevel,
+                targetPos,
+                Vec3.ZERO,
+                portal.targetYaw,
+                portal.targetPitch,
+                TeleportTransition.PLAY_PORTAL_SOUND
+        );
+
+        ServerPlayer arrivedPlayer = player;
+        Entity vehicle = player.getRootVehicle();
+        if (allowMobs && vehicle != player && isAllowedVehicleOrMount(vehicle)) {
+            markEntityTreeCooldown(vehicle, now);
+            Entity movedVehicle = vehicle.teleport(playerTransition);
+            if (movedVehicle != null) {
+                markEntityTreeCooldown(movedVehicle, now);
+            }
+            ServerPlayer refreshed = targetLevel.getServer().getPlayerList().getPlayer(playerUuid);
+            if (refreshed != null) {
+                arrivedPlayer = refreshed;
+            }
+        } else {
+            Entity moved = player.teleport(playerTransition);
+            if (moved instanceof ServerPlayer sp) {
+                arrivedPlayer = sp;
+            }
+        }
+
+        if (allowMobs) {
+            var rand = targetLevel.getRandom();
+            for (Mob mob : leashedMobs) {
+                if (mob.isRemoved()) continue;
+                mob.removeLeash();
+                double ox = (rand.nextDouble() - 0.5) * 1.2;
+                double oz = (rand.nextDouble() - 0.5) * 1.2;
+                Vec3 mobPos = new Vec3(portal.targetX + ox, portal.targetY, portal.targetZ + oz);
+                ENTITY_COOLDOWNS.put(mob.getUUID(), now);
+                Entity movedMob = mob.teleport(new TeleportTransition(
+                        targetLevel, mobPos, Vec3.ZERO, portal.targetYaw, 0.0F, TeleportTransition.PLACE_PORTAL_TICKET));
+                if (movedMob instanceof Mob newMob) {
+                    ENTITY_COOLDOWNS.put(newMob.getUUID(), now);
+                    newMob.setLeashedTo(arrivedPlayer, true);
+                }
+            }
+
+            for (TamableAnimal pet : followingPets) {
+                if (pet.isRemoved()) continue;
+                double ox = (rand.nextDouble() - 0.5) * 1.6;
+                double oz = (rand.nextDouble() - 0.5) * 1.6;
+                Vec3 petPos = new Vec3(portal.targetX + ox, portal.targetY, portal.targetZ + oz);
+                ENTITY_COOLDOWNS.put(pet.getUUID(), now);
+                Entity movedPet = pet.teleport(new TeleportTransition(
+                        targetLevel, petPos, Vec3.ZERO, portal.targetYaw, 0.0F, TeleportTransition.PLACE_PORTAL_TICKET));
+                if (movedPet != null) {
+                    ENTITY_COOLDOWNS.put(movedPet.getUUID(), now);
+                }
+            }
+        }
+
+        if (!config.msgTeleported.isEmpty()) {
+            arrivedPlayer.sendSystemMessage(Component.literal(config.msgTeleported).withColor(0x00F5D4), true);
+        }
+        targetLevel.sendParticles(ParticleTypes.PORTAL, portal.targetX, portal.targetY + 1.0, portal.targetZ, 24, 0.45, 0.65, 0.45, 0.2);
+        targetLevel.sendParticles(ParticleTypes.END_ROD, portal.targetX, portal.targetY + 1.0, portal.targetZ, 10, 0.35, 0.5, 0.35, 0.04);
+    }
+
+    private static void teleportEntitiesInPortal(ServerLevel sourceLevel, ServerLevel targetLevel,
+                                                 PortalEntry portal, AABB box, long now) {
+        long entityCd = Math.max(1000L, config.entityCooldownMs);
+        List<Entity> candidates = sourceLevel.getEntities((Entity) null, box, entity -> {
+            if (entity.isRemoved() || entity.isPassenger() || entity instanceof ServerPlayer) return false;
+            if (now - ENTITY_COOLDOWNS.getOrDefault(entity.getUUID(), 0L) < entityCd) return false;
+            if (hasPlayerPassenger(entity)) return false;
+            if (entity instanceof VehicleEntity) {
+                return !hasHostilePassenger(entity);
+            }
+            return entity instanceof Mob mob && isAllowedMob(mob);
+        });
+
+        if (candidates.isEmpty()) return;
+
+        Vec3 targetPos = new Vec3(portal.targetX, portal.targetY, portal.targetZ);
+        for (Entity entity : candidates) {
+            if (entity.isRemoved()) continue;
+            double sx = entity.getX(), sy = entity.getY() + 0.6, sz = entity.getZ();
+            markEntityTreeCooldown(entity, now);
+
+            Entity moved = entity.teleport(new TeleportTransition(
+                    targetLevel,
+                    targetPos,
+                    Vec3.ZERO,
+                    portal.targetYaw,
+                    0.0F,
+                    TeleportTransition.PLACE_PORTAL_TICKET
+            ));
+            if (moved != null) {
+                markEntityTreeCooldown(moved, now);
+                sourceLevel.sendParticles(ParticleTypes.PORTAL, sx, sy, sz, 14, 0.35, 0.45, 0.35, 0.12);
+                sourceLevel.playSound(null, sx, sy, sz, SoundEvents.ENDERMAN_TELEPORT, SoundSource.NEUTRAL, 0.45F, 1.25F);
+                targetLevel.sendParticles(ParticleTypes.PORTAL, portal.targetX, portal.targetY + 0.8, portal.targetZ, 14, 0.35, 0.45, 0.35, 0.12);
+            }
+        }
+    }
+
+    private static void markEntityTreeCooldown(Entity root, long now) {
+        ENTITY_COOLDOWNS.put(root.getUUID(), now);
+        for (Entity passenger : root.getPassengers()) {
+            markEntityTreeCooldown(passenger, now);
+        }
+    }
+
+    private static boolean hasPlayerPassenger(Entity entity) {
+        for (Entity p : entity.getPassengers()) {
+            if (p instanceof ServerPlayer || hasPlayerPassenger(p)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasHostilePassenger(Entity entity) {
+        for (Entity p : entity.getPassengers()) {
+            if ((p instanceof Enemy && !(p instanceof TamableAnimal)) || hasHostilePassenger(p)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isAllowedMob(Mob mob) {
+        return !(mob instanceof Enemy) || mob instanceof TamableAnimal;
+    }
+
+    private static boolean isAllowedVehicleOrMount(Entity entity) {
+        if (entity instanceof VehicleEntity) {
+            return !hasHostilePassenger(entity);
+        }
+        return entity instanceof Mob mob && isAllowedMob(mob);
+    }
+
+    private static boolean isEntitiesAllowed(PortalEntry portal) {
+        return portal.allowEntities == null || portal.allowEntities;
+    }
+
+    private static int getPortalDelayTicks(PortalEntry portal) {
+        int ticks = portal.delayTicks != null ? portal.delayTicks : config.defaultDelayTicks;
+        return Math.max(0, ticks);
     }
 
     private static void handleGuestDeny(ServerPlayer player, PortalEntry portal, long now) {
@@ -611,6 +898,36 @@ public class LhtrkPortalsMod implements ModInitializer {
         } else {
             ok.accept(() -> Component.literal("✦ Захист порталу '" + name + "' встановлено: " + radius + " бл.").withColor(0x00F5D4), true);
         }
+        return 1;
+    }
+
+    private static int setPortalEntities(String name, boolean allowed,
+                                         java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                         java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        entry.allowEntities = allowed;
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Переміщення мобів/жителів/транспорту для '" + name + "': " + (allowed ? "увімкнено" : "вимкнено")).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int setPortalDelay(String name, double seconds,
+                                      java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                      java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        int ticks = (int) Math.round(seconds * 20.0);
+        entry.delayTicks = ticks;
+        saveConfig();
+        String label = ticks == 0 ? "миттєво (0с)" : String.format(Locale.ROOT, "%.1fс (%d тіків)", ticks / 20.0, ticks);
+        ok.accept(() -> Component.literal("✦ Затримка порталу '" + name + "': " + label).withColor(0x00F5D4), true);
         return 1;
     }
 
