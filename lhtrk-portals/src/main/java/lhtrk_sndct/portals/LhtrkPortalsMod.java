@@ -107,7 +107,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public String msgProtected = "◇ Територія навколо порталу захищена від змін!";
         public String msgAdvancementsDenied = "◇ Для входу в портал потрібно {required} досягнень (у тебе {current})!";
         public int defaultDelayTicks = 50;
-        public long entityCooldownMs = 6000L;
+        public long entityCooldownMs = 3000L;
         public List<PortalEntry> portals = new ArrayList<>();
     }
 
