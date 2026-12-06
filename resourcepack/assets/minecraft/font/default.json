@@ -74,6 +74,15 @@
     },
     {
       "type": "bitmap",
+      "file": "mayak:font/icon_media_live.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\u25C9"
+      ]
+    },
+    {
+      "type": "bitmap",
       "file": "mayak:font/icon_guest.png",
       "ascent": 8,
       "height": 10,

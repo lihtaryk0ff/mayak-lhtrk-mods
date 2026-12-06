@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import eu.pb4.placeholders.api.PlaceholderResult;
 import eu.pb4.placeholders.api.Placeholders;
 import lhtrk_sndct.access.LhtrkAccessMod;
+import lhtrk_sndct.access.MediaStreamTracker;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -37,10 +38,12 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         public String moderBadge = "❖";
         public String playerBadge = "✦";
         public String mediaBadge = "▶";
+        public String mediaLiveBadge = "\u25C9";
         public String guestBadge = "◇";
         public String moderRoleText = "❖ Модер";
         public String playerRoleText = "✦ Гравець";
         public String mediaRoleText = "▶ Медіа";
+        public String mediaLiveRoleText = "\u25C9 Медіа • LIVE";
         public String guestRoleText = "◇ Гість";
         public String afkBadgeText = "\u263E";
         public String testBadgeText = "\u26A0";
@@ -86,7 +89,10 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 return PlaceholderResult.value(Component.literal(config.moderBadge).withColor(0xFFFFFF));
             }
             if (LhtrkAccessMod.isMedia(player)) {
-                return PlaceholderResult.value(Component.literal(config.mediaBadge).withColor(0xFFFFFF));
+                String badge = MediaStreamTracker.isStreaming(player.getUUID())
+                        ? config.mediaLiveBadge
+                        : config.mediaBadge;
+                return PlaceholderResult.value(Component.literal(badge).withColor(0xFFFFFF));
             }
             return LhtrkAccessMod.isFullPlayer(player)
                     ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0xFFFFFF))
@@ -101,6 +107,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 return PlaceholderResult.value(Component.literal(config.moderRoleText).withColor(0xFF5555));
             }
             if (LhtrkAccessMod.isMedia(player)) {
+                if (MediaStreamTracker.isStreaming(player.getUUID())) {
+                    return PlaceholderResult.value(Component.literal(config.mediaLiveRoleText).withColor(0xFF4D6D));
+                }
                 return PlaceholderResult.value(Component.literal(config.mediaRoleText).withColor(0xC77DFF));
             }
             return LhtrkAccessMod.isFullPlayer(player)
