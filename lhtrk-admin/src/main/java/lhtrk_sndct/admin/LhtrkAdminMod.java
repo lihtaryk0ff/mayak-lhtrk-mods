@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
@@ -52,6 +53,9 @@ public class LhtrkAdminMod implements ModInitializer {
         public String overworldName = "Великі Землі";
         public String teleportPrefix = "✦ Телепортовано у світ: ";
         public String reloadSuccess = "✦ Конфіги всіх модів LHTRK перезавантажено!";
+        public boolean blockPrivateUseChatGlyphs = true;
+        public String blockedChatChars = "\uE001\uE002\uE003\uE004";
+        public String blockedChatMessage = "◇ Це повідомлення містить заборонені символи інтерфейсу!";
     }
 
     @Override
@@ -63,6 +67,23 @@ public class LhtrkAdminMod implements ModInitializer {
             TestModeManager.init(server);
         });
         ServerTickEvents.END_SERVER_TICK.register(RestartScheduler::onServerTick);
+
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
+            if (containsBlockedUiGlyph(message.signedContent()) || containsBlockedUiGlyph(message.decoratedContent().getString())) {
+                sender.sendSystemMessage(Component.literal(adminConfig.blockedChatMessage).withColor(0xFF5555));
+                return false;
+            }
+            return true;
+        });
+
+        ServerMessageEvents.ALLOW_COMMAND_MESSAGE.register((message, source, params) -> {
+            if (source.getEntity() instanceof ServerPlayer sender
+                    && (containsBlockedUiGlyph(message.signedContent()) || containsBlockedUiGlyph(message.decoratedContent().getString()))) {
+                sender.sendSystemMessage(Component.literal(adminConfig.blockedChatMessage).withColor(0xFF5555));
+                return false;
+            }
+            return true;
+        });
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
             if (entity instanceof ServerPlayer player && TestModeManager.isPostExitInvulnerable(player)) {
@@ -299,6 +320,21 @@ public class LhtrkAdminMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_admin.json", e);
         }
+    }
+
+    private static boolean containsBlockedUiGlyph(String text) {
+        if (text == null || text.isEmpty()) return false;
+        String extra = adminConfig.blockedChatChars != null ? adminConfig.blockedChatChars : "";
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (adminConfig.blockPrivateUseChatGlyphs && c >= '\uE000' && c <= '\uF8FF') {
+                return true;
+            }
+            if (!extra.isEmpty() && extra.indexOf(c) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean serverIsOp(MinecraftServer server, String name) {

@@ -2,10 +2,14 @@ package lhtrk_sndct.rofl;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
@@ -26,7 +30,9 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -49,6 +55,7 @@ public class LhtrkRoflMod implements ModInitializer {
         public int cooldownSeconds = 300;
         public String titleText = "хулі єбало задер";
         public String subtitleText = "ти шо, під солями?";
+        public List<String> peacemodeTargets = new ArrayList<>(List.of("AnarchByte"));
     }
 
     private static class PlayerLookState {
@@ -79,8 +86,44 @@ public class LhtrkRoflMod implements ModInitializer {
             COOLDOWNS.clear();
         });
 
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                enforcePeaceModeForPlayer(server, handler.getPlayer().getName().getString()));
+
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 LOOK_STATES.remove(handler.getPlayer().getUUID()));
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            for (String cmd : new String[]{"peacemode", "pismod"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .then(Commands.literal("list")
+                                .executes(ctx -> {
+                                    String list = config.peacemodeTargets.isEmpty()
+                                            ? "порожній"
+                                            : String.join(", ", config.peacemodeTargets);
+                                    ctx.getSource().sendSuccess(() -> Component.literal("🕊 PeaceMode: " + list).withColor(0x00F5D4), false);
+                                    return 1;
+                                }))
+                        .then(Commands.literal("on")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                ctx.getSource().getServer().getPlayerNames(), builder))
+                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), true))))
+                        .then(Commands.literal("off")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                config.peacemodeTargets, builder))
+                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), false))))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "player");
+                                    boolean enable = !isPeaceModeTarget(name);
+                                    return setPeaceMode(ctx.getSource(), name, enable);
+                                })));
+            }
+        });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
         LOGGER.info("Модуль LHTRK sndct Rofl завантажено!");
@@ -91,6 +134,12 @@ public class LhtrkRoflMod implements ModInitializer {
 
         int tick = server.getTickCount();
         long now = System.currentTimeMillis();
+
+        if (tick % 20 == 0 && !config.peacemodeTargets.isEmpty()) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                enforcePeaceModeForPlayer(server, player.getName().getString());
+            }
+        }
 
         // Швидка перевірка руху (раз на 0.5 сек) лише для тих, у кого вже висить напис
         if (tick % 10 == 0 && !LOOK_STATES.isEmpty()) {
@@ -215,6 +264,10 @@ public class LhtrkRoflMod implements ModInitializer {
             RoflConfig loaded = GSON.fromJson(reader, RoflConfig.class);
             if (loaded != null) {
                 config = loaded;
+                if (config.peacemodeTargets == null) {
+                    config.peacemodeTargets = new ArrayList<>(List.of("AnarchByte"));
+                    saveConfig();
+                }
             }
         } catch (IOException e) {
             LOGGER.error("Помилка читання config/lhtrk_rofl.json", e);
@@ -231,5 +284,86 @@ public class LhtrkRoflMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_rofl.json", e);
         }
+    }
+
+    private static int setPeaceMode(net.minecraft.commands.CommandSourceStack source, String playerName, boolean enable) {
+        MinecraftServer server = source.getServer();
+        ServerPlayer online = server.getPlayerList().getPlayerByName(playerName);
+        String exactName = online != null ? online.getName().getString() : playerName;
+
+        if (enable) {
+            if (!isPeaceModeTarget(exactName)) {
+                config.peacemodeTargets.add(exactName);
+                saveConfig();
+            }
+            boolean stripped = enforcePeaceModeForPlayer(server, exactName);
+            if (online == null) {
+                var silent = server.createCommandSourceStack().withSuppressedOutput();
+                server.getCommands().performPrefixedCommand(silent, "unmoder " + exactName);
+            }
+            String extra = stripped ? " (опку/модера знято)" : "";
+            source.sendSuccess(() -> Component.literal("🕊 PeaceMode УВІМКНЕНО для " + exactName + extra).withColor(0x00F5D4), true);
+        } else {
+            config.peacemodeTargets.removeIf(n -> n.equalsIgnoreCase(exactName));
+            saveConfig();
+            source.sendSuccess(() -> Component.literal("◇ PeaceMode ВИМКНЕНО для " + exactName).withColor(0xFF2A85), true);
+        }
+        return 1;
+    }
+
+    private static boolean isPeaceModeTarget(String name) {
+        for (String t : config.peacemodeTargets) {
+            if (t.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    private static boolean enforcePeaceModeForPlayer(MinecraftServer server, String name) {
+        if (!isPeaceModeTarget(name)) {
+            return false;
+        }
+        boolean changed = false;
+        var silent = server.createCommandSourceStack().withSuppressedOutput();
+        if (serverIsOp(server, name)) {
+            server.getCommands().performPrefixedCommand(silent, "deop " + name);
+            changed = true;
+        }
+        ServerPlayer online = server.getPlayerList().getPlayerByName(name);
+        if (online != null && isModerViaReflection(online)) {
+            server.getCommands().performPrefixedCommand(silent, "unmoder " + name);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static volatile java.lang.reflect.Method isModerMethod;
+    private static volatile boolean isModerLookupDone;
+
+    private static boolean isModerViaReflection(ServerPlayer player) {
+        if (!isModerLookupDone) {
+            try {
+                Class<?> cls = Class.forName("lhtrk_sndct.access.LhtrkAccessMod");
+                isModerMethod = cls.getMethod("isModer", ServerPlayer.class);
+            } catch (Throwable ignored) {
+                isModerMethod = null;
+            }
+            isModerLookupDone = true;
+        }
+        if (isModerMethod == null) return false;
+        try {
+            return Boolean.TRUE.equals(isModerMethod.invoke(null, player));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean serverIsOp(MinecraftServer server, String name) {
+        if (server == null) return false;
+        for (String opName : server.getPlayerList().getOps().getUserList()) {
+            if (opName.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 }
