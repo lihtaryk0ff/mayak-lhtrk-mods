@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.clock.ServerClockManager;
 import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gamerules.GameRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,9 +94,9 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         });
 
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            var silentSource = server.createCommandSourceStack().withSuppressedOutput();
-            server.getCommands().performPrefixedCommand(silentSource, "gamerule players_sleeping_percentage 100");
-            server.getCommands().performPrefixedCommand(silentSource, "gamerule minecraft:players_sleeping_percentage 100");
+            for (ServerLevel level : server.getAllLevels()) {
+                level.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
+            }
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::handleSmoothSleep);
@@ -106,6 +107,13 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) return;
         ServerLevel mayakLevel = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
+
+        if (overworld.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE) <= 100) {
+            overworld.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
+        }
+        if (mayakLevel != null && mayakLevel.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE) <= 100) {
+            mayakLevel.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
+        }
 
         List<ServerPlayer> eligiblePlayers = new ArrayList<>();
         int sleepingCount = 0;
