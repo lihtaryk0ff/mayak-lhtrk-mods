@@ -1,0 +1,9 @@
+repositories {
+    maven { url 'https://repo.bluecolored.de/releases' }
+}
+
+dependencies {
+    implementation project(':lhtrk-access')
+    implementation fileTree(dir: '../libs', include: ['*.jar'])
+    compileOnly 'de.bluecolored:bluemap-api:2.7.4'
+}

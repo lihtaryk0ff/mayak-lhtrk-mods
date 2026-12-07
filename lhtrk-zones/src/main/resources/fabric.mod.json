@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_zones",
+  "version": "${version}",
+  "name": "LHTRK sndct Zones",
+  "description": "Зонування забудови на Маяку з інтеграцією BlueMap",
+  "authors": [
+    "lihtaryk"
+  ],
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "lhtrk_sndct.zones.LhtrkZonesMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~26.3",
+    "java": ">=21",
+    "fabric-api": "*",
+    "lhtrk_access": "*"
+  }
+}
