@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.math.Transformation;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -19,6 +20,7 @@ import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -32,10 +34,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Brightness;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -49,11 +55,14 @@ import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.EndCrystalItem;
 import net.minecraft.world.item.FireChargeItem;
 import net.minecraft.world.item.FlintAndSteelItem;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.TeleportTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -91,6 +100,9 @@ public class LhtrkPortalsMod implements ModInitializer {
     private static final Map<UUID, BlockPos> POS1_MAP = new HashMap<>();
     private static final Map<UUID, BlockPos> POS2_MAP = new HashMap<>();
     private static final Map<UUID, String> POS_DIM_MAP = new HashMap<>();
+    private static final Set<String> SYNCED_VISUAL_PORTALS = new HashSet<>();
+    private static final String VISUAL_TAG_PREFIX = "lhtrk_portal_visual:";
+    private static final Identifier PORTAL_ITEM_MODEL = Identifier.fromNamespaceAndPath("mayak", "mayak_portal");
 
     private static class PortalChargeState {
         final String portalName;
@@ -136,6 +148,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public int requiredAdvancements = 0;
         public Boolean allowEntities = true;
         public Integer delayTicks = null;
+        public Boolean showSurface = true;
     }
 
     @Override
@@ -145,6 +158,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             reloadConfig();
             CHARGING_PLAYERS.clear();
             ENTITY_COOLDOWNS.clear();
+            SYNCED_VISUAL_PORTALS.clear();
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
@@ -241,10 +255,29 @@ public class LhtrkPortalsMod implements ModInitializer {
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .then(Commands.argument("seconds", DoubleArgumentType.doubleArg(0.0, 10.0))
                                             .executes(ctx -> setPortalDelay(StringArgumentType.getString(ctx, "name"), DoubleArgumentType.getDouble(ctx, "seconds"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("surface")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("enabled", BoolArgumentType.bool())
+                                            .executes(ctx -> setPortalSurface(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), BoolArgumentType.getBool(ctx, "enabled"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
+                    .then(Commands.literal("sync")
+                            .executes(ctx -> {
+                                SYNCED_VISUAL_PORTALS.clear();
+                                int count = 0;
+                                for (PortalEntry p : config.portals) {
+                                    ServerLevel lvl = resolveLevel(ctx.getSource().getServer(), p.sourceDim);
+                                    if (lvl != null && syncPortalVisuals(lvl, p)) {
+                                        count++;
+                                    }
+                                }
+                                int finalCount = count;
+                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Текстури порталів оновлено (" + finalCount + ").").withColor(0x00F5D4), true);
+                                return 1;
+                            }))
                     .then(Commands.literal("remove")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
-                                    .executes(ctx -> removePortal(StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                                    .executes(ctx -> removePortal(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
                     .then(Commands.literal("list")
                             .executes(ctx -> {
                                 if (config.portals.isEmpty()) {
@@ -322,6 +355,13 @@ public class LhtrkPortalsMod implements ModInitializer {
 
             if (spawnParticles && portal.showParticles && playerNearby) {
                 spawnPortalParticles(sourceLevel, portal, tick);
+            }
+
+            if (spawnParticles && playerNearby) {
+                String visualKey = portal.name.toLowerCase(Locale.ROOT);
+                if (!SYNCED_VISUAL_PORTALS.contains(visualKey)) {
+                    syncPortalVisuals(sourceLevel, portal);
+                }
             }
 
             if (spawnParticles && playerNearby && isEntitiesAllowed(portal)) {
@@ -685,6 +725,7 @@ public class LhtrkPortalsMod implements ModInitializer {
 
         config.portals.add(entry);
         saveConfig();
+        syncPortalVisuals(player.level(), entry);
         ok.accept(() -> Component.literal("✦ Рамковий портал '" + name + "' створено! Тепер стань у точці прибуття й пропиши /pt target " + name)
                 .withColor(0x00F5D4), true);
         return 1;
@@ -706,9 +747,11 @@ public class LhtrkPortalsMod implements ModInitializer {
             err.accept(Component.literal("◇ Спочатку задай обидва кути: /pt pos1 і /pt pos2."));
             return 0;
         }
+        clearPortalVisuals(player.level().getServer(), entry);
         entry.sourceDim = dim;
         applyBoxBounds(entry, p1, p2);
         saveConfig();
+        syncPortalVisuals(player.level(), entry);
         ok.accept(() -> Component.literal("✦ Межі порталу '" + name + "' оновлено за pos1/pos2 (" + dim + ").").withColor(0x00F5D4), true);
         return 1;
     }
@@ -761,6 +804,7 @@ public class LhtrkPortalsMod implements ModInitializer {
 
         config.portals.add(entry);
         saveConfig();
+        syncPortalVisuals(player.level(), entry);
         ok.accept(() -> Component.literal("✦ Портал '" + name + "' створено! Тепер стань у точці прибуття й пропиши /portal target " + name)
                 .withColor(0x00F5D4), true);
         return 1;
@@ -953,14 +997,141 @@ public class LhtrkPortalsMod implements ModInitializer {
         return 1;
     }
 
-    private static int removePortal(String name,
-                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
-                                    java.util.function.Consumer<Component> err) {
-        boolean removed = config.portals.removeIf(p -> p.name.equalsIgnoreCase(name));
-        if (!removed) {
+    private static int setPortalSurface(MinecraftServer server, String name, boolean enabled,
+                                        java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                        java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
             err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
             return 0;
         }
+        entry.showSurface = enabled;
+        saveConfig();
+        ServerLevel lvl = resolveLevel(server, entry.sourceDim);
+        if (lvl != null) {
+            syncPortalVisuals(lvl, entry);
+        } else {
+            SYNCED_VISUAL_PORTALS.remove(entry.name.toLowerCase(Locale.ROOT));
+        }
+        ok.accept(() -> Component.literal("✦ Бірюзова текстура порталу '" + name + "': " + (enabled ? "увімкнено" : "вимкнено")).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static boolean isSurfaceEnabled(PortalEntry portal) {
+        return portal.showSurface == null || portal.showSurface;
+    }
+
+    private static void clearPortalVisuals(MinecraftServer server, PortalEntry portal) {
+        if (server == null || portal == null) return;
+        ServerLevel level = resolveLevel(server, portal.sourceDim);
+        if (level == null) return;
+        String tag = VISUAL_TAG_PREFIX + portal.name.toLowerCase(Locale.ROOT);
+        AABB search = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(4.0);
+        for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, search, e -> e.entityTags().contains(tag))) {
+            d.discard();
+        }
+        SYNCED_VISUAL_PORTALS.remove(portal.name.toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean syncPortalVisuals(ServerLevel level, PortalEntry portal) {
+        if (level == null || portal == null) return false;
+        double cx = (portal.minX + portal.maxX) * 0.5;
+        double cy = (portal.minY + portal.maxY) * 0.5;
+        double cz = (portal.minZ + portal.maxZ) * 0.5;
+        if (!level.isLoaded(BlockPos.containing(cx, cy, cz))) {
+            return false;
+        }
+
+        String key = portal.name.toLowerCase(Locale.ROOT);
+        String tag = VISUAL_TAG_PREFIX + key;
+        AABB search = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(4.0);
+        for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, search, e -> e.entityTags().contains(tag))) {
+            d.discard();
+        }
+
+        SYNCED_VISUAL_PORTALS.add(key);
+        if (!isSurfaceEnabled(portal)) {
+            return true;
+        }
+
+        ItemStack stack = new ItemStack(Items.STAINED_GLASS_PANE.cyan());
+        stack.set(DataComponents.ITEM_MODEL, PORTAL_ITEM_MODEL);
+
+        double dx = Math.max(0.2, portal.maxX - portal.minX);
+        double dy = Math.max(0.2, portal.maxY - portal.minY);
+        double dz = Math.max(0.2, portal.maxZ - portal.minZ);
+
+        if (dy < 0.8 && dy < dx && dy < dz) {
+            int cols = Math.max(1, Math.min(12, (int) Math.round(dx)));
+            int rows = Math.max(1, Math.min(12, (int) Math.round(dz)));
+            float tileW = (float) (dx / cols);
+            float tileH = (float) (dz / rows);
+            for (int c = 0; c < cols; c++) {
+                for (int r = 0; r < rows; r++) {
+                    double tx = portal.minX + (c + 0.5) * tileW;
+                    double tz = portal.minZ + (r + 0.5) * tileH;
+                    spawnPortalTile(level, stack, tag, tx, cy, tz, 0.0F, 90.0F, tileW, tileH);
+                }
+            }
+        } else if (dx >= dz) {
+            int cols = Math.max(1, Math.min(12, (int) Math.round(dx)));
+            int rows = Math.max(1, Math.min(12, (int) Math.round(dy)));
+            float tileW = (float) (dx / cols);
+            float tileH = (float) (dy / rows);
+            for (int c = 0; c < cols; c++) {
+                for (int r = 0; r < rows; r++) {
+                    double tx = portal.minX + (c + 0.5) * tileW;
+                    double ty = portal.minY + (r + 0.5) * tileH;
+                    spawnPortalTile(level, stack, tag, tx, ty, cz, 0.0F, 0.0F, tileW, tileH);
+                }
+            }
+        } else {
+            int cols = Math.max(1, Math.min(12, (int) Math.round(dz)));
+            int rows = Math.max(1, Math.min(12, (int) Math.round(dy)));
+            float tileW = (float) (dz / cols);
+            float tileH = (float) (dy / rows);
+            for (int c = 0; c < cols; c++) {
+                for (int r = 0; r < rows; r++) {
+                    double tz = portal.minZ + (c + 0.5) * tileW;
+                    double ty = portal.minY + (r + 0.5) * tileH;
+                    spawnPortalTile(level, stack, tag, cx, ty, tz, 90.0F, 0.0F, tileW, tileH);
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void spawnPortalTile(ServerLevel level, ItemStack template, String portalTag,
+                                        double x, double y, double z, float yaw, float pitch,
+                                        float scaleX, float scaleY) {
+        Display.ItemDisplay display = EntityTypes.ITEM_DISPLAY.create(level, EntitySpawnReason.COMMAND);
+        if (display == null) return;
+        display.setPos(x, y, z);
+        display.setYRot(yaw);
+        display.setXRot(pitch);
+        display.setItemStack(template.copy());
+        display.setItemTransform(ItemDisplayContext.NONE);
+        display.setBrightnessOverride(Brightness.FULL_BRIGHT);
+        display.setTransformation(new Transformation(null, null, new Vector3f(scaleX, scaleY, 1.0F), null));
+        display.setViewRange(1.5F);
+        display.setShadowRadius(0.0F);
+        display.setWidth(Math.max(scaleX, 1.0F));
+        display.setHeight(Math.max(scaleY, 1.0F));
+        display.addTag("lhtrk_portal_visual");
+        display.addTag(portalTag);
+        level.addFreshEntity(display);
+    }
+
+    private static int removePortal(MinecraftServer server, String name,
+                                    java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                    java.util.function.Consumer<Component> err) {
+        PortalEntry existing = findPortal(name);
+        if (existing == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        clearPortalVisuals(server, existing);
+        config.portals.remove(existing);
         saveConfig();
         ok.accept(() -> Component.literal("◇ Портал '" + name + "' видалено.").withColor(0xFF2A85), true);
         return 1;
@@ -1013,6 +1184,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             if (loaded != null) {
                 if (loaded.portals == null) loaded.portals = new ArrayList<>();
                 config = loaded;
+                SYNCED_VISUAL_PORTALS.clear();
             }
         } catch (IOException e) {
             LOGGER.error("Помилка читання config/lhtrk_portals.json", e);
