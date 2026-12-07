@@ -106,20 +106,44 @@ public class LhtrkZonesMod implements ModInitializer {
         public long lastMovedAtMs;
         public long lastEditedAtMs;
         public List<String> members = new ArrayList<>();
+        public List<double[]> polygon = null;
+        public String customBadge = null;
+        public String customNote = null;
+        public String customColorHex = null;
 
         public int minChunkX() {
+            if (polygon != null && polygon.size() >= 3) {
+                double min = Double.POSITIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[0]);
+                return Math.floorDiv((int) Math.floor(min), 16);
+            }
             return centerChunkX - (sizeChunks / 2);
         }
 
         public int maxChunkX() {
+            if (polygon != null && polygon.size() >= 3) {
+                double max = Double.NEGATIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[0]);
+                return Math.floorDiv((int) Math.floor(max), 16);
+            }
             return minChunkX() + sizeChunks - 1;
         }
 
         public int minChunkZ() {
+            if (polygon != null && polygon.size() >= 3) {
+                double min = Double.POSITIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[1]);
+                return Math.floorDiv((int) Math.floor(min), 16);
+            }
             return centerChunkZ - (sizeChunks / 2);
         }
 
         public int maxChunkZ() {
+            if (polygon != null && polygon.size() >= 3) {
+                double max = Double.NEGATIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[1]);
+                return Math.floorDiv((int) Math.floor(max), 16);
+            }
             return minChunkZ() + sizeChunks - 1;
         }
 
@@ -140,10 +164,26 @@ public class LhtrkZonesMod implements ModInitializer {
         }
 
         public boolean containsBlock(int bx, int bz) {
+            if (polygon != null && polygon.size() >= 3) {
+                return pointInPolygon(bx + 0.5, bz + 0.5, polygon);
+            }
             int cx = Math.floorDiv(bx, 16);
             int cz = Math.floorDiv(bz, 16);
             return cx >= minChunkX() && cx <= maxChunkX() && cz >= minChunkZ() && cz <= maxChunkZ();
         }
+    }
+
+    private static boolean pointInPolygon(double x, double z, List<double[]> poly) {
+        boolean inside = false;
+        int n = poly.size();
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double xi = poly.get(i)[0], zi = poly.get(i)[1];
+            double xj = poly.get(j)[0], zj = poly.get(j)[1];
+            boolean intersect = ((zi > z) != (zj > z))
+                    && (x < (xj - xi) * (z - zi) / ((zj - zi) == 0 ? 1e-9 : (zj - zi)) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
     }
 
     @Override
@@ -153,6 +193,7 @@ public class LhtrkZonesMod implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_zones.json");
             reloadConfig();
+            ensureDefaultPermanentZones();
             PLAYER_CURRENT_ZONE.clear();
             PLAYER_LAST_NOTIFY_MS.clear();
             ACTIVE_PREVIEWS.clear();
@@ -258,10 +299,15 @@ public class LhtrkZonesMod implements ModInitializer {
                 } else {
                     PLAYER_CURRENT_ZONE.put(uuid, newId);
                     ZoneStyle style = ZoneStyle.fromId(current.style);
+                    int enterColor = parseHexColor(current.customColorHex, style.colorRgb);
+                    String badgeLabel = (current.customBadge != null && !current.customBadge.isBlank())
+                            ? current.customBadge : style.displayName;
                     Component enterMsg = Component.literal((current.permanent ? "✦ " : "⏳ ") + current.name)
-                            .withColor(style.colorRgb)
-                            .append(Component.literal(" • " + style.displayName).withColor(0xE2E8F0))
-                            .append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
+                            .withColor(enterColor)
+                            .append(Component.literal(" • " + badgeLabel).withColor(0xE2E8F0));
+                    if (current.ownerUuid != null && !current.ownerUuid.isBlank() && !"server".equalsIgnoreCase(current.ownerUuid)) {
+                        enterMsg = enterMsg.copy().append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
+                    }
                     player.sendSystemMessage(enterMsg, true);
                 }
             }
@@ -716,6 +762,98 @@ public class LhtrkZonesMod implements ModInitializer {
                         .withUnderlined(true)
                         .withClickEvent(new ClickEvent.OpenUrl(URI.create(config.discordUrl)))
                         .withHoverEvent(new HoverEvent.ShowText(Component.literal("Подати заявку на постійну зону / розширення"))));
+    }
+
+    private static void ensureDefaultPermanentZones() {
+        boolean changed = false;
+        long now = System.currentTimeMillis();
+
+        if (findById("mayak_island") == null) {
+            ZoneEntry mayak = new ZoneEntry();
+            mayak.id = "mayak_island";
+            mayak.ownerUuid = "server";
+            mayak.ownerName = "LHTRK sndct";
+            mayak.name = "Острів Маяк";
+            mayak.style = ZoneStyle.MODERN.id;
+            mayak.customBadge = "Головний острів Маяка";
+            mayak.customColorHex = "#00F5D4";
+            mayak.customNote = "Центральний острів сервера — головний Маяк, спавн і портали. Приватна забудова заборонена.";
+            mayak.openToNeighbors = false;
+            mayak.permanent = true;
+            mayak.markerY = 64.0f;
+            mayak.createdAtMs = now;
+            mayak.polygon = new ArrayList<>(List.of(
+                    new double[]{2, -155},
+                    new double[]{-56, -99},
+                    new double[]{-164, -33},
+                    new double[]{-218, -47},
+                    new double[]{-138, -152},
+                    new double[]{-26, -220}
+            ));
+            config.zones.add(mayak);
+            changed = true;
+        }
+
+        if (findById("public_build_island") == null) {
+            ZoneEntry pub = new ZoneEntry();
+            pub.id = "public_build_island";
+            pub.ownerUuid = "server";
+            pub.ownerName = "Спільнота Маяка";
+            pub.name = "Південний острів Маяка";
+            pub.style = ZoneStyle.CITY.id;
+            pub.customBadge = "Загальнодоступна зона";
+            pub.customColorHex = "#4ADE80";
+            pub.customNote = "Загальнодоступна зона з погодженням на будівництво. Перед початком забудови узгодь проєкт у Discord.";
+            pub.openToNeighbors = true;
+            pub.permanent = true;
+            pub.markerY = 64.0f;
+            pub.createdAtMs = now;
+            pub.polygon = new ArrayList<>(List.of(
+                    new double[]{-188, -34},
+                    new double[]{-129, -39},
+                    new double[]{-112, -9},
+                    new double[]{-140, 29},
+                    new double[]{-103, 57},
+                    new double[]{-43, 47},
+                    new double[]{-11, 6},
+                    new double[]{-14, -52},
+                    new double[]{30, -93},
+                    new double[]{83, -98},
+                    new double[]{100, -17},
+                    new double[]{116, 21},
+                    new double[]{63, 87},
+                    new double[]{25, 148},
+                    new double[]{-52, 196},
+                    new double[]{-145, 239},
+                    new double[]{-162, 312},
+                    new double[]{-188, 241},
+                    new double[]{-255, 231},
+                    new double[]{-301, 278},
+                    new double[]{-365, 259},
+                    new double[]{-381, 148},
+                    new double[]{-398, 82},
+                    new double[]{-458, 80},
+                    new double[]{-377, 38},
+                    new double[]{-299, -12},
+                    new double[]{-229, -24}
+            ));
+            config.zones.add(pub);
+            changed = true;
+        }
+
+        if (changed) {
+            saveConfig();
+        }
+    }
+
+    private static int parseHexColor(String hex, int fallback) {
+        if (hex == null || hex.isBlank()) return fallback;
+        try {
+            String clean = hex.startsWith("#") ? hex.substring(1) : hex;
+            return Integer.parseInt(clean, 16) & 0xFFFFFF;
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     private static boolean cleanupExpiredZones() {
