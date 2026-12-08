@@ -13,6 +13,9 @@
       "lhtrk_sndct.portals.LhtrkPortalsMod"
     ]
   },
+  "mixins": [
+    "lhtrk_portals.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.16.0",
     "minecraft": "~26.3",

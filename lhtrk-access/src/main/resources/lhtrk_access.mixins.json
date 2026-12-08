@@ -7,7 +7,8 @@
     "ExperienceOrbMixin",
     "FarmlandBlockMixin",
     "PlayerTargetMixin",
-    "MobTargetMixin"
+    "MobTargetMixin",
+    "PlayerElytraMixin"
   ],
   "injectors": {
     "defaultRequire": 1

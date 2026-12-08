@@ -853,11 +853,9 @@ public class LhtrkPortalsMod implements ModInitializer {
                 || item instanceof EndCrystalItem;
     }
 
-    private static boolean isProtectedFrom(ServerPlayer player, BlockPos pos) {
-        if (serverIsOp(player.level().getServer(), player.getName().getString()) || LhtrkAccessMod.isModer(player)) {
-            return false;
-        }
-        String dim = player.level().dimension().identifier().toString();
+    public static boolean isProtectedBlock(Level level, BlockPos pos) {
+        if (level == null || pos == null) return false;
+        String dim = level.dimension().identifier().toString();
         double bx = pos.getX() + 0.5;
         double by = pos.getY() + 0.5;
         double bz = pos.getZ() + 0.5;
@@ -871,6 +869,13 @@ public class LhtrkPortalsMod implements ModInitializer {
             }
         }
         return false;
+    }
+
+    private static boolean isProtectedFrom(ServerPlayer player, BlockPos pos) {
+        if (serverIsOp(player.level().getServer(), player.getName().getString()) || LhtrkAccessMod.isModer(player)) {
+            return false;
+        }
+        return isProtectedBlock(player.level(), pos);
     }
 
     private static void sendProtectedWarning(ServerPlayer player) {

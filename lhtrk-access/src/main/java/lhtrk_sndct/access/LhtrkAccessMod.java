@@ -47,6 +47,8 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.food.FoodData;
+import net.minecraft.world.item.FireworkRocketItem;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -267,6 +269,20 @@ public class LhtrkAccessMod implements ModInitializer {
                 return FORCE_KILL_BYPASS.contains(serverPlayer.getUUID()) || source.is(DamageTypes.GENERIC_KILL);
             }
             return true;
+        });
+
+        UseItemCallback.EVENT.register((player, world, hand) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer sp
+                    && sp.level().dimension().equals(MAYAK_DIM)
+                    && !sp.isCreative()
+                    && !sp.isSpectator()
+                    && !sp.onGround()
+                    && sp.getItemInHand(hand).getItem() instanceof FireworkRocketItem
+                    && sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+                sendElytraWarning(sp);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -1101,7 +1117,7 @@ public class LhtrkAccessMod implements ModInitializer {
         return false;
     }
 
-    private static void sendElytraWarning(ServerPlayer player) {
+    public static void sendElytraWarning(ServerPlayer player) {
         long now = System.currentTimeMillis();
         long lastSent = MESSAGE_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
         if (now - lastSent < 2000L) {
