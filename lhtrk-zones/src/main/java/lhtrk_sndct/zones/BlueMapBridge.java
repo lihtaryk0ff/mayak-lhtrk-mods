@@ -4,6 +4,7 @@ import com.flowpowered.math.vector.Vector2d;
 import de.bluecolored.bluemap.api.BlueMapAPI;
 import de.bluecolored.bluemap.api.BlueMapMap;
 import de.bluecolored.bluemap.api.markers.MarkerSet;
+import de.bluecolored.bluemap.api.markers.POIMarker;
 import de.bluecolored.bluemap.api.markers.ShapeMarker;
 import de.bluecolored.bluemap.api.math.Color;
 import de.bluecolored.bluemap.api.math.Shape;
@@ -17,6 +18,10 @@ import java.util.Optional;
 public final class BlueMapBridge {
     private static final String TEMP_SET_ID = "lhtrk_zones_temp";
     private static final String PERM_SET_ID = "lhtrk_zones_perm";
+    private static final String BUFFER_SET_ID = "lhtrk_zones_buffer";
+    private static final String ICONS_SET_ID = "lhtrk_zones_icons";
+    private static final String INFRA_SET_ID = "lhtrk_zones_infra";
+
     private static final DateTimeFormatter DATE_FMT =
             DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.of("Europe/Kyiv"));
 
@@ -24,14 +29,22 @@ public final class BlueMapBridge {
     }
 
     public static void init() {
-        BlueMapAPI.onEnable(api -> syncWithApi(api, LhtrkZonesMod.getMapId(), LhtrkZonesMod.getZonesSnapshot()));
+        BlueMapAPI.onEnable(api -> syncWithApi(
+                api,
+                LhtrkZonesMod.getMapId(),
+                LhtrkZonesMod.getZonesSnapshot(),
+                LhtrkZonesMod.getInfraSnapshot(),
+                LhtrkZonesMod.getPlayerBufferChunks()
+        ));
     }
 
-    public static void syncAll(String mapId, List<LhtrkZonesMod.ZoneEntry> zones) {
-        BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones));
+    public static void syncAll(String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
+                               List<LhtrkZonesMod.InfraPoi> infra, int bufferChunks) {
+        BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones, infra, bufferChunks));
     }
 
-    private static void syncWithApi(BlueMapAPI api, String mapId, List<LhtrkZonesMod.ZoneEntry> zones) {
+    private static void syncWithApi(BlueMapAPI api, String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
+                                    List<LhtrkZonesMod.InfraPoi> infra, int bufferChunks) {
         Optional<BlueMapMap> optMap = api.getMap(mapId);
         if (optMap.isEmpty()) {
             LhtrkZonesMod.LOGGER.warn("BlueMap: карту '{}' не знайдено, маркери зон пропущено.", mapId);
@@ -49,7 +62,24 @@ public final class BlueMapBridge {
                 .defaultHidden(false)
                 .build();
 
+        MarkerSet bufferSet = MarkerSet.builder()
+                .label("⬜ Буферні зони (" + bufferChunks + " чанки)")
+                .defaultHidden(false)
+                .build();
+
+        MarkerSet iconsSet = MarkerSet.builder()
+                .label("📍 Значки регіонів")
+                .defaultHidden(false)
+                .build();
+
+        MarkerSet infraSet = MarkerSet.builder()
+                .label("🚇 Мости, метро та порти")
+                .defaultHidden(false)
+                .build();
+
         long now = System.currentTimeMillis();
+        double bufBlocks = Math.max(0, bufferChunks) * 16.0;
+
         for (LhtrkZonesMod.ZoneEntry z : zones) {
             if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) {
                 continue;
@@ -63,25 +93,41 @@ public final class BlueMapBridge {
 
             float fillAlpha = z.permanent ? 0.28f : 0.20f;
             float lineAlpha = z.permanent ? 0.95f : 0.78f;
-
             float markerY = z.markerY > -60 ? z.markerY : 68.0f;
 
+            boolean isPoly = z.polygon != null && z.polygon.size() >= 3;
             Shape shape;
-            if (z.polygon != null && z.polygon.size() >= 3) {
+            double centerX, centerZ;
+            if (isPoly) {
                 Shape.Builder sb = Shape.builder();
+                double sx = 0, sz = 0;
+                int cnt = 0;
                 for (double[] pt : z.polygon) {
                     if (pt != null && pt.length >= 2) {
                         sb.addPoint(new Vector2d(pt[0], pt[1]));
+                        sx += pt[0];
+                        sz += pt[1];
+                        cnt++;
                     }
                 }
                 shape = sb.build();
+                centerX = cnt > 0 ? sx / cnt : 0;
+                centerZ = cnt > 0 ? sz / cnt : 0;
             } else {
-                shape = Shape.createRect(z.minBlockX(), z.minBlockZ(), z.maxBlockX(), z.maxBlockZ());
+                double minX = z.minBlockX();
+                double minZ = z.minBlockZ();
+                double maxX = z.maxBlockX();
+                double maxZ = z.maxBlockZ();
+                shape = Shape.createRect(minX, minZ, maxX, maxZ);
+                centerX = (minX + maxX) * 0.5;
+                centerZ = (minZ + maxZ) * 0.5;
             }
+
+            String detailHtml = buildDetailHtml(z, style, hex, now);
 
             ShapeMarker marker = ShapeMarker.builder()
                     .label((z.permanent ? "✦ " : "⏳ ") + z.name)
-                    .detail(buildDetailHtml(z, style, hex, now))
+                    .detail(detailHtml)
                     .shape(shape, markerY)
                     .fillColor(new Color(r, g, b, fillAlpha))
                     .lineColor(new Color(r, g, b, lineAlpha))
@@ -94,10 +140,81 @@ public final class BlueMapBridge {
             } else {
                 tempSet.put(z.id, marker);
             }
+
+            // Custom POI icon at the zone center
+            String iconPath = resolveZoneIcon(z, style);
+            POIMarker iconMarker = POIMarker.builder()
+                    .label((z.permanent ? "✦ " : "⏳ ") + z.name)
+                    .detail(detailHtml)
+                    .position(centerX, markerY + 2.0, centerZ)
+                    .icon(iconPath, 14, 14)
+                    .maxDistance(1200)
+                    .build();
+            iconsSet.put("icon_" + z.id, iconMarker);
+
+            // 2-chunk gray buffer ring around player zones
+            boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
+            if (!isSystem && !isPoly && bufBlocks > 0) {
+                double minX = z.minBlockX();
+                double minZ = z.minBlockZ();
+                double maxX = z.maxBlockX();
+                double maxZ = z.maxBlockZ();
+                Shape outerBuf = Shape.createRect(minX - bufBlocks, minZ - bufBlocks, maxX + bufBlocks, maxZ + bufBlocks);
+                ShapeMarker bufMarker = ShapeMarker.builder()
+                        .label("Буферна зона: " + z.name)
+                        .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Буферна зона <b>"
+                                + bufferChunks + " чанки</b> навколо «" + escapeHtml(z.name)
+                                + "».<br/>Нові зони гравців не можуть заходити в цю область.</div>")
+                        .shape(outerBuf, markerY - 0.5f)
+                        .holes(shape)
+                        .fillColor(new Color(148, 163, 184, 0.12f))
+                        .lineColor(new Color(148, 163, 184, 0.45f))
+                        .lineWidth(1)
+                        .depthTestEnabled(false)
+                        .build();
+                bufferSet.put("buf_" + z.id, bufMarker);
+            }
+        }
+
+        // Infrastructure markers (bridges, metro, ports)
+        for (LhtrkZonesMod.InfraPoi poi : infra) {
+            String icon = switch (poi.type) {
+                case "bridge" -> "assets/zones/bridge.svg";
+                case "metro" -> "assets/zones/metro.svg";
+                case "port" -> "assets/zones/port.svg";
+                default -> "assets/zones/other.svg";
+            };
+            String typeLabel = switch (poi.type) {
+                case "bridge" -> "Міст";
+                case "metro" -> "Станція метро";
+                case "port" -> "Порт";
+                default -> "Інфраструктура";
+            };
+            String poiDetail = "<div style='font-family:sans-serif;min-width:170px;line-height:1.4;'>"
+                    + "<div style='font-size:14px;font-weight:700;color:#FFFFFF;'>" + escapeHtml(poi.name) + "</div>"
+                    + "<div style='font-size:12px;color:#38BDF8;'>" + typeLabel + "</div>"
+                    + "</div>";
+            POIMarker m = POIMarker.builder()
+                    .label(poi.name)
+                    .detail(poiDetail)
+                    .position(poi.x, poi.y, poi.z)
+                    .icon(icon, 14, 14)
+                    .maxDistance(2000)
+                    .build();
+            infraSet.put(poi.id, m);
         }
 
         map.getMarkerSets().put(TEMP_SET_ID, tempSet);
         map.getMarkerSets().put(PERM_SET_ID, permSet);
+        map.getMarkerSets().put(BUFFER_SET_ID, bufferSet);
+        map.getMarkerSets().put(ICONS_SET_ID, iconsSet);
+        map.getMarkerSets().put(INFRA_SET_ID, infraSet);
+    }
+
+    private static String resolveZoneIcon(LhtrkZonesMod.ZoneEntry z, ZoneStyle style) {
+        if ("mayak_island".equals(z.id)) return "assets/zones/mayak.svg";
+        if ("public_build_island".equals(z.id)) return "assets/zones/public.svg";
+        return style.iconPath;
     }
 
     private static String buildDetailHtml(LhtrkZonesMod.ZoneEntry z, ZoneStyle style, String hex, long now) {
@@ -119,9 +236,12 @@ public final class BlueMapBridge {
         if (z.customNote != null && !z.customNote.isBlank()) {
             neighborHtml = "<span style='color:#CBD5E1;'>" + escapeHtml(z.customNote) + "</span>";
         } else {
-            neighborHtml = z.openToNeighbors
-                    ? "<span style='color:#4ADE80;'>🤝 Відкритий для сусідів</span>"
-                    : "<span style='color:#94A3B8;'>🔒 Особиста база</span>";
+            String bt = z.resolvedBaseType();
+            neighborHtml = switch (bt) {
+                case "open" -> "<span style='color:#4ADE80;'>🤝 Відкритий для сусідів</span>";
+                case "proposals" -> "<span style='color:#38BDF8;'>💡 Відкритий до пропозицій</span>";
+                default -> "<span style='color:#94A3B8;'>🔒 Особиста база</span>";
+            };
         }
 
         StringBuilder membersHtml = new StringBuilder();

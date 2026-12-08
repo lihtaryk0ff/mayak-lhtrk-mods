@@ -50,14 +50,15 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final DateTimeFormatter DATE_FMT =
             DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.of("Europe/Kyiv"));
     private static final long DAY_MS = 86_400_000L;
-    private static final long NOTIFY_DEBOUNCE_MS = 3_000L;
+    private static final long NOTIFY_COOLDOWN_MS = 10L * 60_000L; // 10 хвилин антиспам
+    private static final int PREVIEW_PARTICLE_RED = 0xFF3344;
 
     private static Path configPath;
     private static ZonesConfig config = new ZonesConfig();
     private static boolean blueMapAvailable = false;
 
     private static final Map<UUID, String> PLAYER_CURRENT_ZONE = new HashMap<>();
-    private static final Map<UUID, Long> PLAYER_LAST_NOTIFY_MS = new HashMap<>();
+    private static final Map<String, Long> PLAYER_ZONE_LAST_NOTIFY_MS = new HashMap<>();
     private static final Map<UUID, BorderPreview> ACTIVE_PREVIEWS = new HashMap<>();
 
     private static class BorderPreview {
@@ -80,13 +81,24 @@ public class LhtrkZonesMod implements ModInitializer {
 
     public static class ZonesConfig {
         public String blueMapId = "mayak";
-        public int defaultSizeChunks = 3;
+        public int defaultSizeChunks = 4;
+        public int playerBufferChunks = 2;
         public int tempDurationDays = 14;
         public int moveCooldownHours = 24;
         public int editCooldownMinutes = 10;
         public int spawnProtectChunks = 2;
         public String discordUrl = "https://discord.gg/gxEgpubfqa";
         public List<ZoneEntry> zones = new ArrayList<>();
+        public List<InfraPoi> infraPois = new ArrayList<>();
+    }
+
+    public static class InfraPoi {
+        public String id;
+        public String type; // bridge, metro, port
+        public String name;
+        public double x;
+        public double y;
+        public double z;
     }
 
     public static class ZoneEntry {
@@ -96,9 +108,15 @@ public class LhtrkZonesMod implements ModInitializer {
         public String name;
         public String style = "medieval";
         public boolean openToNeighbors = false;
+        public String baseType = null; // private, open, proposals
         public int centerChunkX;
         public int centerChunkZ;
-        public int sizeChunks = 3;
+        public int sizeChunks = 4;
+
+        public String resolvedBaseType() {
+            if (baseType != null && !baseType.isBlank()) return baseType;
+            return openToNeighbors ? "open" : "private";
+        }
         public float markerY = 70.0f;
         public boolean permanent = false;
         public long createdAtMs;
@@ -195,7 +213,7 @@ public class LhtrkZonesMod implements ModInitializer {
             reloadConfig();
             ensureDefaultPermanentZones();
             PLAYER_CURRENT_ZONE.clear();
-            PLAYER_LAST_NOTIFY_MS.clear();
+            PLAYER_ZONE_LAST_NOTIFY_MS.clear();
             ACTIVE_PREVIEWS.clear();
             cleanupExpiredZones();
             syncBlueMap();
@@ -229,7 +247,8 @@ public class LhtrkZonesMod implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.getPlayer().getUUID();
             PLAYER_CURRENT_ZONE.remove(id);
-            PLAYER_LAST_NOTIFY_MS.remove(id);
+            String prefix = id.toString() + ":";
+            PLAYER_ZONE_LAST_NOTIFY_MS.entrySet().removeIf(e -> e.getKey().startsWith(prefix));
             ACTIVE_PREVIEWS.remove(id);
         });
 
@@ -281,34 +300,38 @@ public class LhtrkZonesMod implements ModInitializer {
                     continue;
                 }
 
-                long lastNotify = PLAYER_LAST_NOTIFY_MS.getOrDefault(uuid, 0L);
-                if (now - lastNotify < NOTIFY_DEBOUNCE_MS) {
-                    continue;
-                }
-
-                PLAYER_LAST_NOTIFY_MS.put(uuid, now);
                 if (newId == null) {
                     ZoneEntry prevZone = findById(prevId);
                     PLAYER_CURRENT_ZONE.remove(uuid);
                     if (prevZone != null) {
-                        player.sendSystemMessage(
-                                Component.literal("◇ Ви вийшли з регіону: " + prevZone.name).withColor(0xAAAAAA),
-                                true
-                        );
+                        String key = uuid + ":leave:" + prevId;
+                        long lastNotify = PLAYER_ZONE_LAST_NOTIFY_MS.getOrDefault(key, 0L);
+                        if (now - lastNotify >= NOTIFY_COOLDOWN_MS) {
+                            PLAYER_ZONE_LAST_NOTIFY_MS.put(key, now);
+                            player.sendSystemMessage(
+                                    Component.literal("◇ Ви вийшли з регіону: " + prevZone.name).withColor(0xAAAAAA),
+                                    true
+                            );
+                        }
                     }
                 } else {
                     PLAYER_CURRENT_ZONE.put(uuid, newId);
-                    ZoneStyle style = ZoneStyle.fromId(current.style);
-                    int enterColor = parseHexColor(current.customColorHex, style.colorRgb);
-                    String badgeLabel = (current.customBadge != null && !current.customBadge.isBlank())
-                            ? current.customBadge : style.displayName;
-                    Component enterMsg = Component.literal((current.permanent ? "✦ " : "⏳ ") + current.name)
-                            .withColor(enterColor)
-                            .append(Component.literal(" • " + badgeLabel).withColor(0xE2E8F0));
-                    if (current.ownerUuid != null && !current.ownerUuid.isBlank() && !"server".equalsIgnoreCase(current.ownerUuid)) {
-                        enterMsg = enterMsg.copy().append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
+                    String key = uuid + ":enter:" + newId;
+                    long lastNotify = PLAYER_ZONE_LAST_NOTIFY_MS.getOrDefault(key, 0L);
+                    if (now - lastNotify >= NOTIFY_COOLDOWN_MS) {
+                        PLAYER_ZONE_LAST_NOTIFY_MS.put(key, now);
+                        ZoneStyle style = ZoneStyle.fromId(current.style);
+                        int enterColor = parseHexColor(current.customColorHex, style.colorRgb);
+                        String badgeLabel = (current.customBadge != null && !current.customBadge.isBlank())
+                                ? current.customBadge : style.displayName;
+                        Component enterMsg = Component.literal((current.permanent ? "✦ " : "⏳ ") + current.name)
+                                .withColor(enterColor)
+                                .append(Component.literal(" • " + badgeLabel).withColor(0xE2E8F0));
+                        if (current.ownerUuid != null && !current.ownerUuid.isBlank() && !"server".equalsIgnoreCase(current.ownerUuid)) {
+                            enterMsg = enterMsg.copy().append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
+                        }
+                        player.sendSystemMessage(enterMsg, true);
                     }
-                    player.sendSystemMessage(enterMsg, true);
                 }
             }
         }
@@ -345,6 +368,10 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("open")
                                 .then(Commands.argument("allowed", BoolArgumentType.bool())
                                         .executes(ctx -> changeOwnOpen(ctx.getSource().getPlayerOrException(), BoolArgumentType.getBool(ctx, "allowed")))))
+                        .then(Commands.literal("status")
+                                .then(Commands.argument("type", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("private", "open", "proposals"), builder))
+                                        .executes(ctx -> changeOwnBaseType(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "type")))))
                         .then(Commands.literal("add")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
@@ -377,6 +404,16 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
                                         .executes(ctx -> adminRemoveZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                        .then(Commands.literal("poi")
+                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .then(Commands.literal("add")
+                                        .then(Commands.argument("type", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("bridge", "metro", "port"), builder))
+                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                        .executes(ctx -> addInfraPoi(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "type"), StringArgumentType.getString(ctx, "name").trim())))))
+                                .then(Commands.literal("remove")
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                .executes(ctx -> removeInfraPoi(ctx.getSource(), StringArgumentType.getString(ctx, "name").trim())))))
                         .then(Commands.literal("reload")
                                 .requires(LhtrkAccessMod::hasStaffAccess)
                                 .executes(ctx -> {
@@ -409,7 +446,7 @@ public class LhtrkZonesMod implements ModInitializer {
         return checkPlacementAllowed(player, cx, cz, config.defaultSizeChunks, null);
     }
 
-    public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, boolean openToNeighbors) {
+    public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType) {
         if (!validateCreatePreconditions(player, name)) return;
 
         long now = System.currentTimeMillis();
@@ -422,7 +459,8 @@ public class LhtrkZonesMod implements ModInitializer {
         entry.ownerName = player.getName().getString();
         entry.name = name;
         entry.style = style.id;
-        entry.openToNeighbors = openToNeighbors;
+        entry.baseType = baseType;
+        entry.openToNeighbors = "open".equalsIgnoreCase(baseType);
         entry.centerChunkX = cx;
         entry.centerChunkZ = cz;
         entry.sizeChunks = Math.max(1, config.defaultSizeChunks);
@@ -436,7 +474,7 @@ public class LhtrkZonesMod implements ModInitializer {
         config.zones.add(entry);
         saveConfig();
         syncBlueMap();
-        startPreview(player, cx, cz, entry.sizeChunks, style.colorRgb);
+        startPreview(player, cx, cz, entry.sizeChunks);
 
         player.sendSystemMessage(Component.literal("✦ Зону «" + name + "» (" + entry.sizeChunks + "×" + entry.sizeChunks + " чанки, стиль: " + style.displayName + ") позначено на BlueMap на " + config.tempDurationDays + " днів!").withColor(0x00F5D4));
         player.sendSystemMessage(Component.literal("◇ Щоб закріпити зону назавжди або розширити — подай заявку в ").withColor(0xAAAAAA).append(discordLink()));
@@ -477,7 +515,7 @@ public class LhtrkZonesMod implements ModInitializer {
         zone.lastMovedAtMs = now;
         saveConfig();
         syncBlueMap();
-        startPreview(player, cx, cz, zone.sizeChunks, ZoneStyle.fromId(zone.style).colorRgb);
+        startPreview(player, cx, cz, zone.sizeChunks);
         player.sendSystemMessage(Component.literal("✦ Зону «" + zone.name + "» перенесено на поточні " + zone.sizeChunks + "×" + zone.sizeChunks + " чанки!").withColor(0x00F5D4));
         return 1;
     }
@@ -518,15 +556,30 @@ public class LhtrkZonesMod implements ModInitializer {
     }
 
     private static int changeOwnOpen(ServerPlayer player, boolean open) {
+        return changeOwnBaseType(player, open ? "open" : "private");
+    }
+
+    private static int changeOwnBaseType(ServerPlayer player, String typeRaw) {
         ZoneEntry zone = findByOwner(player.getUUID());
         if (zone == null) {
             player.sendSystemMessage(Component.literal("◇ У тебе ще немає зони.").withColor(0xFF5555));
             return 0;
         }
-        zone.openToNeighbors = open;
+        String t = typeRaw == null ? "private" : typeRaw.trim().toLowerCase(Locale.ROOT);
+        if (!t.equals("private") && !t.equals("open") && !t.equals("proposals")) {
+            player.sendSystemMessage(Component.literal("◇ Доступні типи: private, open, proposals.").withColor(0xFF5555));
+            return 0;
+        }
+        zone.baseType = t;
+        zone.openToNeighbors = t.equals("open");
         saveConfig();
         syncBlueMap();
-        player.sendSystemMessage(Component.literal(open ? "🤝 Зона відкрита для сусідів." : "🔒 Зона позначена як особиста база.").withColor(0x00F5D4));
+        String msg = switch (t) {
+            case "open" -> "🤝 Зона відкрита для сусідів.";
+            case "proposals" -> "💡 Зона відкрита до пропозицій.";
+            default -> "🔒 Зона позначена як особиста база.";
+        };
+        player.sendSystemMessage(Component.literal(msg).withColor(0x00F5D4));
         return 1;
     }
 
@@ -577,23 +630,23 @@ public class LhtrkZonesMod implements ModInitializer {
             zone = findByOwner(player.getUUID());
         }
         if (zone == null) {
-            startPreviewForPlayer(player, 0x00F5D4);
+            startPreviewForPlayer(player);
             return 1;
         }
-        startPreview(player, zone.centerChunkX, zone.centerChunkZ, zone.sizeChunks, ZoneStyle.fromId(zone.style).colorRgb);
-        player.sendSystemMessage(Component.literal("✦ Межі зони «" + zone.name + "» (" + zone.sizeChunks + "×" + zone.sizeChunks + " чанки) підсвічено на 15 сек.").withColor(0x00F5D4));
+        startPreview(player, zone.centerChunkX, zone.centerChunkZ, zone.sizeChunks);
+        player.sendSystemMessage(Component.literal("✦ Межі зони «" + zone.name + "» (" + zone.sizeChunks + "×" + zone.sizeChunks + " чанки) підсвічено червоним на 15 сек.").withColor(0xFF5555));
         return 1;
     }
 
-    public static void startPreviewForPlayer(ServerPlayer player, int colorRgb) {
+    public static void startPreviewForPlayer(ServerPlayer player) {
         int cx = Math.floorDiv(player.getBlockX(), 16);
         int cz = Math.floorDiv(player.getBlockZ(), 16);
-        startPreview(player, cx, cz, config.defaultSizeChunks, colorRgb);
-        player.sendSystemMessage(Component.literal("✦ Прев'ю меж " + config.defaultSizeChunks + "×" + config.defaultSizeChunks + " чанки підсвічено на 15 сек.").withColor(0x00F5D4));
+        startPreview(player, cx, cz, config.defaultSizeChunks);
+        player.sendSystemMessage(Component.literal("✦ Прев'ю меж " + config.defaultSizeChunks + "×" + config.defaultSizeChunks + " чанки підсвічено червоним на 15 сек.").withColor(0xFF5555));
     }
 
-    private static void startPreview(ServerPlayer player, int cx, int cz, int sizeChunks, int colorRgb) {
-        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(cx, cz, sizeChunks, colorRgb, player.getY() + 1.0, System.currentTimeMillis() + 15_000L));
+    private static void startPreview(ServerPlayer player, int cx, int cz, int sizeChunks) {
+        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(cx, cz, sizeChunks, PREVIEW_PARTICLE_RED, player.getY() + 1.0, System.currentTimeMillis() + 15_000L));
     }
 
     private static int showZoneInfo(ServerPlayer player) {
@@ -614,7 +667,12 @@ public class LhtrkZonesMod implements ModInitializer {
                 : ("⏳ Тимчасова до " + DATE_FMT.format(Instant.ofEpochMilli(z.expiresAtMs)));
         player.sendSystemMessage(Component.literal("✦ Регіон: " + z.name).withColor(style.colorRgb));
         player.sendSystemMessage(Component.literal(" • Власник: " + z.ownerName + " | Стиль: " + style.displayName + " | Розмір: " + z.sizeChunks + "×" + z.sizeChunks + " чанки").withColor(0xE2E8F0));
-        player.sendSystemMessage(Component.literal(" • Статус: " + status + " | " + (z.openToNeighbors ? "Відкритий для сусідів" : "Особиста база")).withColor(0xAAAAAA));
+        String baseTypeLabel = switch (z.resolvedBaseType()) {
+            case "open" -> "Відкритий для сусідів";
+            case "proposals" -> "Відкритий до пропозицій";
+            default -> "Особиста база";
+        };
+        player.sendSystemMessage(Component.literal(" • Статус: " + status + " | " + baseTypeLabel).withColor(0xAAAAAA));
         if (z.members != null && !z.members.isEmpty()) {
             player.sendSystemMessage(Component.literal(" • Учасники: " + String.join(", ", z.members)).withColor(0xCBD5E1));
         }
@@ -720,12 +778,18 @@ public class LhtrkZonesMod implements ModInitializer {
         }
 
         long now = System.currentTimeMillis();
+        int playerBuf = Math.max(0, config.playerBufferChunks);
         for (ZoneEntry other : config.zones) {
             if (ignoreZoneId != null && ignoreZoneId.equals(other.id)) continue;
             if (!other.permanent && other.expiresAtMs > 0 && other.expiresAtMs <= now) continue;
-            if (rangesOverlap(minX, maxX, other.minChunkX(), other.maxChunkX())
-                    && rangesOverlap(minZ, maxZ, other.minChunkZ(), other.maxChunkZ())) {
-                player.sendSystemMessage(Component.literal("◇ Територія перетинається із зоною «" + other.name + "» (" + other.ownerName + ")!").withColor(0xFF5555));
+            boolean isSystem = other.ownerUuid == null || other.ownerUuid.isBlank() || "server".equalsIgnoreCase(other.ownerUuid);
+            int buf = isSystem ? 0 : playerBuf;
+            if (rangesOverlap(minX, maxX, other.minChunkX() - buf, other.maxChunkX() + buf)
+                    && rangesOverlap(minZ, maxZ, other.minChunkZ() - buf, other.maxChunkZ() + buf)) {
+                String reason = buf > 0
+                        ? ("◇ Занадто близько до зони «" + other.name + "» (" + other.ownerName + ") — потрібна буферна відстань " + buf + " чанки!")
+                        : ("◇ Територія перетинається із зоною «" + other.name + "»!");
+                player.sendSystemMessage(Component.literal(reason).withColor(0xFF5555));
                 return false;
             }
         }
@@ -979,6 +1043,46 @@ public class LhtrkZonesMod implements ModInitializer {
         return out;
     }
 
+    private static int addInfraPoi(ServerPlayer player, String typeRaw, String name) {
+        String type = typeRaw.trim().toLowerCase(Locale.ROOT);
+        if (!type.equals("bridge") && !type.equals("metro") && !type.equals("port")) {
+            player.sendSystemMessage(Component.literal("◇ Тип мітки має бути: bridge, metro або port.").withColor(0xFF5555));
+            return 0;
+        }
+        if (config.infraPois == null) config.infraPois = new ArrayList<>();
+        InfraPoi poi = new InfraPoi();
+        poi.id = "poi_" + UUID.randomUUID().toString().substring(0, 8);
+        poi.type = type;
+        poi.name = name;
+        poi.x = Math.round(player.getX() * 10.0) / 10.0;
+        poi.y = Math.round(player.getY() * 10.0) / 10.0;
+        poi.z = Math.round(player.getZ() * 10.0) / 10.0;
+        config.infraPois.add(poi);
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("✦ Додано мітку (" + type + "): «" + name + "» на BlueMap!").withColor(0x00F5D4));
+        return 1;
+    }
+
+    private static int removeInfraPoi(net.minecraft.commands.CommandSourceStack src, String name) {
+        if (config.infraPois == null || !config.infraPois.removeIf(p -> p.name.equalsIgnoreCase(name) || p.id.equalsIgnoreCase(name))) {
+            src.sendFailure(Component.literal("◇ Мітку '" + name + "' не знайдено."));
+            return 0;
+        }
+        saveConfig();
+        syncBlueMap();
+        src.sendSuccess(() -> Component.literal("◇ Мітку «" + name + "» видалено з BlueMap.").withColor(0xFF2A85), true);
+        return 1;
+    }
+
+    public static int getDefaultSizeChunks() {
+        return Math.max(1, config.defaultSizeChunks);
+    }
+
+    public static int getPlayerBufferChunks() {
+        return Math.max(0, config.playerBufferChunks);
+    }
+
     public static String getMapId() {
         return config.blueMapId != null && !config.blueMapId.isBlank() ? config.blueMapId : "mayak";
     }
@@ -987,10 +1091,14 @@ public class LhtrkZonesMod implements ModInitializer {
         return List.copyOf(config.zones);
     }
 
+    public static List<InfraPoi> getInfraSnapshot() {
+        return config.infraPois != null ? List.copyOf(config.infraPois) : List.of();
+    }
+
     private static void syncBlueMap() {
         if (!blueMapAvailable) return;
         try {
-            BlueMapBridge.syncAll(getMapId(), getZonesSnapshot());
+            BlueMapBridge.syncAll(getMapId(), getZonesSnapshot(), getInfraSnapshot(), getPlayerBufferChunks());
         } catch (Throwable t) {
             LOGGER.warn("Помилка синхронізації BlueMap: {}", t.getMessage());
         }
@@ -1006,6 +1114,7 @@ public class LhtrkZonesMod implements ModInitializer {
             ZonesConfig loaded = GSON.fromJson(reader, ZonesConfig.class);
             if (loaded != null) {
                 if (loaded.zones == null) loaded.zones = new ArrayList<>();
+                if (loaded.infraPois == null) loaded.infraPois = new ArrayList<>();
                 config = loaded;
             }
         } catch (IOException e) {
