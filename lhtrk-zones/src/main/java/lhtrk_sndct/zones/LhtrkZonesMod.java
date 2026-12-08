@@ -450,6 +450,12 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
                                         .executes(ctx -> adminRemoveZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                        .then(Commands.literal("adminkick")
+                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .then(Commands.argument("target", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
+                                        .then(Commands.argument("member", StringArgumentType.word())
+                                                .executes(ctx -> adminKickMember(ctx.getSource(), StringArgumentType.getString(ctx, "target"), StringArgumentType.getString(ctx, "member"))))))
                         .then(Commands.literal("poi")
                                 .requires(LhtrkAccessMod::hasStaffAccess)
                                 .then(Commands.literal("add")
@@ -548,7 +554,7 @@ public class LhtrkZonesMod implements ModInitializer {
         long now = System.currentTimeMillis();
         long cdMs = Math.max(1, config.moveCooldownHours) * 3_600_000L;
         long elapsed = now - zone.lastMovedAtMs;
-        if (elapsed < cdMs) {
+        if (!isOp(player) && elapsed < cdMs) {
             long remMin = Math.max(1L, (cdMs - elapsed) / 60_000L);
             long h = remMin / 60L;
             long m = remMin % 60L;
@@ -640,7 +646,15 @@ public class LhtrkZonesMod implements ModInitializer {
     }
 
     private static int modifyMember(ServerPlayer player, String memberName, boolean add) {
+        boolean op = isOp(player);
         ZoneEntry zone = findByOwner(player.getUUID());
+        if (!add && op && (zone == null || zone.members == null || zone.members.stream().noneMatch(m -> m.equalsIgnoreCase(memberName)))) {
+            // OP convenience: if standing in another region that has this member, remove from there
+            ZoneEntry standing = findZoneAt(player.getBlockX(), player.getBlockZ(), System.currentTimeMillis());
+            if (standing != null && standing.members != null && standing.members.stream().anyMatch(m -> m.equalsIgnoreCase(memberName))) {
+                zone = standing;
+            }
+        }
         if (zone == null) {
             player.sendSystemMessage(Component.literal("◇ У тебе ще немає зони.").withColor(0xFF5555));
             return 0;
@@ -653,7 +667,7 @@ public class LhtrkZonesMod implements ModInitializer {
         long now = System.currentTimeMillis();
         long cdMs = Math.max(1, config.memberCooldownHours) * 3_600_000L;
         long lastAction = zone.memberCooldowns.getOrDefault(key, 0L);
-        if (now - lastAction < cdMs) {
+        if (!op && now - lastAction < cdMs) {
             long remMin = Math.max(1L, (cdMs - (now - lastAction)) / 60_000L);
             long h = remMin / 60L;
             long m = remMin % 60L;
@@ -723,7 +737,7 @@ public class LhtrkZonesMod implements ModInitializer {
                 break;
             }
         }
-        if (existing != null && now - existing.createdAtMs < cdMs) {
+        if (!isOp(player) && existing != null && now - existing.createdAtMs < cdMs) {
             long remMin = Math.max(1L, (cdMs - (now - existing.createdAtMs)) / 60_000L);
             player.sendSystemMessage(Component.literal("◇ Переносити свою суб-зону можна раз на " + config.moveCooldownHours + " год. Залишилось: " + (remMin / 60L) + " год " + (remMin % 60L) + " хв.").withColor(0xFF5555));
             return 0;
@@ -1014,7 +1028,37 @@ public class LhtrkZonesMod implements ModInitializer {
         return 1;
     }
 
+    private static int adminKickMember(net.minecraft.commands.CommandSourceStack src, String target, String memberName) {
+        ZoneEntry z = findByOwnerOrName(target);
+        if (z == null) {
+            src.sendFailure(Component.literal("◇ Зону '" + target + "' не знайдено."));
+            return 0;
+        }
+        boolean removed = z.members != null && z.members.removeIf(m -> m.equalsIgnoreCase(memberName));
+        boolean removedSub = z.subZones != null && z.subZones.removeIf(s -> memberName.equalsIgnoreCase(s.memberName));
+        if (!removed && !removedSub) {
+            src.sendFailure(Component.literal("◇ Гравця '" + memberName + "' немає в регіоні «" + z.name + "»."));
+            return 0;
+        }
+        saveConfig();
+        syncBlueMap();
+        String extra = removedSub ? " (суб-зону теж видалено)" : "";
+        src.sendSuccess(() -> Component.literal("◇ Гравця " + memberName + " видалено з регіону «" + z.name + "»" + extra + ".").withColor(0xFEE440), true);
+        return 1;
+    }
+
+    private static boolean isOp(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        if (server == null) return false;
+        String name = player.getName().getString();
+        for (String op : server.getPlayerList().getOps().getUserList()) {
+            if (op.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
     private static boolean checkEditCooldown(ServerPlayer player, ZoneEntry zone) {
+        if (isOp(player)) return true;
         long now = System.currentTimeMillis();
         long cdMs = Math.max(0, config.editCooldownMinutes) * 60_000L;
         if (now - zone.lastEditedAtMs < cdMs) {
