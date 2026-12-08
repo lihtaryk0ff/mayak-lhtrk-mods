@@ -9,9 +9,13 @@ import de.bluecolored.bluemap.api.markers.ShapeMarker;
 import de.bluecolored.bluemap.api.math.Color;
 import de.bluecolored.bluemap.api.math.Shape;
 
+import java.awt.geom.Area;
+import java.awt.geom.PathIterator;
+import java.awt.geom.Rectangle2D;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -34,17 +38,17 @@ public final class BlueMapBridge {
                 LhtrkZonesMod.getMapId(),
                 LhtrkZonesMod.getZonesSnapshot(),
                 LhtrkZonesMod.getInfraSnapshot(),
-                LhtrkZonesMod.getPlayerBufferChunks()
+                LhtrkZonesMod.getPlayerBufferBlocks()
         ));
     }
 
     public static void syncAll(String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
-                               List<LhtrkZonesMod.InfraPoi> infra, int bufferChunks) {
-        BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones, infra, bufferChunks));
+                               List<LhtrkZonesMod.InfraPoi> infra, int bufferBlocks) {
+        BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones, infra, bufferBlocks));
     }
 
     private static void syncWithApi(BlueMapAPI api, String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
-                                    List<LhtrkZonesMod.InfraPoi> infra, int bufferChunks) {
+                                    List<LhtrkZonesMod.InfraPoi> infra, int bufferBlocks) {
         Optional<BlueMapMap> optMap = api.getMap(mapId);
         if (optMap.isEmpty()) {
             LhtrkZonesMod.LOGGER.warn("BlueMap: карту '{}' не знайдено, маркери зон пропущено.", mapId);
@@ -63,7 +67,7 @@ public final class BlueMapBridge {
                 .build();
 
         MarkerSet bufferSet = MarkerSet.builder()
-                .label("⬜ Буферні зони (" + bufferChunks + " чанки)")
+                .label("⬜ Буферні зони (" + bufferBlocks + " бл.)")
                 .defaultHidden(false)
                 .build();
 
@@ -78,7 +82,7 @@ public final class BlueMapBridge {
                 .build();
 
         long now = System.currentTimeMillis();
-        double bufBlocks = Math.max(0, bufferChunks) * 16.0;
+        double bufBlocks = Math.max(0, bufferBlocks);
 
         for (LhtrkZonesMod.ZoneEntry z : zones) {
             if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) {
@@ -96,8 +100,12 @@ public final class BlueMapBridge {
             float markerY = z.markerY > -60 ? z.markerY : 68.0f;
 
             boolean isPoly = z.polygon != null && z.polygon.size() >= 3;
-            Shape shape;
+            boolean hasSubs = !isPoly && z.subZones != null && !z.subZones.isEmpty();
+
+            Shape mainShape;
+            List<Shape> extraHoles = new ArrayList<>();
             double centerX, centerZ;
+
             if (isPoly) {
                 Shape.Builder sb = Shape.builder();
                 double sx = 0, sz = 0;
@@ -110,30 +118,46 @@ public final class BlueMapBridge {
                         cnt++;
                     }
                 }
-                shape = sb.build();
+                mainShape = sb.build();
                 centerX = cnt > 0 ? sx / cnt : 0;
                 centerZ = cnt > 0 ? sz / cnt : 0;
+            } else if (hasSubs) {
+                Area unionArea = buildZoneArea(z, 0.0);
+                List<Shape> rings = extractShapesFromArea(unionArea);
+                if (!rings.isEmpty()) {
+                    mainShape = rings.get(0);
+                    for (int i = 1; i < rings.size(); i++) {
+                        extraHoles.add(rings.get(i));
+                    }
+                } else {
+                    mainShape = Shape.createRect(z.minBlockX(), z.minBlockZ(), z.maxBlockX(), z.maxBlockZ());
+                }
+                centerX = (z.minBlockX() + z.maxBlockX()) * 0.5;
+                centerZ = (z.minBlockZ() + z.maxBlockZ()) * 0.5;
             } else {
                 double minX = z.minBlockX();
                 double minZ = z.minBlockZ();
                 double maxX = z.maxBlockX();
                 double maxZ = z.maxBlockZ();
-                shape = Shape.createRect(minX, minZ, maxX, maxZ);
+                mainShape = Shape.createRect(minX, minZ, maxX, maxZ);
                 centerX = (minX + maxX) * 0.5;
                 centerZ = (minZ + maxZ) * 0.5;
             }
 
             String detailHtml = buildDetailHtml(z, style, hex, now);
 
-            ShapeMarker marker = ShapeMarker.builder()
+            ShapeMarker.Builder markerBuilder = ShapeMarker.builder()
                     .label((z.permanent ? "✦ " : "⏳ ") + z.name)
                     .detail(detailHtml)
-                    .shape(shape, markerY)
+                    .shape(mainShape, markerY)
                     .fillColor(new Color(r, g, b, fillAlpha))
                     .lineColor(new Color(r, g, b, lineAlpha))
                     .lineWidth(z.permanent ? 3 : 2)
-                    .depthTestEnabled(false)
-                    .build();
+                    .depthTestEnabled(false);
+            if (!extraHoles.isEmpty()) {
+                markerBuilder.holes(extraHoles.toArray(new Shape[0]));
+            }
+            ShapeMarker marker = markerBuilder.build();
 
             if (z.permanent) {
                 permSet.put(z.id, marker);
@@ -152,27 +176,27 @@ public final class BlueMapBridge {
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
 
-            // 2-chunk gray buffer ring around player zones
+            // Unified 32-block gray buffer ring around player zones (+ sub-zones)
             boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
             if (!isSystem && !isPoly && bufBlocks > 0) {
-                double minX = z.minBlockX();
-                double minZ = z.minBlockZ();
-                double maxX = z.maxBlockX();
-                double maxZ = z.maxBlockZ();
-                Shape outerBuf = Shape.createRect(minX - bufBlocks, minZ - bufBlocks, maxX + bufBlocks, maxZ + bufBlocks);
-                ShapeMarker bufMarker = ShapeMarker.builder()
-                        .label("Буферна зона: " + z.name)
-                        .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Буферна зона <b>"
-                                + bufferChunks + " чанки</b> навколо «" + escapeHtml(z.name)
-                                + "».<br/>Нові зони гравців не можуть заходити в цю область.</div>")
-                        .shape(outerBuf, markerY - 0.5f)
-                        .holes(shape)
-                        .fillColor(new Color(148, 163, 184, 0.12f))
-                        .lineColor(new Color(148, 163, 184, 0.45f))
-                        .lineWidth(1)
-                        .depthTestEnabled(false)
-                        .build();
-                bufferSet.put("buf_" + z.id, bufMarker);
+                Area bufArea = buildZoneArea(z, bufBlocks);
+                List<Shape> bufRings = extractShapesFromArea(bufArea);
+                if (!bufRings.isEmpty()) {
+                    Shape outerBuf = bufRings.get(0);
+                    ShapeMarker bufMarker = ShapeMarker.builder()
+                            .label("Буферна зона: " + z.name)
+                            .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Буферна зона <b>"
+                                    + bufferBlocks + " бл. (2 чанки)</b> навколо «" + escapeHtml(z.name)
+                                    + "».<br/>Учасники регіону можуть поставити тут суб-зону 32×32 (<code>/zone sub</code>).</div>")
+                            .shape(outerBuf, markerY - 0.5f)
+                            .holes(mainShape)
+                            .fillColor(new Color(148, 163, 184, 0.12f))
+                            .lineColor(new Color(148, 163, 184, 0.45f))
+                            .lineWidth(1)
+                            .depthTestEnabled(false)
+                            .build();
+                    bufferSet.put("buf_" + z.id, bufMarker);
+                }
             }
         }
 
@@ -211,6 +235,80 @@ public final class BlueMapBridge {
         map.getMarkerSets().put(INFRA_SET_ID, infraSet);
     }
 
+    private static Area buildZoneArea(LhtrkZonesMod.ZoneEntry z, double expandBlocks) {
+        double minX = z.minBlockX() - expandBlocks;
+        double minZ = z.minBlockZ() - expandBlocks;
+        double w = (z.maxBlockX() - z.minBlockX()) + expandBlocks * 2.0;
+        double h = (z.maxBlockZ() - z.minBlockZ()) + expandBlocks * 2.0;
+        Area area = new Area(new Rectangle2D.Double(minX, minZ, w, h));
+        if (z.subZones != null) {
+            for (LhtrkZonesMod.SubZone sub : z.subZones) {
+                double sx = sub.minBlockX() - expandBlocks;
+                double sz = sub.minBlockZ() - expandBlocks;
+                double sw = sub.sizeBlocks + expandBlocks * 2.0;
+                area.add(new Area(new Rectangle2D.Double(sx, sz, sw, sw)));
+            }
+        }
+        return area;
+    }
+
+    private static List<Shape> extractShapesFromArea(Area area) {
+        List<List<Vector2d>> rings = new ArrayList<>();
+        List<Vector2d> current = null;
+        double[] coords = new double[6];
+        for (PathIterator pi = area.getPathIterator(null); !pi.isDone(); pi.next()) {
+            int type = pi.currentSegment(coords);
+            switch (type) {
+                case PathIterator.SEG_MOVETO -> {
+                    current = new ArrayList<>();
+                    current.add(new Vector2d(coords[0], coords[1]));
+                }
+                case PathIterator.SEG_LINETO -> {
+                    if (current != null) {
+                        Vector2d pt = new Vector2d(coords[0], coords[1]);
+                        Vector2d last = current.get(current.size() - 1);
+                        if (Math.abs(pt.getX() - last.getX()) > 0.01 || Math.abs(pt.getY() - last.getY()) > 0.01) {
+                            current.add(pt);
+                        }
+                    }
+                }
+                case PathIterator.SEG_CLOSE -> {
+                    if (current != null && current.size() >= 3) {
+                        Vector2d first = current.get(0);
+                        Vector2d last = current.get(current.size() - 1);
+                        if (Math.abs(first.getX() - last.getX()) < 0.01 && Math.abs(first.getY() - last.getY()) < 0.01) {
+                            current.remove(current.size() - 1);
+                        }
+                        if (current.size() >= 3) {
+                            rings.add(current);
+                        }
+                    }
+                    current = null;
+                }
+            }
+        }
+        // Sort largest area ring first so rings.get(0) is always the outer contour
+        rings.sort((a, b) -> Double.compare(Math.abs(signedArea(b)), Math.abs(signedArea(a))));
+        List<Shape> shapes = new ArrayList<>(rings.size());
+        for (List<Vector2d> ring : rings) {
+            Shape.Builder sb = Shape.builder();
+            for (Vector2d v : ring) sb.addPoint(v);
+            shapes.add(sb.build());
+        }
+        return shapes;
+    }
+
+    private static double signedArea(List<Vector2d> ring) {
+        double sum = 0.0;
+        int n = ring.size();
+        for (int i = 0; i < n; i++) {
+            Vector2d a = ring.get(i);
+            Vector2d b = ring.get((i + 1) % n);
+            sum += (a.getX() * b.getY() - b.getX() * a.getY());
+        }
+        return sum * 0.5;
+    }
+
     private static String resolveZoneIcon(LhtrkZonesMod.ZoneEntry z, ZoneStyle style) {
         if ("mayak_island".equals(z.id)) return "assets/zones/mayak.svg";
         if ("public_build_island".equals(z.id)) return "assets/zones/public.svg";
@@ -246,8 +344,11 @@ public final class BlueMapBridge {
 
         StringBuilder membersHtml = new StringBuilder();
         if (z.members != null && !z.members.isEmpty()) {
+            int subs = z.subZones != null ? z.subZones.size() : 0;
+            String subSuffix = subs > 0 ? (" · суб-зон: " + subs) : "";
             membersHtml.append("<div style='margin-top:4px;font-size:12px;color:#CBD5E1;'>Учасники: ")
                     .append(escapeHtml(String.join(", ", z.members)))
+                    .append(subSuffix)
                     .append("</div>");
         }
 
@@ -256,9 +357,10 @@ public final class BlueMapBridge {
                 ? "<div style='width:28px;height:28px;border-radius:4px;background:" + hex + "26;border:1px solid " + hex + "88;display:flex;align-items:center;justify-content:center;color:" + hex + ";font-weight:700;font-size:15px;'>✦</div>"
                 : "<img src='https://mc-heads.net/avatar/" + safeOwner + "/28' width='28' height='28' style='border-radius:4px;'/>";
 
+        int sb = z.resolvedSizeBlocks();
         String sizeHtml = (z.polygon != null && z.polygon.size() >= 3)
                 ? ""
-                : (" <span style='font-size:11px;color:#94A3B8;'>(" + Math.max(1, z.sizeChunks) + "×" + Math.max(1, z.sizeChunks) + " чанки)</span>");
+                : (" <span style='font-size:11px;color:#94A3B8;'>(" + sb + "×" + sb + " бл.)</span>");
 
         return "<div style='font-family:sans-serif;min-width:220px;max-width:280px;line-height:1.45;'>"
                 + "<div style='display:flex;align-items:center;gap:8px;margin-bottom:6px;'>"

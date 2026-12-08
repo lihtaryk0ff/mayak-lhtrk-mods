@@ -62,31 +62,27 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final Map<UUID, BorderPreview> ACTIVE_PREVIEWS = new HashMap<>();
 
     private static class BorderPreview {
-        final int centerChunkX;
-        final int centerChunkZ;
-        final int sizeChunks;
+        final List<double[]> rects; // each: [minX, maxX, minZ, maxZ]
         final int colorRgb;
-        final double y;
         long expiresAtMs;
 
-        BorderPreview(int cx, int cz, int sizeChunks, int colorRgb, double y, long expiresAtMs) {
-            this.centerChunkX = cx;
-            this.centerChunkZ = cz;
-            this.sizeChunks = sizeChunks;
+        BorderPreview(List<double[]> rects, int colorRgb, long expiresAtMs) {
+            this.rects = rects;
             this.colorRgb = colorRgb;
-            this.y = y;
             this.expiresAtMs = expiresAtMs;
         }
     }
 
     public static class ZonesConfig {
         public String blueMapId = "mayak";
-        public int defaultSizeChunks = 4;
-        public int playerBufferChunks = 2;
+        public int defaultSizeBlocks = 64;
+        public int subZoneSizeBlocks = 32;
+        public int playerBufferBlocks = 32;
         public int tempDurationDays = 14;
         public int moveCooldownHours = 24;
+        public int memberCooldownHours = 24;
         public int editCooldownMinutes = 10;
-        public int spawnProtectChunks = 2;
+        public int spawnProtectBlocks = 32;
         public String discordUrl = "https://discord.gg/gxEgpubfqa";
         public List<ZoneEntry> zones = new ArrayList<>();
         public List<InfraPoi> infraPois = new ArrayList<>();
@@ -101,6 +97,37 @@ public class LhtrkZonesMod implements ModInitializer {
         public double z;
     }
 
+    public static class SubZone {
+        public String memberUuid;
+        public String memberName;
+        public int centerBlockX;
+        public int centerBlockZ;
+        public int sizeBlocks = 32;
+        public long createdAtMs;
+
+        public double minBlockX() {
+            return centerBlockX - (sizeBlocks / 2.0);
+        }
+
+        public double maxBlockX() {
+            return minBlockX() + sizeBlocks;
+        }
+
+        public double minBlockZ() {
+            return centerBlockZ - (sizeBlocks / 2.0);
+        }
+
+        public double maxBlockZ() {
+            return minBlockZ() + sizeBlocks;
+        }
+
+        public boolean containsBlock(int bx, int bz) {
+            double x = bx + 0.5;
+            double z = bz + 0.5;
+            return x >= minBlockX() && x <= maxBlockX() && z >= minBlockZ() && z <= maxBlockZ();
+        }
+    }
+
     public static class ZoneEntry {
         public String id;
         public String ownerUuid;
@@ -109,14 +136,12 @@ public class LhtrkZonesMod implements ModInitializer {
         public String style = "medieval";
         public boolean openToNeighbors = false;
         public String baseType = null; // private, open, proposals
+        public Integer centerBlockX = null;
+        public Integer centerBlockZ = null;
+        public Integer sizeBlocks = null;
         public int centerChunkX;
         public int centerChunkZ;
         public int sizeChunks = 4;
-
-        public String resolvedBaseType() {
-            if (baseType != null && !baseType.isBlank()) return baseType;
-            return openToNeighbors ? "open" : "private";
-        }
         public float markerY = 70.0f;
         public boolean permanent = false;
         public long createdAtMs;
@@ -124,70 +149,84 @@ public class LhtrkZonesMod implements ModInitializer {
         public long lastMovedAtMs;
         public long lastEditedAtMs;
         public List<String> members = new ArrayList<>();
+        public List<SubZone> subZones = new ArrayList<>();
+        public Map<String, Long> memberCooldowns = new HashMap<>();
         public List<double[]> polygon = null;
         public String customBadge = null;
         public String customNote = null;
         public String customColorHex = null;
 
-        public int minChunkX() {
-            if (polygon != null && polygon.size() >= 3) {
-                double min = Double.POSITIVE_INFINITY;
-                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[0]);
-                return Math.floorDiv((int) Math.floor(min), 16);
-            }
-            return centerChunkX - (sizeChunks / 2);
+        public String resolvedBaseType() {
+            if (baseType != null && !baseType.isBlank()) return baseType;
+            return openToNeighbors ? "open" : "private";
         }
 
-        public int maxChunkX() {
-            if (polygon != null && polygon.size() >= 3) {
-                double max = Double.NEGATIVE_INFINITY;
-                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[0]);
-                return Math.floorDiv((int) Math.floor(max), 16);
-            }
-            return minChunkX() + sizeChunks - 1;
+        public int resolvedSizeBlocks() {
+            if (sizeBlocks != null && sizeBlocks >= 16) return sizeBlocks;
+            return Math.max(1, sizeChunks) * 16;
         }
 
-        public int minChunkZ() {
-            if (polygon != null && polygon.size() >= 3) {
-                double min = Double.POSITIVE_INFINITY;
-                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[1]);
-                return Math.floorDiv((int) Math.floor(min), 16);
-            }
-            return centerChunkZ - (sizeChunks / 2);
+        public int resolvedCenterBlockX() {
+            if (centerBlockX != null) return centerBlockX;
+            return centerChunkX * 16 + 8;
         }
 
-        public int maxChunkZ() {
-            if (polygon != null && polygon.size() >= 3) {
-                double max = Double.NEGATIVE_INFINITY;
-                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[1]);
-                return Math.floorDiv((int) Math.floor(max), 16);
-            }
-            return minChunkZ() + sizeChunks - 1;
+        public int resolvedCenterBlockZ() {
+            if (centerBlockZ != null) return centerBlockZ;
+            return centerChunkZ * 16 + 8;
         }
 
         public double minBlockX() {
-            return minChunkX() * 16.0;
+            if (polygon != null && polygon.size() >= 3) {
+                double min = Double.POSITIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[0]);
+                return min;
+            }
+            return resolvedCenterBlockX() - (resolvedSizeBlocks() / 2.0);
         }
 
         public double maxBlockX() {
-            return (maxChunkX() + 1) * 16.0;
+            if (polygon != null && polygon.size() >= 3) {
+                double max = Double.NEGATIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[0]);
+                return max;
+            }
+            return minBlockX() + resolvedSizeBlocks();
         }
 
         public double minBlockZ() {
-            return minChunkZ() * 16.0;
+            if (polygon != null && polygon.size() >= 3) {
+                double min = Double.POSITIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) min = Math.min(min, p[1]);
+                return min;
+            }
+            return resolvedCenterBlockZ() - (resolvedSizeBlocks() / 2.0);
         }
 
         public double maxBlockZ() {
-            return (maxChunkZ() + 1) * 16.0;
+            if (polygon != null && polygon.size() >= 3) {
+                double max = Double.NEGATIVE_INFINITY;
+                for (double[] p : polygon) if (p != null && p.length >= 2) max = Math.max(max, p[1]);
+                return max;
+            }
+            return minBlockZ() + resolvedSizeBlocks();
         }
 
         public boolean containsBlock(int bx, int bz) {
             if (polygon != null && polygon.size() >= 3) {
                 return pointInPolygon(bx + 0.5, bz + 0.5, polygon);
             }
-            int cx = Math.floorDiv(bx, 16);
-            int cz = Math.floorDiv(bz, 16);
-            return cx >= minChunkX() && cx <= maxChunkX() && cz >= minChunkZ() && cz <= maxChunkZ();
+            double x = bx + 0.5;
+            double z = bz + 0.5;
+            if (x >= minBlockX() && x <= maxBlockX() && z >= minBlockZ() && z <= maxBlockZ()) {
+                return true;
+            }
+            if (subZones != null) {
+                for (SubZone sub : subZones) {
+                    if (sub.containsBlock(bx, bz)) return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -379,6 +418,10 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("remove")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), false))))
+                        .then(Commands.literal("sub")
+                                .executes(ctx -> placeSubZone(ctx.getSource().getPlayerOrException()))
+                                .then(Commands.literal("delete")
+                                        .executes(ctx -> deleteOwnSubZone(ctx.getSource().getPlayerOrException()))))
                         .then(Commands.literal("show")
                                 .executes(ctx -> showOwnBorder(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("info")
@@ -441,17 +484,19 @@ public class LhtrkZonesMod implements ModInitializer {
             player.sendSystemMessage(Component.literal("◇ У тебе вже є зона «" + existing.name + "». Використай /zone move, /zone rename або /zone delete.").withColor(0xFF5555));
             return false;
         }
-        int cx = Math.floorDiv(player.getBlockX(), 16);
-        int cz = Math.floorDiv(player.getBlockZ(), 16);
-        return checkPlacementAllowed(player, cx, cz, config.defaultSizeChunks, null);
+        int bx = player.getBlockX();
+        int bz = player.getBlockZ();
+        int size = getDefaultSizeBlocks();
+        return checkRectPlacementAllowed(player, bx - size / 2.0, bx + size / 2.0, bz - size / 2.0, bz + size / 2.0, null);
     }
 
     public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType) {
         if (!validateCreatePreconditions(player, name)) return;
 
         long now = System.currentTimeMillis();
-        int cx = Math.floorDiv(player.getBlockX(), 16);
-        int cz = Math.floorDiv(player.getBlockZ(), 16);
+        int bx = player.getBlockX();
+        int bz = player.getBlockZ();
+        int size = getDefaultSizeBlocks();
 
         ZoneEntry entry = new ZoneEntry();
         entry.id = UUID.randomUUID().toString().substring(0, 8);
@@ -461,9 +506,12 @@ public class LhtrkZonesMod implements ModInitializer {
         entry.style = style.id;
         entry.baseType = baseType;
         entry.openToNeighbors = "open".equalsIgnoreCase(baseType);
-        entry.centerChunkX = cx;
-        entry.centerChunkZ = cz;
-        entry.sizeChunks = Math.max(1, config.defaultSizeChunks);
+        entry.centerBlockX = bx;
+        entry.centerBlockZ = bz;
+        entry.sizeBlocks = size;
+        entry.centerChunkX = Math.floorDiv(bx, 16);
+        entry.centerChunkZ = Math.floorDiv(bz, 16);
+        entry.sizeChunks = Math.max(1, size / 16);
         entry.markerY = (float) player.getY();
         entry.permanent = false;
         entry.createdAtMs = now;
@@ -474,9 +522,9 @@ public class LhtrkZonesMod implements ModInitializer {
         config.zones.add(entry);
         saveConfig();
         syncBlueMap();
-        startPreview(player, cx, cz, entry.sizeChunks);
+        startPreviewForZone(player, entry);
 
-        player.sendSystemMessage(Component.literal("✦ Зону «" + name + "» (" + entry.sizeChunks + "×" + entry.sizeChunks + " чанки, стиль: " + style.displayName + ") позначено на BlueMap на " + config.tempDurationDays + " днів!").withColor(0x00F5D4));
+        player.sendSystemMessage(Component.literal("✦ Зону «" + name + "» (" + size + "×" + size + " бл., стиль: " + style.displayName + ") позначено на BlueMap на " + config.tempDurationDays + " днів!").withColor(0x00F5D4));
         player.sendSystemMessage(Component.literal("◇ Щоб закріпити зону назавжди або розширити — подай заявку в ").withColor(0xAAAAAA).append(discordLink()));
     }
 
@@ -505,18 +553,23 @@ public class LhtrkZonesMod implements ModInitializer {
             return 0;
         }
 
-        int cx = Math.floorDiv(player.getBlockX(), 16);
-        int cz = Math.floorDiv(player.getBlockZ(), 16);
-        if (!checkPlacementAllowed(player, cx, cz, zone.sizeChunks, zone.id)) return 0;
+        int bx = player.getBlockX();
+        int bz = player.getBlockZ();
+        int size = zone.resolvedSizeBlocks();
+        if (!checkRectPlacementAllowed(player, bx - size / 2.0, bx + size / 2.0, bz - size / 2.0, bz + size / 2.0, zone.id)) return 0;
 
-        zone.centerChunkX = cx;
-        zone.centerChunkZ = cz;
+        zone.centerBlockX = bx;
+        zone.centerBlockZ = bz;
+        zone.sizeBlocks = size;
+        zone.centerChunkX = Math.floorDiv(bx, 16);
+        zone.centerChunkZ = Math.floorDiv(bz, 16);
         zone.markerY = (float) player.getY();
         zone.lastMovedAtMs = now;
+        if (zone.subZones != null) zone.subZones.clear();
         saveConfig();
         syncBlueMap();
-        startPreview(player, cx, cz, zone.sizeChunks);
-        player.sendSystemMessage(Component.literal("✦ Зону «" + zone.name + "» перенесено на поточні " + zone.sizeChunks + "×" + zone.sizeChunks + " чанки!").withColor(0x00F5D4));
+        startPreviewForZone(player, zone);
+        player.sendSystemMessage(Component.literal("✦ Зону «" + zone.name + "» перенесено на поточні " + size + "×" + size + " бл.!").withColor(0x00F5D4));
         return 1;
     }
 
@@ -590,6 +643,21 @@ public class LhtrkZonesMod implements ModInitializer {
             return 0;
         }
         if (zone.members == null) zone.members = new ArrayList<>();
+        if (zone.subZones == null) zone.subZones = new ArrayList<>();
+        if (zone.memberCooldowns == null) zone.memberCooldowns = new HashMap<>();
+
+        String key = memberName.trim().toLowerCase(Locale.ROOT);
+        long now = System.currentTimeMillis();
+        long cdMs = Math.max(1, config.memberCooldownHours) * 3_600_000L;
+        long lastAction = zone.memberCooldowns.getOrDefault(key, 0L);
+        if (now - lastAction < cdMs) {
+            long remMin = Math.max(1L, (cdMs - (now - lastAction)) / 60_000L);
+            long h = remMin / 60L;
+            long m = remMin % 60L;
+            player.sendSystemMessage(Component.literal("◇ Додавати/видаляти гравця " + memberName + " можна раз на " + config.memberCooldownHours + " год. Залишилось: " + h + " год " + m + " хв.").withColor(0xFF5555));
+            return 0;
+        }
+
         if (add) {
             if (memberName.equalsIgnoreCase(zone.ownerName)) {
                 player.sendSystemMessage(Component.literal("◇ Ти вже власник цієї зони.").withColor(0xAAAAAA));
@@ -604,20 +672,180 @@ public class LhtrkZonesMod implements ModInitializer {
                 return 0;
             }
             zone.members.add(memberName);
+            zone.memberCooldowns.put(key, now);
             saveConfig();
             syncBlueMap();
-            player.sendSystemMessage(Component.literal("✦ Гравця " + memberName + " додано до зони «" + zone.name + "».").withColor(0x00F5D4));
+            player.sendSystemMessage(Component.literal("✦ Гравця " + memberName + " додано до зони «" + zone.name + "»! Він може розширити її через /zone sub у сірій буферній зоні.").withColor(0x00F5D4));
         } else {
             boolean removed = zone.members.removeIf(m -> m.equalsIgnoreCase(memberName));
             if (!removed) {
                 player.sendSystemMessage(Component.literal("◇ Гравця " + memberName + " немає у списку учасників.").withColor(0xFF5555));
                 return 0;
             }
+            boolean removedSub = zone.subZones.removeIf(s -> memberName.equalsIgnoreCase(s.memberName));
+            zone.memberCooldowns.put(key, now);
             saveConfig();
             syncBlueMap();
-            player.sendSystemMessage(Component.literal("◇ Гравця " + memberName + " видалено із зони «" + zone.name + "».").withColor(0xFEE440));
+            String extra = removedSub ? " (його суб-зону 32×32 прибрано з карти)" : "";
+            player.sendSystemMessage(Component.literal("◇ Гравця " + memberName + " видалено із зони «" + zone.name + "»" + extra + ".").withColor(0xFEE440));
         }
         return 1;
+    }
+
+    private static int placeSubZone(ServerPlayer player) {
+        if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            player.sendSystemMessage(Component.literal("◇ Суб-зону можна ставити лише у світі Маяк!").withColor(0xFF5555));
+            return 0;
+        }
+        if (findByOwner(player.getUUID()) != null) {
+            player.sendSystemMessage(Component.literal("◇ У тебе вже є власна зона. Суб-зона доступна лише учасникам чужого тимчасового регіону.").withColor(0xFF5555));
+            return 0;
+        }
+        ZoneEntry parent = findTempZoneByMember(player.getName().getString());
+        if (parent == null) {
+            player.sendSystemMessage(Component.literal("◇ Тебе не додано до жодного тимчасового регіону (власник має прописати /zone add " + player.getName().getString() + ").").withColor(0xFF5555));
+            return 0;
+        }
+        if (parent.subZones == null) parent.subZones = new ArrayList<>();
+
+        String pName = player.getName().getString();
+        String pUuid = player.getUUID().toString();
+        long now = System.currentTimeMillis();
+        long cdMs = Math.max(1, config.moveCooldownHours) * 3_600_000L;
+
+        SubZone existing = null;
+        for (SubZone s : parent.subZones) {
+            if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
+                existing = s;
+                break;
+            }
+        }
+        if (existing != null && now - existing.createdAtMs < cdMs) {
+            long remMin = Math.max(1L, (cdMs - (now - existing.createdAtMs)) / 60_000L);
+            player.sendSystemMessage(Component.literal("◇ Переносити свою суб-зону можна раз на " + config.moveCooldownHours + " год. Залишилось: " + (remMin / 60L) + " год " + (remMin % 60L) + " хв.").withColor(0xFF5555));
+            return 0;
+        }
+
+        int subSize = Math.max(16, config.subZoneSizeBlocks);
+        double half = subSize / 2.0;
+        int bx = player.getBlockX();
+        int bz = player.getBlockZ();
+        int buf = getPlayerBufferBlocks();
+
+        // Check player stands inside parent's 32-block gray buffer (around main or existing sub-zones)
+        if (!isInsideParentBuffer(parent, bx, bz, buf, existing)) {
+            player.sendSystemMessage(Component.literal("◇ Стань у сірій буферній зоні (" + buf + " бл.) навколо регіону «" + parent.name + "», щоб поставити суб-зону " + subSize + "×" + subSize + " бл.!").withColor(0xFF5555));
+            return 0;
+        }
+
+        // Snap center gently if needed so the 32x32 box ALWAYS touches/overlaps parent (forms ONE connected shape)
+        int[] snapped = snapToTouchParent(parent, bx, bz, half, existing);
+        int sx = snapped[0], sz = snapped[1];
+        double minX = sx - half, maxX = sx + half, minZ = sz - half, maxZ = sz + half;
+
+        if (!checkRectPlacementAllowed(player, minX, maxX, minZ, maxZ, parent.id)) {
+            return 0;
+        }
+
+        if (existing != null) {
+            parent.subZones.remove(existing);
+        }
+        SubZone sub = new SubZone();
+        sub.memberUuid = pUuid;
+        sub.memberName = pName;
+        sub.centerBlockX = sx;
+        sub.centerBlockZ = sz;
+        sub.sizeBlocks = subSize;
+        sub.createdAtMs = now;
+        parent.subZones.add(sub);
+
+        saveConfig();
+        syncBlueMap();
+        startPreviewForZone(player, parent);
+        player.sendSystemMessage(Component.literal("✦ Суб-зону " + subSize + "×" + subSize + " бл. приєднано до регіону «" + parent.name + "» як одне ціле!").withColor(0x00F5D4));
+        return 1;
+    }
+
+    private static int deleteOwnSubZone(ServerPlayer player) {
+        ZoneEntry parent = findTempZoneByMember(player.getName().getString());
+        if (parent == null || parent.subZones == null) {
+            player.sendSystemMessage(Component.literal("◇ У тебе немає активної суб-зони.").withColor(0xFF5555));
+            return 0;
+        }
+        String pName = player.getName().getString();
+        String pUuid = player.getUUID().toString();
+        boolean removed = parent.subZones.removeIf(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName));
+        if (!removed) {
+            player.sendSystemMessage(Component.literal("◇ У тебе немає активної суб-зони.").withColor(0xFF5555));
+            return 0;
+        }
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("◇ Твою суб-зону прибрано з регіону «" + parent.name + "».").withColor(0xFEE440));
+        return 1;
+    }
+
+    private static boolean isInsideParentBuffer(ZoneEntry parent, int bx, int bz, int buf, SubZone ignore) {
+        double x = bx + 0.5, z = bz + 0.5;
+        if (x >= parent.minBlockX() - buf && x <= parent.maxBlockX() + buf
+                && z >= parent.minBlockZ() - buf && z <= parent.maxBlockZ() + buf) {
+            return true;
+        }
+        if (parent.subZones != null) {
+            for (SubZone s : parent.subZones) {
+                if (s == ignore) continue;
+                if (x >= s.minBlockX() - buf && x <= s.maxBlockX() + buf
+                        && z >= s.minBlockZ() - buf && z <= s.maxBlockZ() + buf) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int[] snapToTouchParent(ZoneEntry parent, int bx, int bz, double half, SubZone ignore) {
+        List<double[]> boxes = new ArrayList<>();
+        boxes.add(new double[]{parent.minBlockX(), parent.maxBlockX(), parent.minBlockZ(), parent.maxBlockZ()});
+        if (parent.subZones != null) {
+            for (SubZone s : parent.subZones) {
+                if (s != ignore) {
+                    boxes.add(new double[]{s.minBlockX(), s.maxBlockX(), s.minBlockZ(), s.maxBlockZ()});
+                }
+            }
+        }
+        // If already touching/overlapping any box of parent, keep exact player center!
+        for (double[] b : boxes) {
+            if (rangesOverlapD(bx - half, bx + half, b[0], b[1]) && rangesOverlapD(bz - half, bz + half, b[2], b[3])) {
+                return new int[]{bx, bz};
+            }
+        }
+        // Otherwise clamp gently toward the nearest box so edges sit flush (zero gap -> 1 unified polygon)
+        double[] best = boxes.get(0);
+        double bestDist = Double.POSITIVE_INFINITY;
+        for (double[] b : boxes) {
+            double cx = Math.max(b[0], Math.min(bx, b[1]));
+            double cz = Math.max(b[2], Math.min(bz, b[3]));
+            double d = Math.hypot(bx - cx, bz - cz);
+            if (d < bestDist) {
+                bestDist = d;
+                best = b;
+            }
+        }
+        int sx = (int) Math.round(Math.max(best[0] - half, Math.min(bx, best[1] + half)));
+        int sz = (int) Math.round(Math.max(best[2] - half, Math.min(bz, best[3] + half)));
+        return new int[]{sx, sz};
+    }
+
+    private static ZoneEntry findTempZoneByMember(String playerName) {
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (z.permanent) continue;
+            if (z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.members != null && z.members.stream().anyMatch(m -> m.equalsIgnoreCase(playerName))) {
+                return z;
+            }
+        }
+        return null;
     }
 
     private static int showOwnBorder(ServerPlayer player) {
@@ -630,23 +858,35 @@ public class LhtrkZonesMod implements ModInitializer {
             zone = findByOwner(player.getUUID());
         }
         if (zone == null) {
+            zone = findTempZoneByMember(player.getName().getString());
+        }
+        if (zone == null || (zone.polygon != null && zone.polygon.size() >= 3)) {
             startPreviewForPlayer(player);
             return 1;
         }
-        startPreview(player, zone.centerChunkX, zone.centerChunkZ, zone.sizeChunks);
-        player.sendSystemMessage(Component.literal("✦ Межі зони «" + zone.name + "» (" + zone.sizeChunks + "×" + zone.sizeChunks + " чанки) підсвічено червоним на 15 сек.").withColor(0xFF5555));
+        startPreviewForZone(player, zone);
+        player.sendSystemMessage(Component.literal("✦ Межі зони «" + zone.name + "» підсвічено червоним на 15 сек.").withColor(0xFF5555));
         return 1;
     }
 
     public static void startPreviewForPlayer(ServerPlayer player) {
-        int cx = Math.floorDiv(player.getBlockX(), 16);
-        int cz = Math.floorDiv(player.getBlockZ(), 16);
-        startPreview(player, cx, cz, config.defaultSizeChunks);
-        player.sendSystemMessage(Component.literal("✦ Прев'ю меж " + config.defaultSizeChunks + "×" + config.defaultSizeChunks + " чанки підсвічено червоним на 15 сек.").withColor(0xFF5555));
+        int size = getDefaultSizeBlocks();
+        double half = size / 2.0;
+        int bx = player.getBlockX(), bz = player.getBlockZ();
+        List<double[]> rects = List.of(new double[]{bx - half, bx + half, bz - half, bz + half});
+        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, PREVIEW_PARTICLE_RED, System.currentTimeMillis() + 15_000L));
+        player.sendSystemMessage(Component.literal("✦ Прев'ю меж " + size + "×" + size + " бл. підсвічено червоним на 15 сек.").withColor(0xFF5555));
     }
 
-    private static void startPreview(ServerPlayer player, int cx, int cz, int sizeChunks) {
-        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(cx, cz, sizeChunks, PREVIEW_PARTICLE_RED, player.getY() + 1.0, System.currentTimeMillis() + 15_000L));
+    private static void startPreviewForZone(ServerPlayer player, ZoneEntry zone) {
+        List<double[]> rects = new ArrayList<>();
+        rects.add(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()});
+        if (zone.subZones != null) {
+            for (SubZone s : zone.subZones) {
+                rects.add(new double[]{s.minBlockX(), s.maxBlockX(), s.minBlockZ(), s.maxBlockZ()});
+            }
+        }
+        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, PREVIEW_PARTICLE_RED, System.currentTimeMillis() + 15_000L));
     }
 
     private static int showZoneInfo(ServerPlayer player) {
@@ -725,14 +965,16 @@ public class LhtrkZonesMod implements ModInitializer {
         z.permanent = permanent;
         if (newSize != null && newSize >= 3) {
             z.sizeChunks = newSize;
+            z.sizeBlocks = newSize * 16;
         }
         if (!permanent) {
             z.expiresAtMs = System.currentTimeMillis() + (long) Math.max(1, config.tempDurationDays) * DAY_MS;
         }
         saveConfig();
         syncBlueMap();
+        int sb = z.resolvedSizeBlocks();
         String msg = permanent
-                ? ("✦ Зону «" + z.name + "» (" + z.ownerName + ") закріплено назавжди (" + z.sizeChunks + "×" + z.sizeChunks + " чанки)!")
+                ? ("✦ Зону «" + z.name + "» (" + z.ownerName + ") закріплено назавжди (" + sb + "×" + sb + " бл.)!")
                 : ("◇ Зону «" + z.name + "» повернено у тимчасові (" + config.tempDurationDays + " днів).");
         src.sendSuccess(() -> Component.literal(msg).withColor(0x00F5D4), true);
         return 1;
@@ -762,32 +1004,38 @@ public class LhtrkZonesMod implements ModInitializer {
         return true;
     }
 
-    private static boolean checkPlacementAllowed(ServerPlayer player, int cx, int cz, int sizeChunks, String ignoreZoneId) {
-        int half = sizeChunks / 2;
-        int minX = cx - half;
-        int maxX = minX + sizeChunks - 1;
-        int minZ = cz - half;
-        int maxZ = minZ + sizeChunks - 1;
-
-        int spawnCx = Math.floorDiv((int) Math.floor(LhtrkAccessMod.getMayakSpawnX()), 16);
-        int spawnCz = Math.floorDiv((int) Math.floor(LhtrkAccessMod.getMayakSpawnZ()), 16);
-        int sp = Math.max(0, config.spawnProtectChunks);
-        if (sp > 0 && rangesOverlap(minX, maxX, spawnCx - sp, spawnCx + sp) && rangesOverlap(minZ, maxZ, spawnCz - sp, spawnCz + sp)) {
+    private static boolean checkRectPlacementAllowed(ServerPlayer player, double minX, double maxX, double minZ, double maxZ, String ignoreZoneId) {
+        double spawnX = LhtrkAccessMod.getMayakSpawnX();
+        double spawnZ = LhtrkAccessMod.getMayakSpawnZ();
+        double sp = Math.max(0, config.spawnProtectBlocks);
+        if (sp > 0 && rangesOverlapD(minX, maxX, spawnX - sp, spawnX + sp)
+                && rangesOverlapD(minZ, maxZ, spawnZ - sp, spawnZ + sp)) {
             player.sendSystemMessage(Component.literal("◇ Не можна ставити зону надто близько до спавну Маяка!").withColor(0xFF5555));
             return false;
         }
 
         long now = System.currentTimeMillis();
-        int playerBuf = Math.max(0, config.playerBufferChunks);
+        double playerBuf = getPlayerBufferBlocks();
         for (ZoneEntry other : config.zones) {
             if (ignoreZoneId != null && ignoreZoneId.equals(other.id)) continue;
             if (!other.permanent && other.expiresAtMs > 0 && other.expiresAtMs <= now) continue;
             boolean isSystem = other.ownerUuid == null || other.ownerUuid.isBlank() || "server".equalsIgnoreCase(other.ownerUuid);
-            int buf = isSystem ? 0 : playerBuf;
-            if (rangesOverlap(minX, maxX, other.minChunkX() - buf, other.maxChunkX() + buf)
-                    && rangesOverlap(minZ, maxZ, other.minChunkZ() - buf, other.maxChunkZ() + buf)) {
+            double buf = isSystem ? 0.0 : playerBuf;
+
+            boolean hit = rangesOverlapD(minX, maxX, other.minBlockX() - buf, other.maxBlockX() + buf)
+                    && rangesOverlapD(minZ, maxZ, other.minBlockZ() - buf, other.maxBlockZ() + buf);
+            if (!hit && other.subZones != null) {
+                for (SubZone sub : other.subZones) {
+                    if (rangesOverlapD(minX, maxX, sub.minBlockX() - buf, sub.maxBlockX() + buf)
+                            && rangesOverlapD(minZ, maxZ, sub.minBlockZ() - buf, sub.maxBlockZ() + buf)) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (hit) {
                 String reason = buf > 0
-                        ? ("◇ Занадто близько до зони «" + other.name + "» (" + other.ownerName + ") — потрібна буферна відстань " + buf + " чанки!")
+                        ? ("◇ Занадто близько до зони «" + other.name + "» (" + other.ownerName + ") — потрібна буферна відстань " + (int) buf + " бл.!")
                         : ("◇ Територія перетинається із зоною «" + other.name + "»!");
                 player.sendSystemMessage(Component.literal(reason).withColor(0xFF5555));
                 return false;
@@ -796,26 +1044,23 @@ public class LhtrkZonesMod implements ModInitializer {
         return true;
     }
 
-    private static boolean rangesOverlap(int aMin, int aMax, int bMin, int bMax) {
-        return aMin <= bMax && bMin <= aMax;
+    private static boolean rangesOverlapD(double aMin, double aMax, double bMin, double bMax) {
+        return aMin < bMax && bMin < aMax;
     }
 
     private static void spawnChunkBorderParticles(ServerLevel level, ServerPlayer player, BorderPreview p) {
-        int half = p.sizeChunks / 2;
-        double minX = (p.centerChunkX - half) * 16.0;
-        double maxX = (p.centerChunkX - half + p.sizeChunks) * 16.0;
-        double minZ = (p.centerChunkZ - half) * 16.0;
-        double maxZ = (p.centerChunkZ - half + p.sizeChunks) * 16.0;
         double y = player.getY() + 1.2;
-
         DustParticleOptions dust = new DustParticleOptions(p.colorRgb, 1.4F);
-        for (double x = minX; x <= maxX; x += 2.0) {
-            level.sendParticles(player, dust, true, false, x, y, minZ, 1, 0, 0.25, 0, 0);
-            level.sendParticles(player, dust, true, false, x, y, maxZ, 1, 0, 0.25, 0, 0);
-        }
-        for (double z = minZ; z <= maxZ; z += 2.0) {
-            level.sendParticles(player, dust, true, false, minX, y, z, 1, 0, 0.25, 0, 0);
-            level.sendParticles(player, dust, true, false, maxX, y, z, 1, 0, 0.25, 0, 0);
+        for (double[] r : p.rects) {
+            double minX = r[0], maxX = r[1], minZ = r[2], maxZ = r[3];
+            for (double x = minX; x <= maxX; x += 2.0) {
+                level.sendParticles(player, dust, true, false, x, y, minZ, 1, 0, 0.25, 0, 0);
+                level.sendParticles(player, dust, true, false, x, y, maxZ, 1, 0, 0.25, 0, 0);
+            }
+            for (double z = minZ; z <= maxZ; z += 2.0) {
+                level.sendParticles(player, dust, true, false, minX, y, z, 1, 0, 0.25, 0, 0);
+                level.sendParticles(player, dust, true, false, maxX, y, z, 1, 0, 0.25, 0, 0);
+            }
         }
     }
 
@@ -1075,12 +1320,12 @@ public class LhtrkZonesMod implements ModInitializer {
         return 1;
     }
 
-    public static int getDefaultSizeChunks() {
-        return Math.max(1, config.defaultSizeChunks);
+    public static int getDefaultSizeBlocks() {
+        return Math.max(16, config.defaultSizeBlocks);
     }
 
-    public static int getPlayerBufferChunks() {
-        return Math.max(0, config.playerBufferChunks);
+    public static int getPlayerBufferBlocks() {
+        return Math.max(0, config.playerBufferBlocks);
     }
 
     public static String getMapId() {
@@ -1098,7 +1343,7 @@ public class LhtrkZonesMod implements ModInitializer {
     private static void syncBlueMap() {
         if (!blueMapAvailable) return;
         try {
-            BlueMapBridge.syncAll(getMapId(), getZonesSnapshot(), getInfraSnapshot(), getPlayerBufferChunks());
+            BlueMapBridge.syncAll(getMapId(), getZonesSnapshot(), getInfraSnapshot(), getPlayerBufferBlocks());
         } catch (Throwable t) {
             LOGGER.warn("Помилка синхронізації BlueMap: {}", t.getMessage());
         }

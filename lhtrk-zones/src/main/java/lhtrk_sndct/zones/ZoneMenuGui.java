@@ -17,7 +17,7 @@ public final class ZoneMenuGui {
     public static void openCreateMenu(ServerPlayer player, String zoneName) {
         final ZoneStyle[] selectedStyle = {ZoneStyle.MEDIEVAL};
         final int[] baseTypeIdx = {0}; // 0=private, 1=open, 2=proposals
-        final int size = LhtrkZonesMod.getDefaultSizeChunks();
+        final int sizeBlocks = LhtrkZonesMod.getDefaultSizeBlocks();
 
         SimpleGui gui = new SimpleGui(MenuType.GENERIC_9x5, player, false);
         gui.setTitle(Component.literal("✦ Нова зона: " + zoneName).withColor(0x00F5D4));
@@ -86,8 +86,8 @@ public final class ZoneMenuGui {
                         }));
 
                 gui.setSlot(33, new GuiElementBuilder(Items.SPYGLASS)
-                        .setName(Component.literal("✦ Показати межі " + size + "×" + size).withColor(0xFF5555))
-                        .addLoreLine(Component.literal("Підсвітити контур чанків червоними частинками на 15 сек").withColor(0xAAAAAA))
+                        .setName(Component.literal("✦ Показати межі " + sizeBlocks + "×" + sizeBlocks + " бл.").withColor(0xFF5555))
+                        .addLoreLine(Component.literal("Підсвітити контур зони червоними частинками на 15 сек").withColor(0xAAAAAA))
                         .setCallback(() -> {
                             gui.close();
                             LhtrkZonesMod.startPreviewForPlayer(player);
@@ -95,7 +95,7 @@ public final class ZoneMenuGui {
 
                 // Row 5: Confirm (slot 39), Cancel (slot 41)
                 gui.setSlot(39, new GuiElementBuilder(Items.CONCRETE.lime())
-                        .setName(Component.literal("✔ Створити зону (" + size + "×" + size + " чанки)").withColor(0x4ADE80))
+                        .setName(Component.literal("✔ Створити зону (" + sizeBlocks + "×" + sizeBlocks + " бл.)").withColor(0x4ADE80))
                         .addLoreLine(Component.literal("Назва: " + zoneName).withColor(0xFFFFFF))
                         .addLoreLine(Component.literal("Стиль: " + selectedStyle[0].displayName).withColor(selectedStyle[0].colorRgb))
                         .addLoreLine(Component.literal("Тип: " + doorLabel).withColor(doorColor))
