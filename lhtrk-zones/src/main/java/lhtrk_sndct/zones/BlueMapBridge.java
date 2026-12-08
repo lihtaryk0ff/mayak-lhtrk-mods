@@ -102,8 +102,8 @@ public final class BlueMapBridge {
             boolean isPoly = z.polygon != null && z.polygon.size() >= 3;
             boolean hasSubs = !isPoly && z.subZones != null && !z.subZones.isEmpty();
 
-            Shape mainShape;
-            List<Shape> extraHoles = new ArrayList<>();
+            List<Shape> outerShapes = new ArrayList<>();
+            List<Shape> holeShapes = new ArrayList<>();
             double centerX, centerZ;
 
             if (isPoly) {
@@ -118,19 +118,25 @@ public final class BlueMapBridge {
                         cnt++;
                     }
                 }
-                mainShape = sb.build();
+                outerShapes.add(sb.build());
                 centerX = cnt > 0 ? sx / cnt : 0;
                 centerZ = cnt > 0 ? sz / cnt : 0;
             } else if (hasSubs) {
                 Area unionArea = buildZoneArea(z, 0.0);
-                List<Shape> rings = extractShapesFromArea(unionArea);
+                List<List<Vector2d>> rings = extractRingsFromArea(unionArea);
                 if (!rings.isEmpty()) {
-                    mainShape = rings.get(0);
+                    List<Vector2d> primary = rings.get(0);
+                    outerShapes.add(toShape(primary));
                     for (int i = 1; i < rings.size(); i++) {
-                        extraHoles.add(rings.get(i));
+                        List<Vector2d> r2 = rings.get(i);
+                        if (pointInRing(r2.get(0), primary)) {
+                            holeShapes.add(toShape(r2));
+                        } else {
+                            outerShapes.add(toShape(r2));
+                        }
                     }
                 } else {
-                    mainShape = Shape.createRect(z.minBlockX(), z.minBlockZ(), z.maxBlockX(), z.maxBlockZ());
+                    outerShapes.add(Shape.createRect(z.minBlockX(), z.minBlockZ(), z.maxBlockX(), z.maxBlockZ()));
                 }
                 centerX = (z.minBlockX() + z.maxBlockX()) * 0.5;
                 centerZ = (z.minBlockZ() + z.maxBlockZ()) * 0.5;
@@ -139,30 +145,31 @@ public final class BlueMapBridge {
                 double minZ = z.minBlockZ();
                 double maxX = z.maxBlockX();
                 double maxZ = z.maxBlockZ();
-                mainShape = Shape.createRect(minX, minZ, maxX, maxZ);
+                outerShapes.add(Shape.createRect(minX, minZ, maxX, maxZ));
                 centerX = (minX + maxX) * 0.5;
                 centerZ = (minZ + maxZ) * 0.5;
             }
 
             String detailHtml = buildDetailHtml(z, style, hex, now);
 
-            ShapeMarker.Builder markerBuilder = ShapeMarker.builder()
-                    .label((z.permanent ? "✦ " : "⏳ ") + z.name)
-                    .detail(detailHtml)
-                    .shape(mainShape, markerY)
-                    .fillColor(new Color(r, g, b, fillAlpha))
-                    .lineColor(new Color(r, g, b, lineAlpha))
-                    .lineWidth(z.permanent ? 3 : 2)
-                    .depthTestEnabled(false);
-            if (!extraHoles.isEmpty()) {
-                markerBuilder.holes(extraHoles.toArray(new Shape[0]));
-            }
-            ShapeMarker marker = markerBuilder.build();
-
-            if (z.permanent) {
-                permSet.put(z.id, marker);
-            } else {
-                tempSet.put(z.id, marker);
+            for (int partIdx = 0; partIdx < outerShapes.size(); partIdx++) {
+                ShapeMarker.Builder markerBuilder = ShapeMarker.builder()
+                        .label((z.permanent ? "✦ " : "⏳ ") + z.name)
+                        .detail(detailHtml)
+                        .shape(outerShapes.get(partIdx), markerY)
+                        .fillColor(new Color(r, g, b, fillAlpha))
+                        .lineColor(new Color(r, g, b, lineAlpha))
+                        .lineWidth(z.permanent ? 3 : 2)
+                        .depthTestEnabled(false);
+                if (partIdx == 0 && !holeShapes.isEmpty()) {
+                    markerBuilder.holes(holeShapes.toArray(new Shape[0]));
+                }
+                String mId = partIdx == 0 ? z.id : (z.id + "_p" + partIdx);
+                if (z.permanent) {
+                    permSet.put(mId, markerBuilder.build());
+                } else {
+                    tempSet.put(mId, markerBuilder.build());
+                }
             }
 
             // Custom POI icon at the zone center
@@ -176,20 +183,87 @@ public final class BlueMapBridge {
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
 
-            // Unified 32-block gray buffer ring around player zones (+ sub-zones)
+            // Buffer visualization for player zones
             boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
             if (!isSystem && !isPoly && bufBlocks > 0) {
-                Area bufArea = buildZoneArea(z, bufBlocks);
-                List<Shape> bufRings = extractShapesFromArea(bufArea);
-                if (!bufRings.isEmpty()) {
-                    Shape outerBuf = bufRings.get(0);
+                double minX = z.minBlockX();
+                double minZ = z.minBlockZ();
+                double maxX = z.maxBlockX();
+                double maxZ = z.maxBlockZ();
+
+                if (!z.permanent) {
+                    // Draw the 12 individual 32x32 slots around the 64x64 temporary zone (free slots only)
+                    double slotSize = 32.0;
+                    double originX = minX - slotSize;
+                    double originZ = minZ - slotSize;
+                    int slotNum = 0;
+                    for (int row = 0; row < 4; row++) {
+                        for (int col = 0; col < 4; col++) {
+                            if ((col == 1 || col == 2) && (row == 1 || row == 2)) continue;
+                            slotNum++;
+                            boolean occupied = false;
+                            if (z.subZones != null) {
+                                for (LhtrkZonesMod.SubZone sub : z.subZones) {
+                                    if (sub.slotCol == col && sub.slotRow == row) {
+                                        occupied = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (occupied) continue;
+
+                            double sx0 = originX + col * slotSize;
+                            double sz0 = originZ + row * slotSize;
+                            Shape slotShape = Shape.createRect(sx0, sz0, sx0 + slotSize, sz0 + slotSize);
+                            ShapeMarker slotMarker = ShapeMarker.builder()
+                                    .label("Слот #" + slotNum + " (" + z.name + ")")
+                                    .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Вільний слот суб-зони <b>32×32 бл.</b> навколо «"
+                                            + escapeHtml(z.name) + "».<br/>Доданий учасник може стати тут і прописати <code>/zone sub</code>.</div>")
+                                    .shape(slotShape, markerY - 0.5f)
+                                    .fillColor(new Color(148, 163, 184, 0.11f))
+                                    .lineColor(new Color(148, 163, 184, 0.45f))
+                                    .lineWidth(1)
+                                    .depthTestEnabled(false)
+                                    .build();
+                            bufferSet.put("slot_" + z.id + "_" + col + "_" + row, slotMarker);
+                        }
+                    }
+
+                    // Extra 16-block (1 chunk) outer buffer around claimed sub-zones
+                    double subBuf = Math.max(0, LhtrkZonesMod.getSubZoneBufferBlocks());
+                    if (subBuf > 0 && z.subZones != null && !z.subZones.isEmpty()) {
+                        Area outerSubBuf = new Area();
+                        for (LhtrkZonesMod.SubZone sub : z.subZones) {
+                            outerSubBuf.add(new Area(new Rectangle2D.Double(
+                                    sub.minBlockX() - subBuf, sub.minBlockZ() - subBuf,
+                                    sub.sizeBlocks + subBuf * 2.0, sub.sizeBlocks + subBuf * 2.0)));
+                        }
+                        // Subtract the 4x4 (128x128) base+slots square so only the 16-block protrusion outside it is drawn!
+                        outerSubBuf.subtract(new Area(new Rectangle2D.Double(originX, originZ, slotSize * 4.0, slotSize * 4.0)));
+                        List<List<Vector2d>> subBufRings = extractRingsFromArea(outerSubBuf);
+                        for (int k = 0; k < subBufRings.size(); k++) {
+                            ShapeMarker sbMarker = ShapeMarker.builder()
+                                    .label("Буфер суб-зони: " + z.name)
+                                    .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Додатковий буфер <b>16 бл. (1 чанк)</b> навколо зайнятої суб-зони «"
+                                            + escapeHtml(z.name) + "».</div>")
+                                    .shape(toShape(subBufRings.get(k)), markerY - 0.6f)
+                                    .fillColor(new Color(148, 163, 184, 0.10f))
+                                    .lineColor(new Color(148, 163, 184, 0.40f))
+                                    .lineWidth(1)
+                                    .depthTestEnabled(false)
+                                    .build();
+                            bufferSet.put("subbuf_" + z.id + "_" + k, sbMarker);
+                        }
+                    }
+                } else {
+                    // Permanent player zone: single clean 32-block gray ring
+                    Shape outerBuf = Shape.createRect(minX - bufBlocks, minZ - bufBlocks, maxX + bufBlocks, maxZ + bufBlocks);
                     ShapeMarker bufMarker = ShapeMarker.builder()
                             .label("Буферна зона: " + z.name)
                             .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Буферна зона <b>"
-                                    + bufferBlocks + " бл. (2 чанки)</b> навколо «" + escapeHtml(z.name)
-                                    + "».<br/>Учасники регіону можуть поставити тут суб-зону 32×32 (<code>/zone sub</code>).</div>")
+                                    + bufferBlocks + " бл. (2 чанки)</b> навколо «" + escapeHtml(z.name) + "».</div>")
                             .shape(outerBuf, markerY - 0.5f)
-                            .holes(mainShape)
+                            .holes(outerShapes.get(0))
                             .fillColor(new Color(148, 163, 184, 0.12f))
                             .lineColor(new Color(148, 163, 184, 0.45f))
                             .lineWidth(1)
@@ -252,7 +326,7 @@ public final class BlueMapBridge {
         return area;
     }
 
-    private static List<Shape> extractShapesFromArea(Area area) {
+    private static List<List<Vector2d>> extractRingsFromArea(Area area) {
         List<List<Vector2d>> rings = new ArrayList<>();
         List<Vector2d> current = null;
         double[] coords = new double[6];
@@ -287,15 +361,28 @@ public final class BlueMapBridge {
                 }
             }
         }
-        // Sort largest area ring first so rings.get(0) is always the outer contour
         rings.sort((a, b) -> Double.compare(Math.abs(signedArea(b)), Math.abs(signedArea(a))));
-        List<Shape> shapes = new ArrayList<>(rings.size());
-        for (List<Vector2d> ring : rings) {
-            Shape.Builder sb = Shape.builder();
-            for (Vector2d v : ring) sb.addPoint(v);
-            shapes.add(sb.build());
+        return rings;
+    }
+
+    private static Shape toShape(List<Vector2d> ring) {
+        Shape.Builder sb = Shape.builder();
+        for (Vector2d v : ring) sb.addPoint(v);
+        return sb.build();
+    }
+
+    private static boolean pointInRing(Vector2d pt, List<Vector2d> ring) {
+        boolean inside = false;
+        double x = pt.getX(), y = pt.getY();
+        int n = ring.size();
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double xi = ring.get(i).getX(), yi = ring.get(i).getY();
+            double xj = ring.get(j).getX(), yj = ring.get(j).getY();
+            boolean intersect = ((yi > y) != (yj > y))
+                    && (x < (xj - xi) * (y - yi) / ((yj - yi) == 0 ? 1e-9 : (yj - yi)) + xi);
+            if (intersect) inside = !inside;
         }
-        return shapes;
+        return inside;
     }
 
     private static double signedArea(List<Vector2d> ring) {

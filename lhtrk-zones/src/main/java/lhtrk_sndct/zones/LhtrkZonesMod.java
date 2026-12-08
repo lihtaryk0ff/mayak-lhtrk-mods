@@ -78,6 +78,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public int defaultSizeBlocks = 64;
         public int subZoneSizeBlocks = 32;
         public int playerBufferBlocks = 32;
+        public int subZoneBufferBlocks = 16;
         public int tempDurationDays = 14;
         public int moveCooldownHours = 24;
         public int memberCooldownHours = 24;
@@ -100,6 +101,8 @@ public class LhtrkZonesMod implements ModInitializer {
     public static class SubZone {
         public String memberUuid;
         public String memberName;
+        public int slotCol = -1; // 0..3
+        public int slotRow = -1; // 0..3
         public int centerBlockX;
         public int centerBlockZ;
         public int sizeBlocks = 32;
@@ -667,8 +670,8 @@ public class LhtrkZonesMod implements ModInitializer {
                 player.sendSystemMessage(Component.literal("◇ Гравець " + memberName + " вже в списку учасників.").withColor(0xAAAAAA));
                 return 0;
             }
-            if (zone.members.size() >= 10) {
-                player.sendSystemMessage(Component.literal("◇ Максимум 10 учасників у зоні.").withColor(0xFF5555));
+            if (zone.members.size() >= 12) {
+                player.sendSystemMessage(Component.literal("◇ Максимум 12 учасників у зоні (за кількістю слотів навколо 64×64).").withColor(0xFF5555));
                 return 0;
             }
             zone.members.add(memberName);
@@ -727,21 +730,37 @@ public class LhtrkZonesMod implements ModInitializer {
         }
 
         int subSize = Math.max(16, config.subZoneSizeBlocks);
-        double half = subSize / 2.0;
         int bx = player.getBlockX();
         int bz = player.getBlockZ();
-        int buf = getPlayerBufferBlocks();
 
-        // Check player stands inside parent's 32-block gray buffer (around main or existing sub-zones)
-        if (!isInsideParentBuffer(parent, bx, bz, buf, existing)) {
-            player.sendSystemMessage(Component.literal("◇ Стань у сірій буферній зоні (" + buf + " бл.) навколо регіону «" + parent.name + "», щоб поставити суб-зону " + subSize + "×" + subSize + " бл.!").withColor(0xFF5555));
+        // Map player's position to one of the 12 outer 32x32 slots in the 4x4 grid around the 64x64 main zone
+        double gridOriginX = parent.minBlockX() - subSize;
+        double gridOriginZ = parent.minBlockZ() - subSize;
+        int col = (int) Math.floor((bx + 0.5 - gridOriginX) / subSize);
+        int row = (int) Math.floor((bz + 0.5 - gridOriginZ) / subSize);
+
+        boolean inOuterRing = col >= 0 && col <= 3 && row >= 0 && row <= 3
+                && !((col == 1 || col == 2) && (row == 1 || row == 2));
+        if (!inOuterRing) {
+            player.sendSystemMessage(Component.literal("◇ Стань в одному з 12 сірих слотів (32×32 бл.) навколо основної зони «" + parent.name + "»!").withColor(0xFF5555));
             return 0;
         }
 
-        // Snap center gently if needed so the 32x32 box ALWAYS touches/overlaps parent (forms ONE connected shape)
-        int[] snapped = snapToTouchParent(parent, bx, bz, half, existing);
-        int sx = snapped[0], sz = snapped[1];
-        double minX = sx - half, maxX = sx + half, minZ = sz - half, maxZ = sz + half;
+        // Check if this slot is already occupied by another member
+        for (SubZone s : parent.subZones) {
+            if (s == existing) continue;
+            if (s.slotCol == col && s.slotRow == row) {
+                player.sendSystemMessage(Component.literal("◇ Цей слот суб-зони вже зайнятий гравцем " + s.memberName + "!").withColor(0xFF5555));
+                return 0;
+            }
+        }
+
+        double minX = gridOriginX + col * (double) subSize;
+        double minZ = gridOriginZ + row * (double) subSize;
+        double maxX = minX + subSize;
+        double maxZ = minZ + subSize;
+        int sx = (int) Math.round(minX + subSize / 2.0);
+        int sz = (int) Math.round(minZ + subSize / 2.0);
 
         if (!checkRectPlacementAllowed(player, minX, maxX, minZ, maxZ, parent.id)) {
             return 0;
@@ -753,6 +772,8 @@ public class LhtrkZonesMod implements ModInitializer {
         SubZone sub = new SubZone();
         sub.memberUuid = pUuid;
         sub.memberName = pName;
+        sub.slotCol = col;
+        sub.slotRow = row;
         sub.centerBlockX = sx;
         sub.centerBlockZ = sz;
         sub.sizeBlocks = subSize;
@@ -762,7 +783,7 @@ public class LhtrkZonesMod implements ModInitializer {
         saveConfig();
         syncBlueMap();
         startPreviewForZone(player, parent);
-        player.sendSystemMessage(Component.literal("✦ Суб-зону " + subSize + "×" + subSize + " бл. приєднано до регіону «" + parent.name + "» як одне ціле!").withColor(0x00F5D4));
+        player.sendSystemMessage(Component.literal("✦ Суб-зону 32×32 бл. (слот " + (col + 1) + "," + (row + 1) + ") приєднано до регіону «" + parent.name + "»!").withColor(0x00F5D4));
         return 1;
     }
 
@@ -1025,9 +1046,10 @@ public class LhtrkZonesMod implements ModInitializer {
             boolean hit = rangesOverlapD(minX, maxX, other.minBlockX() - buf, other.maxBlockX() + buf)
                     && rangesOverlapD(minZ, maxZ, other.minBlockZ() - buf, other.maxBlockZ() + buf);
             if (!hit && other.subZones != null) {
+                double subBuf = isSystem ? 0.0 : getSubZoneBufferBlocks();
                 for (SubZone sub : other.subZones) {
-                    if (rangesOverlapD(minX, maxX, sub.minBlockX() - buf, sub.maxBlockX() + buf)
-                            && rangesOverlapD(minZ, maxZ, sub.minBlockZ() - buf, sub.maxBlockZ() + buf)) {
+                    if (rangesOverlapD(minX, maxX, sub.minBlockX() - subBuf, sub.maxBlockX() + subBuf)
+                            && rangesOverlapD(minZ, maxZ, sub.minBlockZ() - subBuf, sub.maxBlockZ() + subBuf)) {
                         hit = true;
                         break;
                     }
@@ -1326,6 +1348,10 @@ public class LhtrkZonesMod implements ModInitializer {
 
     public static int getPlayerBufferBlocks() {
         return Math.max(0, config.playerBufferBlocks);
+    }
+
+    public static int getSubZoneBufferBlocks() {
+        return Math.max(0, config.subZoneBufferBlocks);
     }
 
     public static String getMapId() {
