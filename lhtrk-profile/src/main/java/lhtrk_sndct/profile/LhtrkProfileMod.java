@@ -22,8 +22,11 @@ public class LhtrkProfileMod implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> ProfileStorage.init(server, LOGGER));
 
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
-                ProfileStorage.updateSnapshot(handler.getPlayer()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer sp = handler.getPlayer();
+            ProfileStorage.updateSnapshot(sp);
+            AvatarManager.ensureSkinAvatarAsync(ProfileStorage.getOrCreate(sp.getUUID(), sp.getName().getString()), sp);
+        });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 ProfileStorage.updateSnapshot(handler.getPlayer()));
@@ -37,6 +40,28 @@ public class LhtrkProfileMod implements ModInitializer {
                             ProfileDialog.openProfile(player, ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString()));
                             return 1;
                         })
+                        .then(Commands.literal("avatar")
+                                .then(Commands.literal("clear")
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
+                                            AvatarManager.setCustomAvatarFromUrlAsync(data, "clear", () -> {
+                                                AvatarManager.ensureSkinAvatarAsync(data, player);
+                                                player.sendSystemMessage(Component.literal("✦ Кастомну аватарку скинуто до твого скіна.").withColor(0x00F5D4));
+                                            }, err -> player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555)));
+                                            return 1;
+                                        }))
+                                .then(Commands.argument("url", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            String url = StringArgumentType.getString(ctx, "url").trim();
+                                            ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
+                                            player.sendSystemMessage(Component.literal("⏳ Завантажую картинку аватарки...").withColor(0x94A3B8));
+                                            AvatarManager.setCustomAvatarFromUrlAsync(data, url,
+                                                    () -> player.sendSystemMessage(Component.literal("✦ Аватарку профілю оновлено (64×64 HD)! Відкрий /p").withColor(0x00F5D4)),
+                                                    err -> player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555)));
+                                            return 1;
+                                        })))
                         .then(Commands.literal("bio")
                                 .then(Commands.literal("clear")
                                         .executes(ctx -> {
@@ -76,6 +101,15 @@ public class LhtrkProfileMod implements ModInitializer {
                                                     ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                                     if (target == null) {
                                                         ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
+                                                        return 0;
+                                                    }
+                                                    long rem = ProfileStorage.getRemainingWallCooldownMs(target, author.getUUID());
+                                                    if (rem > 0L) {
+                                                        ctx.getSource().sendFailure(Component.literal("◇ Залишати запис на стіні " + target.name + " можна раз на 24 год (залишилось: " + ProfileStorage.formatCooldown(rem) + ")."));
+                                                        return 0;
+                                                    }
+                                                    if (text.isEmpty()) {
+                                                        ctx.getSource().sendFailure(Component.literal("◇ Текст коментаря не може бути порожнім."));
                                                         return 0;
                                                     }
                                                     ProfileStorage.addWallComment(target, author, text);
@@ -177,6 +211,9 @@ public class LhtrkProfileMod implements ModInitializer {
                                                 }
                                                 if (!target.customBadges.contains(badgeId)) {
                                                     target.customBadges.add(badgeId);
+                                                    if (target.showcaseBadges.size() < 4 && !target.showcaseBadges.contains(badgeId)) {
+                                                        target.showcaseBadges.add(badgeId);
+                                                    }
                                                     ProfileStorage.save(target);
                                                 }
                                                 ctx.getSource().sendSuccess(() -> Component.literal("✦ Гравцю " + target.name + " видано бейдж: " + def.name).withColor(0xFEE440), true);
@@ -198,6 +235,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                                     return 0;
                                                 }
                                                 target.customBadges.remove(badgeId);
+                                                target.showcaseBadges.remove(badgeId);
                                                 if (badgeId.equals(target.pinnedBadge)) {
                                                     target.pinnedBadge = "";
                                                 }

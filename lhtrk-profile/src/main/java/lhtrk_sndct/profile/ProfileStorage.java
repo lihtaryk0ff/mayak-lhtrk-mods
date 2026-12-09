@@ -32,6 +32,7 @@ import java.util.UUID;
 public final class ProfileStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final int MAX_WALL_COMMENTS = 21;
+    public static final long WALL_COOLDOWN_MS = 24L * 60L * 60L * 1000L;
 
     private static Path profilesDir;
     private static Path indexPath;
@@ -73,13 +74,17 @@ public final class ProfileStorage {
         public String title = "";
         public String pinnedBadge = "";
         public String accentColor = "#00F5D4";
+        public String avatarUrl = "";
+        public List<Integer> avatarPixels = new ArrayList<>();
         public long firstJoinedMs = 0L;
         public long lastSeenMs = 0L;
         public List<String> customBadges = new ArrayList<>();
+        public List<String> showcaseBadges = new ArrayList<>();
         public List<String> hiddenStats = new ArrayList<>();
         public List<String> showcaseAdvancements = new ArrayList<>();
         public List<String> earnedAdvancementIds = new ArrayList<>();
         public List<WallComment> wall = new ArrayList<>();
+        public Map<String, Long> wallCooldowns = new LinkedHashMap<>();
         public StatsSnapshot stats = new StatsSnapshot();
     }
 
@@ -135,10 +140,14 @@ public final class ProfileStorage {
                 data.firstJoinedMs = System.currentTimeMillis();
             }
             if (data.customBadges == null) data.customBadges = new ArrayList<>();
+            if (data.showcaseBadges == null) data.showcaseBadges = new ArrayList<>();
             if (data.hiddenStats == null) data.hiddenStats = new ArrayList<>();
             if (data.showcaseAdvancements == null) data.showcaseAdvancements = new ArrayList<>();
             if (data.earnedAdvancementIds == null) data.earnedAdvancementIds = new ArrayList<>();
+            if (data.avatarPixels == null) data.avatarPixels = new ArrayList<>();
+            if (data.avatarUrl == null) data.avatarUrl = "";
             if (data.wall == null) data.wall = new ArrayList<>();
+            if (data.wallCooldowns == null) data.wallCooldowns = new LinkedHashMap<>();
             if (data.stats == null) data.stats = new StatsSnapshot();
             if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#00F5D4";
             CACHE.put(uuid, data);
@@ -257,13 +266,42 @@ public final class ProfileStorage {
         }
     }
 
+    public static synchronized long getRemainingWallCooldownMs(ProfileData target, UUID authorUuid) {
+        if (target == null || authorUuid == null) return 0L;
+        String key = authorUuid.toString();
+        long lastMs = target.wallCooldowns != null ? target.wallCooldowns.getOrDefault(key, 0L) : 0L;
+        if (target.wall != null) {
+            for (WallComment c : target.wall) {
+                if (key.equals(c.authorUuid) && c.timestampMs > lastMs) {
+                    lastMs = c.timestampMs;
+                }
+            }
+        }
+        if (lastMs <= 0L) return 0L;
+        long elapsed = System.currentTimeMillis() - lastMs;
+        return elapsed < WALL_COOLDOWN_MS ? (WALL_COOLDOWN_MS - elapsed) : 0L;
+    }
+
+    public static String formatCooldown(long remainingMs) {
+        long totalMins = Math.max(1L, (remainingMs + 59_999L) / 60_000L);
+        long h = totalMins / 60L;
+        long m = totalMins % 60L;
+        return h > 0 ? (h + " год " + m + " хв") : (m + " хв");
+    }
+
     public static synchronized void addWallComment(ProfileData target, ServerPlayer author, String text) {
+        long now = System.currentTimeMillis();
+        String authorId = author.getUUID().toString();
         WallComment c = new WallComment();
-        c.authorUuid = author.getUUID().toString();
+        c.authorUuid = authorId;
         c.authorName = author.getName().getString();
         c.text = text;
-        c.timestampMs = System.currentTimeMillis();
+        c.timestampMs = now;
         target.wall.add(0, c);
+        if (target.wallCooldowns == null) {
+            target.wallCooldowns = new LinkedHashMap<>();
+        }
+        target.wallCooldowns.put(authorId, now);
         while (target.wall.size() > MAX_WALL_COMMENTS) {
             target.wall.remove(target.wall.size() - 1);
         }

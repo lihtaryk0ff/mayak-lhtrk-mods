@@ -5,123 +5,114 @@
       "file": "mayak:font/logo.png",
       "ascent": 7,
       "height": 86,
-      "chars": [
-        "\uE001"
-      ]
+      "chars": ["\uE001"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_mayak.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2600"
-      ]
+      "chars": ["\u2600"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_overworld.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2618"
-      ]
+      "chars": ["\u2618"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_nether.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2668"
-      ]
+      "chars": ["\u2668"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_end.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2727"
-      ]
+      "chars": ["\u2727"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_moder.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2756"
-      ]
+      "chars": ["\u2756"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_player.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u2726"
-      ]
+      "chars": ["\u2726"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_media.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u25B6"
-      ]
+      "chars": ["\u25B6"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_media_live.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u25C9"
-      ]
+      "chars": ["\u25C9"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_guest.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u25C7"
-      ]
+      "chars": ["\u25C7"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_afk.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u263E"
-      ]
+      "chars": ["\u263E"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_test.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u26A0"
-      ]
+      "chars": ["\u26A0"]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_time.png",
       "ascent": 8,
       "height": 10,
-      "chars": [
-        "\u231A"
-      ]
+      "chars": ["\u231A"]
     },
     {
       "type": "space",
       "advances": {
         "\uE003": -8,
-        "\uE004": -168
+        "\uE004": -168,
+        "\uE120": 1,
+        "\uE121": 2,
+        "\uE122": 4,
+        "\uE123": 8,
+        "\uE124": 16,
+        "\uE125": 32,
+        "\uE126": 64,
+        "\uE127": 128,
+        "\uE130": -1,
+        "\uE131": -2,
+        "\uE132": -4,
+        "\uE133": -8,
+        "\uE134": -16,
+        "\uE135": -32,
+        "\uE136": -64,
+        "\uE137": -128,
+        "\uE138": -256
       }
     },
     {
@@ -129,9 +120,110 @@
       "file": "mayak:gui/profile_bg.png",
       "ascent": 13,
       "height": 222,
-      "chars": [
-        "\uE002"
-      ]
-    }
+      "chars": ["\uE002"]
+    },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_header_l.png",   "ascent": 4, "height": 78,  "chars": ["\uE110"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_header_r.png",   "ascent": 4, "height": 78,  "chars": ["\uE114"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_bio_l.png",      "ascent": 4, "height": 51,  "chars": ["\uE111"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_bio_r.png",      "ascent": 4, "height": 51,  "chars": ["\uE115"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_wall_l.png",     "ascent": 4, "height": 105, "chars": ["\uE112"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_wall_r.png",     "ascent": 4, "height": 105, "chars": ["\uE116"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_showcase_l.png", "ascent": 4, "height": 42,  "chars": ["\uE113"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_card_showcase_r.png", "ascent": 4, "height": 42,  "chars": ["\uE117"] },
+
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -3,  "height": 1, "chars": ["\uE200"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -4,  "height": 1, "chars": ["\uE201"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -5,  "height": 1, "chars": ["\uE202"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -6,  "height": 1, "chars": ["\uE203"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -7,  "height": 1, "chars": ["\uE204"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -8,  "height": 1, "chars": ["\uE205"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -9,  "height": 1, "chars": ["\uE206"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -10, "height": 1, "chars": ["\uE207"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -11, "height": 1, "chars": ["\uE208"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -12, "height": 1, "chars": ["\uE209"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -13, "height": 1, "chars": ["\uE20A"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -14, "height": 1, "chars": ["\uE20B"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -15, "height": 1, "chars": ["\uE20C"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -16, "height": 1, "chars": ["\uE20D"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -17, "height": 1, "chars": ["\uE20E"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -18, "height": 1, "chars": ["\uE20F"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -19, "height": 1, "chars": ["\uE210"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -20, "height": 1, "chars": ["\uE211"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -21, "height": 1, "chars": ["\uE212"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -22, "height": 1, "chars": ["\uE213"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -23, "height": 1, "chars": ["\uE214"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -24, "height": 1, "chars": ["\uE215"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -25, "height": 1, "chars": ["\uE216"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -26, "height": 1, "chars": ["\uE217"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -27, "height": 1, "chars": ["\uE218"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -28, "height": 1, "chars": ["\uE219"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -29, "height": 1, "chars": ["\uE21A"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -30, "height": 1, "chars": ["\uE21B"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -31, "height": 1, "chars": ["\uE21C"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -32, "height": 1, "chars": ["\uE21D"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -33, "height": 1, "chars": ["\uE21E"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -34, "height": 1, "chars": ["\uE21F"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -35, "height": 1, "chars": ["\uE220"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -36, "height": 1, "chars": ["\uE221"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -37, "height": 1, "chars": ["\uE222"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -38, "height": 1, "chars": ["\uE223"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -39, "height": 1, "chars": ["\uE224"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -40, "height": 1, "chars": ["\uE225"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -41, "height": 1, "chars": ["\uE226"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -42, "height": 1, "chars": ["\uE227"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -43, "height": 1, "chars": ["\uE228"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -44, "height": 1, "chars": ["\uE229"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -45, "height": 1, "chars": ["\uE22A"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -46, "height": 1, "chars": ["\uE22B"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -47, "height": 1, "chars": ["\uE22C"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -48, "height": 1, "chars": ["\uE22D"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -49, "height": 1, "chars": ["\uE22E"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -50, "height": 1, "chars": ["\uE22F"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -51, "height": 1, "chars": ["\uE230"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -52, "height": 1, "chars": ["\uE231"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -53, "height": 1, "chars": ["\uE232"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -54, "height": 1, "chars": ["\uE233"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -55, "height": 1, "chars": ["\uE234"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -56, "height": 1, "chars": ["\uE235"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -57, "height": 1, "chars": ["\uE236"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -58, "height": 1, "chars": ["\uE237"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -59, "height": 1, "chars": ["\uE238"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -60, "height": 1, "chars": ["\uE239"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -61, "height": 1, "chars": ["\uE23A"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -62, "height": 1, "chars": ["\uE23B"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -63, "height": 1, "chars": ["\uE23C"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -64, "height": 1, "chars": ["\uE23D"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -65, "height": 1, "chars": ["\uE23E"] },
+    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -66, "height": 1, "chars": ["\uE23F"] },
+
+    { "type": "bitmap", "file": "mayak:font/icon_p_bio.png",    "ascent": 8, "height": 9, "chars": ["\uE150"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_trophy.png", "ascent": 8, "height": 9, "chars": ["\uE151"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_medal.png",  "ascent": 8, "height": 9, "chars": ["\uE152"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_wall.png",   "ascent": 8, "height": 9, "chars": ["\uE153"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_stats.png",  "ascent": 8, "height": 9, "chars": ["\uE154"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_pen.png",    "ascent": 8, "height": 9, "chars": ["\uE155"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_gear.png",   "ascent": 8, "height": 9, "chars": ["\uE156"] },
+    { "type": "bitmap", "file": "mayak:font/icon_p_close.png",  "ascent": 8, "height": 9, "chars": ["\uE157"] },
+
+    { "type": "bitmap", "file": "mayak:gui/profile_btn_165.png", "ascent": 13, "height": 20, "chars": ["\uE160"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_btn_150.png", "ascent": 13, "height": 20, "chars": ["\uE161"] },
+
+    { "type": "bitmap", "file": "mayak:gui/profile_win_main_tl.png", "ascent": 15,   "height": 250, "chars": ["\uE170"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_main_tr.png", "ascent": 15,   "height": 250, "chars": ["\uE171"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_main_bl.png", "ascent": -235, "height": 248, "chars": ["\uE172"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_main_br.png", "ascent": -235, "height": 248, "chars": ["\uE173"] },
+
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_tl.png",  "ascent": 15,   "height": 230, "chars": ["\uE174"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_tr.png",  "ascent": 15,   "height": 230, "chars": ["\uE175"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_bl.png",  "ascent": -215, "height": 98,  "chars": ["\uE176"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_br.png",  "ascent": -215, "height": 98,  "chars": ["\uE177"] },
+
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sm_tl.png",   "ascent": 15,   "height": 230, "chars": ["\uE178"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_sm_tr.png",   "ascent": 15,   "height": 230, "chars": ["\uE179"] },
+
+    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_tl.png",  "ascent": 15,   "height": 240, "chars": ["\uE17A"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_tr.png",  "ascent": 15,   "height": 240, "chars": ["\uE17B"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_bl.png",  "ascent": -225, "height": 214, "chars": ["\uE17C"] },
+    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_br.png",  "ascent": -225, "height": 214, "chars": ["\uE17D"] }
   ]
 }
