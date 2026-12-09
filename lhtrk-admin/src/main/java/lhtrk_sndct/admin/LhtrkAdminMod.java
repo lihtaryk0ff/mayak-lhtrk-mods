@@ -58,26 +58,6 @@ public class LhtrkAdminMod implements ModInitializer {
         public boolean blockPrivateUseChatGlyphs = true;
         public String blockedChatChars = "\uE001\uE002\uE003\uE004";
         public String blockedChatMessage = "◇ Це повідомлення містить заборонені символи інтерфейсу!";
-        public boolean blockGravityPortalDupe = true;
-        public boolean blockPistonDupes = true;
-        public boolean blockEntityContainerPortalDupe = true;
-        public boolean blockOversizedBookDupe = true;
-    }
-
-    public static boolean isBlockGravityPortalDupe() {
-        return adminConfig.blockGravityPortalDupe;
-    }
-
-    public static boolean isBlockPistonDupes() {
-        return adminConfig.blockPistonDupes;
-    }
-
-    public static boolean isBlockEntityContainerPortalDupe() {
-        return adminConfig.blockEntityContainerPortalDupe;
-    }
-
-    public static boolean isBlockOversizedBookDupe() {
-        return adminConfig.blockOversizedBookDupe;
     }
 
     @Override
