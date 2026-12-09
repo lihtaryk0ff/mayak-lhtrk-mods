@@ -5,6 +5,8 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.AdvancementType;
+import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -75,6 +77,8 @@ public final class ProfileStorage {
         public long lastSeenMs = 0L;
         public List<String> customBadges = new ArrayList<>();
         public List<String> hiddenStats = new ArrayList<>();
+        public List<String> showcaseAdvancements = new ArrayList<>();
+        public List<String> earnedAdvancementIds = new ArrayList<>();
         public List<WallComment> wall = new ArrayList<>();
         public StatsSnapshot stats = new StatsSnapshot();
     }
@@ -132,6 +136,8 @@ public final class ProfileStorage {
             }
             if (data.customBadges == null) data.customBadges = new ArrayList<>();
             if (data.hiddenStats == null) data.hiddenStats = new ArrayList<>();
+            if (data.showcaseAdvancements == null) data.showcaseAdvancements = new ArrayList<>();
+            if (data.earnedAdvancementIds == null) data.earnedAdvancementIds = new ArrayList<>();
             if (data.wall == null) data.wall = new ArrayList<>();
             if (data.stats == null) data.stats = new StatsSnapshot();
             if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#00F5D4";
@@ -142,6 +148,16 @@ public final class ProfileStorage {
             NAME_INDEX.put(name.toLowerCase(Locale.ROOT), uuid);
         }
         return data;
+    }
+
+    public static synchronized ProfileData findByUuid(UUID uuid) {
+        if (uuid == null) return null;
+        if (CACHE.containsKey(uuid)) return CACHE.get(uuid);
+        Path file = profileFile(uuid);
+        if (file != null && Files.exists(file)) {
+            return getOrCreate(uuid, null);
+        }
+        return null;
     }
 
     public static synchronized ProfileData findByName(String name) {
@@ -172,14 +188,31 @@ public final class ProfileStorage {
         s.playTimeMinutes = sc.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) / 1200L;
 
         int advDone = 0;
+        List<String> challenges = new ArrayList<>();
+        List<String> goals = new ArrayList<>();
+        List<String> tasks = new ArrayList<>();
         if (server != null) {
             for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
                 if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
                     advDone++;
+                    DisplayInfo disp = holder.value().display().get();
+                    String idStr = holder.id().toString();
+                    if (disp.type() == AdvancementType.CHALLENGE) {
+                        challenges.add(idStr);
+                    } else if (disp.type() == AdvancementType.GOAL) {
+                        goals.add(idStr);
+                    } else {
+                        tasks.add(idStr);
+                    }
                 }
             }
         }
         s.advancements = advDone;
+        List<String> allEarned = new ArrayList<>(advDone);
+        allEarned.addAll(challenges);
+        allEarned.addAll(goals);
+        allEarned.addAll(tasks);
+        data.earnedAdvancementIds = allEarned;
 
         long broken = 0L;
         long placed = 0L;

@@ -12,6 +12,9 @@
       "lhtrk_sndct.profile.LhtrkProfileMod"
     ]
   },
+  "mixins": [
+    "lhtrk_profile.mixins.json"
+  ],
   "depends": {
     "fabricloader": ">=0.16.0",
     "fabric-api": "*",

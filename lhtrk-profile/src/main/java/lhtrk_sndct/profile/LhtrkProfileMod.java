@@ -34,7 +34,7 @@ public class LhtrkProfileMod implements ModInitializer {
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             ProfileStorage.updateSnapshot(player);
-                            ProfileGui.openProfile(player, ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString()));
+                            ProfileDialog.openProfile(player, ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString()));
                             return 1;
                         })
                         .then(Commands.literal("bio")
@@ -51,8 +51,8 @@ public class LhtrkProfileMod implements ModInitializer {
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                                             String text = StringArgumentType.getString(ctx, "text").trim();
-                                            if (text.length() > 80) {
-                                                text = text.substring(0, 80);
+                                            if (text.length() > 200) {
+                                                text = text.substring(0, 200);
                                             }
                                             ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                                             data.bio = text;
@@ -70,8 +70,8 @@ public class LhtrkProfileMod implements ModInitializer {
                                                     ServerPlayer author = ctx.getSource().getPlayerOrException();
                                                     String targetName = StringArgumentType.getString(ctx, "target");
                                                     String text = StringArgumentType.getString(ctx, "text").trim();
-                                                    if (text.length() > 80) {
-                                                        text = text.substring(0, 80);
+                                                    if (text.length() > 160) {
+                                                        text = text.substring(0, 160);
                                                     }
                                                     ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                                     if (target == null) {
@@ -135,7 +135,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                         ctx.getSource().sendFailure(Component.literal("◇ Профіль гравця '" + targetName + "' не знайдено."));
                                         return 0;
                                     }
-                                    ProfileGui.openProfile(viewer, target);
+                                    ProfileDialog.openProfile(viewer, target);
                                     return 1;
                                 })));
             }
