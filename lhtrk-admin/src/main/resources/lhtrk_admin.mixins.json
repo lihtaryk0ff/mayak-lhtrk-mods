@@ -5,7 +5,10 @@
   "mixins": [
     "PlayerAdvancementsMixin",
     "DistanceManagerMixin",
-    "WitherSkullBlockMixin"
+    "WitherSkullBlockMixin",
+    "AntiDupeEntityMixin",
+    "AntiDupePistonMixin",
+    "AntiDupeBookMixin"
   ],
   "injectors": {
     "defaultRequire": 1
