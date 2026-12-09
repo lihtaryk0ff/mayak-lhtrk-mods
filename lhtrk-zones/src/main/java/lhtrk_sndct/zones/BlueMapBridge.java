@@ -217,8 +217,8 @@ public final class BlueMapBridge {
                             Shape slotShape = Shape.createRect(sx0, sz0, sx0 + slotSize, sz0 + slotSize);
                             ShapeMarker slotMarker = ShapeMarker.builder()
                                     .label("Слот #" + slotNum + " (" + z.name + ")")
-                                    .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Вільний слот суб-зони <b>32×32 бл.</b> навколо «"
-                                            + escapeHtml(z.name) + "».<br/>Доданий учасник може стати тут і прописати <code>/zone sub</code>.</div>")
+                                    .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>Вільний квадрат суб-зони <b>32×32 бл.</b> навколо «"
+                                            + escapeHtml(z.name) + "».<br/>Доданий учасник (до 4 на регіон) може зайняти до 3 квадратів командою <code>/zone sub</code>.</div>")
                                     .shape(slotShape, markerY - 0.5f)
                                     .fillColor(new Color(148, 163, 184, 0.11f))
                                     .lineColor(new Color(148, 163, 184, 0.45f))

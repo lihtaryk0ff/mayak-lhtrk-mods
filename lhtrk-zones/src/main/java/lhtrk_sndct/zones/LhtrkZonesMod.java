@@ -52,6 +52,8 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final long DAY_MS = 86_400_000L;
     private static final long NOTIFY_COOLDOWN_MS = 10L * 60_000L; // 10 хвилин антиспам
     private static final int PREVIEW_PARTICLE_RED = 0xFF3344;
+    private static final int MAX_MEMBERS_PER_ZONE = 4;
+    private static final int MAX_SUBZONES_PER_MEMBER = 3;
 
     private static Path configPath;
     private static ZonesConfig config = new ZonesConfig();
@@ -425,6 +427,8 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .executes(ctx -> placeSubZone(ctx.getSource().getPlayerOrException()))
                                 .then(Commands.literal("delete")
                                         .executes(ctx -> deleteOwnSubZone(ctx.getSource().getPlayerOrException()))))
+                        .then(Commands.literal("leave")
+                                .executes(ctx -> leaveZone(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("show")
                                 .executes(ctx -> showOwnBorder(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("info")
@@ -490,7 +494,12 @@ public class LhtrkZonesMod implements ModInitializer {
         }
         ZoneEntry existing = findByOwner(player.getUUID());
         if (existing != null) {
-            player.sendSystemMessage(Component.literal("◇ У тебе вже є зона «" + existing.name + "». Використай /zone move, /zone rename або /zone delete.").withColor(0xFF5555));
+            player.sendSystemMessage(Component.literal("◇ У тебе вже є зона «" + existing.name + "» (1 зона на 1 гравця). Використай /zone move, /zone rename або /zone delete.").withColor(0xFF5555));
+            return false;
+        }
+        ZoneEntry memberOf = findAnyZoneByMember(player.getName().getString());
+        if (memberOf != null) {
+            player.sendSystemMessage(Component.literal("◇ Ти вже є учасником регіону «" + memberOf.name + "» (1 зона на 1 гравця). Спочатку вийди з нього: /zone leave").withColor(0xFF5555));
             return false;
         }
         int bx = player.getBlockX();
@@ -684,15 +693,25 @@ public class LhtrkZonesMod implements ModInitializer {
                 player.sendSystemMessage(Component.literal("◇ Гравець " + memberName + " вже в списку учасників.").withColor(0xAAAAAA));
                 return 0;
             }
-            if (zone.members.size() >= 12) {
-                player.sendSystemMessage(Component.literal("◇ Максимум 12 учасників у зоні (за кількістю слотів навколо 64×64).").withColor(0xFF5555));
+            if (zone.members.size() >= MAX_MEMBERS_PER_ZONE) {
+                player.sendSystemMessage(Component.literal("◇ Максимум " + MAX_MEMBERS_PER_ZONE + " учасники у зоні (кожен може зайняти до " + MAX_SUBZONES_PER_MEMBER + " квадратів 32×32).").withColor(0xFF5555));
+                return 0;
+            }
+            ZoneEntry ownedByMember = findByOwnerName(memberName);
+            if (ownedByMember != null) {
+                player.sendSystemMessage(Component.literal("◇ Гравець " + memberName + " вже має власну зону «" + ownedByMember.name + "» (1 зона на 1 гравця).").withColor(0xFF5555));
+                return 0;
+            }
+            ZoneEntry alreadyMember = findAnyZoneByMember(memberName);
+            if (alreadyMember != null) {
+                player.sendSystemMessage(Component.literal("◇ Гравець " + memberName + " вже є учасником регіону «" + alreadyMember.name + "» (1 зона на 1 гравця).").withColor(0xFF5555));
                 return 0;
             }
             zone.members.add(memberName);
             zone.memberCooldowns.put(key, now);
             saveConfig();
             syncBlueMap();
-            player.sendSystemMessage(Component.literal("✦ Гравця " + memberName + " додано до зони «" + zone.name + "»! Він може розширити її через /zone sub у сірій буферній зоні.").withColor(0x00F5D4));
+            player.sendSystemMessage(Component.literal("✦ Гравця " + memberName + " додано до зони «" + zone.name + "» (" + zone.members.size() + "/" + MAX_MEMBERS_PER_ZONE + ")! Він може зайняти до " + MAX_SUBZONES_PER_MEMBER + " квадратів 32×32 через /zone sub.").withColor(0x00F5D4));
         } else {
             boolean removed = zone.members.removeIf(m -> m.equalsIgnoreCase(memberName));
             if (!removed) {
@@ -703,7 +722,7 @@ public class LhtrkZonesMod implements ModInitializer {
             zone.memberCooldowns.put(key, now);
             saveConfig();
             syncBlueMap();
-            String extra = removedSub ? " (його суб-зону 32×32 прибрано з карти)" : "";
+            String extra = removedSub ? " (його суб-зони прибрано з карти)" : "";
             player.sendSystemMessage(Component.literal("◇ Гравця " + memberName + " видалено із зони «" + zone.name + "»" + extra + ".").withColor(0xFEE440));
         }
         return 1;
@@ -728,19 +747,12 @@ public class LhtrkZonesMod implements ModInitializer {
         String pName = player.getName().getString();
         String pUuid = player.getUUID().toString();
         long now = System.currentTimeMillis();
-        long cdMs = Math.max(1, config.moveCooldownHours) * 3_600_000L;
 
-        SubZone existing = null;
+        List<SubZone> mySubs = new ArrayList<>();
         for (SubZone s : parent.subZones) {
             if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
-                existing = s;
-                break;
+                mySubs.add(s);
             }
-        }
-        if (!isOp(player) && existing != null && now - existing.createdAtMs < cdMs) {
-            long remMin = Math.max(1L, (cdMs - (now - existing.createdAtMs)) / 60_000L);
-            player.sendSystemMessage(Component.literal("◇ Переносити свою суб-зону можна раз на " + config.moveCooldownHours + " год. Залишилось: " + (remMin / 60L) + " год " + (remMin % 60L) + " хв.").withColor(0xFF5555));
-            return 0;
         }
 
         int subSize = Math.max(16, config.subZoneSizeBlocks);
@@ -756,17 +768,25 @@ public class LhtrkZonesMod implements ModInitializer {
         boolean inOuterRing = col >= 0 && col <= 3 && row >= 0 && row <= 3
                 && !((col == 1 || col == 2) && (row == 1 || row == 2));
         if (!inOuterRing) {
-            player.sendSystemMessage(Component.literal("◇ Стань в одному з 12 сірих слотів (32×32 бл.) навколо основної зони «" + parent.name + "»!").withColor(0xFF5555));
+            player.sendSystemMessage(Component.literal("◇ Стань в одному з 12 сірих квадратів (32×32 бл.) навколо основної зони «" + parent.name + "»!").withColor(0xFF5555));
             return 0;
         }
 
-        // Check if this slot is already occupied by another member
+        // Check if this slot is already occupied
         for (SubZone s : parent.subZones) {
-            if (s == existing) continue;
             if (s.slotCol == col && s.slotRow == row) {
-                player.sendSystemMessage(Component.literal("◇ Цей слот суб-зони вже зайнятий гравцем " + s.memberName + "!").withColor(0xFF5555));
+                if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
+                    player.sendSystemMessage(Component.literal("◇ Ти вже зайняв цей квадрат 32×32! Стань в іншому вільному сірому квадраті.").withColor(0xAAAAAA));
+                } else {
+                    player.sendSystemMessage(Component.literal("◇ Цей квадрат суб-зони вже зайнятий гравцем " + s.memberName + "!").withColor(0xFF5555));
+                }
                 return 0;
             }
+        }
+
+        if (mySubs.size() >= MAX_SUBZONES_PER_MEMBER) {
+            player.sendSystemMessage(Component.literal("◇ Ти вже зайняв максимум " + MAX_SUBZONES_PER_MEMBER + "/" + MAX_SUBZONES_PER_MEMBER + " квадратів (32×32) у регіоні «" + parent.name + "». Стань у непотрібному квадраті й пропиши /zone sub delete.").withColor(0xFF5555));
+            return 0;
         }
 
         double minX = gridOriginX + col * (double) subSize;
@@ -780,9 +800,6 @@ public class LhtrkZonesMod implements ModInitializer {
             return 0;
         }
 
-        if (existing != null) {
-            parent.subZones.remove(existing);
-        }
         SubZone sub = new SubZone();
         sub.memberUuid = pUuid;
         sub.memberName = pName;
@@ -797,7 +814,8 @@ public class LhtrkZonesMod implements ModInitializer {
         saveConfig();
         syncBlueMap();
         startPreviewForZone(player, parent);
-        player.sendSystemMessage(Component.literal("✦ Суб-зону 32×32 бл. (слот " + (col + 1) + "," + (row + 1) + ") приєднано до регіону «" + parent.name + "»!").withColor(0x00F5D4));
+        int count = mySubs.size() + 1;
+        player.sendSystemMessage(Component.literal("✦ Квадрат 32×32 бл. (" + count + "/" + MAX_SUBZONES_PER_MEMBER + ") приєднано до регіону «" + parent.name + "»!").withColor(0x00F5D4));
         return 1;
     }
 
@@ -809,14 +827,60 @@ public class LhtrkZonesMod implements ModInitializer {
         }
         String pName = player.getName().getString();
         String pUuid = player.getUUID().toString();
-        boolean removed = parent.subZones.removeIf(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName));
-        if (!removed) {
-            player.sendSystemMessage(Component.literal("◇ У тебе немає активної суб-зони.").withColor(0xFF5555));
+        int bx = player.getBlockX();
+        int bz = player.getBlockZ();
+
+        // If standing inside one of own sub-zone squares, remove only that square
+        SubZone standingSub = null;
+        int ownTotal = 0;
+        for (SubZone s : parent.subZones) {
+            if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
+                ownTotal++;
+                if (player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM) && s.containsBlock(bx, bz)) {
+                    standingSub = s;
+                }
+            }
+        }
+        if (ownTotal == 0) {
+            player.sendSystemMessage(Component.literal("◇ У тебе немає активних суб-зон.").withColor(0xFF5555));
             return 0;
+        }
+        if (standingSub != null) {
+            parent.subZones.remove(standingSub);
+            saveConfig();
+            syncBlueMap();
+            int left = ownTotal - 1;
+            player.sendSystemMessage(Component.literal("◇ Цей квадрат 32×32 прибрано з регіону «" + parent.name + "» (залишилось: " + left + "/" + MAX_SUBZONES_PER_MEMBER + ").").withColor(0xFEE440));
+            return 1;
+        }
+        parent.subZones.removeIf(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName));
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("◇ Усі твої суб-зони (" + ownTotal + ") прибрано з регіону «" + parent.name + "».").withColor(0xFEE440));
+        return 1;
+    }
+
+    private static int leaveZone(ServerPlayer player) {
+        String pName = player.getName().getString();
+        String pUuid = player.getUUID().toString();
+        ZoneEntry parent = findAnyZoneByMember(pName);
+        if (parent == null) {
+            player.sendSystemMessage(Component.literal("◇ Ти не є учасником жодного чужого регіону.").withColor(0xFF5555));
+            return 0;
+        }
+        if (parent.members != null) {
+            parent.members.removeIf(m -> m.equalsIgnoreCase(pName));
+        }
+        boolean removedSub = parent.subZones != null
+                && parent.subZones.removeIf(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName));
+        if (!isOp(player)) {
+            if (parent.memberCooldowns == null) parent.memberCooldowns = new HashMap<>();
+            parent.memberCooldowns.put(pName.toLowerCase(Locale.ROOT), System.currentTimeMillis());
         }
         saveConfig();
         syncBlueMap();
-        player.sendSystemMessage(Component.literal("◇ Твою суб-зону прибрано з регіону «" + parent.name + "».").withColor(0xFEE440));
+        String extra = removedSub ? " (усі твої суб-зони прибрано з карти)" : "";
+        player.sendSystemMessage(Component.literal("◇ Ти вийшов із регіону «" + parent.name + "»" + extra + ".").withColor(0xFEE440));
         return 1;
     }
 
@@ -877,6 +941,29 @@ public class LhtrkZonesMod implements ModInitializer {
             if (z.permanent) continue;
             if (z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
             if (z.members != null && z.members.stream().anyMatch(m -> m.equalsIgnoreCase(playerName))) {
+                return z;
+            }
+        }
+        return null;
+    }
+
+    private static ZoneEntry findAnyZoneByMember(String playerName) {
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.members != null && z.members.stream().anyMatch(m -> m.equalsIgnoreCase(playerName))) {
+                return z;
+            }
+        }
+        return null;
+    }
+
+    private static ZoneEntry findByOwnerName(String ownerName) {
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.ownerUuid == null || "server".equalsIgnoreCase(z.ownerUuid)) continue;
+            if (z.ownerName != null && z.ownerName.equalsIgnoreCase(ownerName)) {
                 return z;
             }
         }
@@ -949,7 +1036,7 @@ public class LhtrkZonesMod implements ModInitializer {
         };
         player.sendSystemMessage(Component.literal(" • Статус: " + status + " | " + baseTypeLabel).withColor(0xAAAAAA));
         if (z.members != null && !z.members.isEmpty()) {
-            player.sendSystemMessage(Component.literal(" • Учасники: " + String.join(", ", z.members)).withColor(0xCBD5E1));
+            player.sendSystemMessage(Component.literal(" • Учасники (" + z.members.size() + "/" + MAX_MEMBERS_PER_ZONE + "): " + String.join(", ", z.members)).withColor(0xCBD5E1));
         }
         if (!z.permanent) {
             player.sendSystemMessage(Component.literal(" • Постійна зона / розширення — через заявку в ").withColor(0x94A3B8).append(discordLink()));
