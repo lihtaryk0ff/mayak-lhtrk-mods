@@ -50,11 +50,13 @@ public final class ProfileStorage {
         public String authorName = "";
         public String text = "";
         public long timestampMs = 0L;
+        public String authorAvatar64 = ""; // Base64-encoded 64x64 RGB snapshot of author's avatar
     }
 
     public static class StatsSnapshot {
         public long playTimeMinutes = 0L;
         public int advancements = 0;
+        public int totalAdvancements = 1000;
         public long blocksBroken = 0L;
         public long blocksPlaced = 0L;
         public long walkMeters = 0L;
@@ -73,7 +75,8 @@ public final class ProfileStorage {
         public String bio = "";
         public String title = "";
         public String pinnedBadge = "";
-        public String accentColor = "#00F5D4";
+        public String accentColor = "#EF7FAA";
+        public String theme = "dark";
         public String avatarUrl = "";
         public List<Integer> avatarPixels = new ArrayList<>();
         public long firstJoinedMs = 0L;
@@ -149,7 +152,10 @@ public final class ProfileStorage {
             if (data.wall == null) data.wall = new ArrayList<>();
             if (data.wallCooldowns == null) data.wallCooldowns = new LinkedHashMap<>();
             if (data.stats == null) data.stats = new StatsSnapshot();
-            if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#00F5D4";
+            if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#EF7FAA";
+            if (data.theme == null || (!data.theme.equals("light") && !data.theme.equals("dark") && !data.theme.equals("book"))) {
+                data.theme = "dark";
+            }
             CACHE.put(uuid, data);
         }
         if (name != null && !name.isEmpty()) {
@@ -197,26 +203,33 @@ public final class ProfileStorage {
         s.playTimeMinutes = sc.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) / 1200L;
 
         int advDone = 0;
+        int advTotal = 0;
         List<String> challenges = new ArrayList<>();
         List<String> goals = new ArrayList<>();
         List<String> tasks = new ArrayList<>();
         if (server != null) {
             for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
-                if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
-                    advDone++;
-                    DisplayInfo disp = holder.value().display().get();
-                    String idStr = holder.id().toString();
-                    if (disp.type() == AdvancementType.CHALLENGE) {
-                        challenges.add(idStr);
-                    } else if (disp.type() == AdvancementType.GOAL) {
-                        goals.add(idStr);
-                    } else {
-                        tasks.add(idStr);
+                if (holder.value().display().isPresent()) {
+                    advTotal++;
+                    if (player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                        advDone++;
+                        DisplayInfo disp = holder.value().display().get();
+                        String idStr = holder.id().toString();
+                        if (disp.type() == AdvancementType.CHALLENGE) {
+                            challenges.add(idStr);
+                        } else if (disp.type() == AdvancementType.GOAL) {
+                            goals.add(idStr);
+                        } else {
+                            tasks.add(idStr);
+                        }
                     }
                 }
             }
         }
         s.advancements = advDone;
+        if (advTotal > 0) {
+            s.totalAdvancements = advTotal;
+        }
         List<String> allEarned = new ArrayList<>(advDone);
         allEarned.addAll(challenges);
         allEarned.addAll(goals);
@@ -292,11 +305,13 @@ public final class ProfileStorage {
     public static synchronized void addWallComment(ProfileData target, ServerPlayer author, String text) {
         long now = System.currentTimeMillis();
         String authorId = author.getUUID().toString();
+        ProfileData authorProfile = getOrCreate(author.getUUID(), author.getName().getString());
         WallComment c = new WallComment();
         c.authorUuid = authorId;
         c.authorName = author.getName().getString();
         c.text = text;
         c.timestampMs = now;
+        c.authorAvatar64 = AvatarManager.snapshotAvatar64Base64(authorProfile);
         target.wall.add(0, c);
         if (target.wallCooldowns == null) {
             target.wallCooldowns = new LinkedHashMap<>();

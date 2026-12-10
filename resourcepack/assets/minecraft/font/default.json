@@ -5,114 +5,140 @@
       "file": "mayak:font/logo.png",
       "ascent": 7,
       "height": 86,
-      "chars": ["\uE001"]
+      "chars": [
+        "\ue001"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_mayak.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2600"]
+      "chars": [
+        "\u2600"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_overworld.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2618"]
+      "chars": [
+        "\u2618"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_nether.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2668"]
+      "chars": [
+        "\u2668"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_end.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2727"]
+      "chars": [
+        "\u2727"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_moder.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2756"]
+      "chars": [
+        "\u2756"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_player.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u2726"]
+      "chars": [
+        "\u2726"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_media.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u25B6"]
+      "chars": [
+        "\u25b6"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_media_live.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u25C9"]
+      "chars": [
+        "\u25c9"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_guest.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u25C7"]
+      "chars": [
+        "\u25c7"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_afk.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u263E"]
+      "chars": [
+        "\u263e"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_test.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u26A0"]
+      "chars": [
+        "\u26a0"
+      ]
     },
     {
       "type": "bitmap",
       "file": "mayak:font/icon_time.png",
       "ascent": 8,
       "height": 10,
-      "chars": ["\u231A"]
+      "chars": [
+        "\u231a"
+      ]
     },
     {
       "type": "space",
       "advances": {
-        "\uE003": -8,
-        "\uE004": -168,
-        "\uE120": 1,
-        "\uE121": 2,
-        "\uE122": 4,
-        "\uE123": 8,
-        "\uE124": 16,
-        "\uE125": 32,
-        "\uE126": 64,
-        "\uE127": 128,
-        "\uE130": -1,
-        "\uE131": -2,
-        "\uE132": -4,
-        "\uE133": -8,
-        "\uE134": -16,
-        "\uE135": -32,
-        "\uE136": -64,
-        "\uE137": -128,
-        "\uE138": -256
+        "\ue003": -8,
+        "\ue004": -168,
+        "\ue120": 1,
+        "\ue121": 2,
+        "\ue122": 4,
+        "\ue123": 8,
+        "\ue124": 16,
+        "\ue125": 32,
+        "\ue126": 64,
+        "\ue127": 128,
+        "\ue130": -1,
+        "\ue131": -2,
+        "\ue132": -4,
+        "\ue133": -8,
+        "\ue134": -16,
+        "\ue135": -32,
+        "\ue136": -64,
+        "\ue137": -128,
+        "\ue138": -256
       }
     },
     {
@@ -120,110 +146,1827 @@
       "file": "mayak:gui/profile_bg.png",
       "ascent": 13,
       "height": 222,
-      "chars": ["\uE002"]
+      "chars": [
+        "\ue002"
+      ]
     },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_header_l.png",   "ascent": 4, "height": 78,  "chars": ["\uE110"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_header_r.png",   "ascent": 4, "height": 78,  "chars": ["\uE114"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_bio_l.png",      "ascent": 4, "height": 51,  "chars": ["\uE111"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_bio_r.png",      "ascent": 4, "height": 51,  "chars": ["\uE115"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_wall_l.png",     "ascent": 4, "height": 105, "chars": ["\uE112"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_wall_r.png",     "ascent": 4, "height": 105, "chars": ["\uE116"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_showcase_l.png", "ascent": 4, "height": 42,  "chars": ["\uE113"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_card_showcase_r.png", "ascent": 4, "height": 42,  "chars": ["\uE117"] },
-
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -3,  "height": 1, "chars": ["\uE200"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -4,  "height": 1, "chars": ["\uE201"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -5,  "height": 1, "chars": ["\uE202"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -6,  "height": 1, "chars": ["\uE203"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -7,  "height": 1, "chars": ["\uE204"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -8,  "height": 1, "chars": ["\uE205"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -9,  "height": 1, "chars": ["\uE206"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -10, "height": 1, "chars": ["\uE207"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -11, "height": 1, "chars": ["\uE208"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -12, "height": 1, "chars": ["\uE209"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -13, "height": 1, "chars": ["\uE20A"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -14, "height": 1, "chars": ["\uE20B"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -15, "height": 1, "chars": ["\uE20C"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -16, "height": 1, "chars": ["\uE20D"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -17, "height": 1, "chars": ["\uE20E"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -18, "height": 1, "chars": ["\uE20F"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -19, "height": 1, "chars": ["\uE210"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -20, "height": 1, "chars": ["\uE211"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -21, "height": 1, "chars": ["\uE212"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -22, "height": 1, "chars": ["\uE213"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -23, "height": 1, "chars": ["\uE214"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -24, "height": 1, "chars": ["\uE215"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -25, "height": 1, "chars": ["\uE216"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -26, "height": 1, "chars": ["\uE217"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -27, "height": 1, "chars": ["\uE218"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -28, "height": 1, "chars": ["\uE219"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -29, "height": 1, "chars": ["\uE21A"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -30, "height": 1, "chars": ["\uE21B"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -31, "height": 1, "chars": ["\uE21C"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -32, "height": 1, "chars": ["\uE21D"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -33, "height": 1, "chars": ["\uE21E"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -34, "height": 1, "chars": ["\uE21F"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -35, "height": 1, "chars": ["\uE220"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -36, "height": 1, "chars": ["\uE221"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -37, "height": 1, "chars": ["\uE222"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -38, "height": 1, "chars": ["\uE223"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -39, "height": 1, "chars": ["\uE224"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -40, "height": 1, "chars": ["\uE225"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -41, "height": 1, "chars": ["\uE226"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -42, "height": 1, "chars": ["\uE227"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -43, "height": 1, "chars": ["\uE228"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -44, "height": 1, "chars": ["\uE229"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -45, "height": 1, "chars": ["\uE22A"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -46, "height": 1, "chars": ["\uE22B"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -47, "height": 1, "chars": ["\uE22C"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -48, "height": 1, "chars": ["\uE22D"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -49, "height": 1, "chars": ["\uE22E"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -50, "height": 1, "chars": ["\uE22F"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -51, "height": 1, "chars": ["\uE230"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -52, "height": 1, "chars": ["\uE231"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -53, "height": 1, "chars": ["\uE232"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -54, "height": 1, "chars": ["\uE233"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -55, "height": 1, "chars": ["\uE234"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -56, "height": 1, "chars": ["\uE235"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -57, "height": 1, "chars": ["\uE236"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -58, "height": 1, "chars": ["\uE237"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -59, "height": 1, "chars": ["\uE238"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -60, "height": 1, "chars": ["\uE239"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -61, "height": 1, "chars": ["\uE23A"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -62, "height": 1, "chars": ["\uE23B"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -63, "height": 1, "chars": ["\uE23C"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -64, "height": 1, "chars": ["\uE23D"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -65, "height": 1, "chars": ["\uE23E"] },
-    { "type": "bitmap", "file": "mayak:font/px_1.png", "ascent": -66, "height": 1, "chars": ["\uE23F"] },
-
-    { "type": "bitmap", "file": "mayak:font/icon_p_bio.png",    "ascent": 8, "height": 9, "chars": ["\uE150"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_trophy.png", "ascent": 8, "height": 9, "chars": ["\uE151"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_medal.png",  "ascent": 8, "height": 9, "chars": ["\uE152"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_wall.png",   "ascent": 8, "height": 9, "chars": ["\uE153"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_stats.png",  "ascent": 8, "height": 9, "chars": ["\uE154"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_pen.png",    "ascent": 8, "height": 9, "chars": ["\uE155"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_gear.png",   "ascent": 8, "height": 9, "chars": ["\uE156"] },
-    { "type": "bitmap", "file": "mayak:font/icon_p_close.png",  "ascent": 8, "height": 9, "chars": ["\uE157"] },
-
-    { "type": "bitmap", "file": "mayak:gui/profile_btn_165.png", "ascent": 13, "height": 20, "chars": ["\uE160"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_btn_150.png", "ascent": 13, "height": 20, "chars": ["\uE161"] },
-
-    { "type": "bitmap", "file": "mayak:gui/profile_win_main_tl.png", "ascent": 15,   "height": 250, "chars": ["\uE170"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_main_tr.png", "ascent": 15,   "height": 250, "chars": ["\uE171"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_main_bl.png", "ascent": -235, "height": 248, "chars": ["\uE172"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_main_br.png", "ascent": -235, "height": 248, "chars": ["\uE173"] },
-
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_tl.png",  "ascent": 15,   "height": 230, "chars": ["\uE174"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_tr.png",  "ascent": 15,   "height": 230, "chars": ["\uE175"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_bl.png",  "ascent": -215, "height": 98,  "chars": ["\uE176"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sub_br.png",  "ascent": -215, "height": 98,  "chars": ["\uE177"] },
-
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sm_tl.png",   "ascent": 15,   "height": 230, "chars": ["\uE178"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_sm_tr.png",   "ascent": 15,   "height": 230, "chars": ["\uE179"] },
-
-    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_tl.png",  "ascent": 15,   "height": 240, "chars": ["\uE17A"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_tr.png",  "ascent": 15,   "height": 240, "chars": ["\uE17B"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_bl.png",  "ascent": -225, "height": 214, "chars": ["\uE17C"] },
-    { "type": "bitmap", "file": "mayak:gui/profile_win_vis_br.png",  "ascent": -225, "height": 214, "chars": ["\uE17D"] }
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_bio.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue150"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_trophy.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue151"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_medal.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue152"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_wall.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue153"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_stats.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue154"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_pen.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue155"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_gear.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue156"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_close.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue157"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_star.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue158"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/icon_p_profile.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue159"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_bar.png",
+      "ascent": 6,
+      "height": 6,
+      "chars": [
+        "\ue15a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_main_tl.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue180"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_main_tr.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue181"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_main_bl.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue182"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_main_br.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue183"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_vis_tl.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue184"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_vis_tr.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue185"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_vis_bl.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue186"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_vis_br.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue187"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sub_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue188"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sub_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue189"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sub_bl.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue18a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sub_br.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue18b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sm_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue18c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_light_sm_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue18d"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_light_info.png",
+      "ascent": 4,
+      "height": 210,
+      "chars": [
+        "\ue18e"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_light_bio.png",
+      "ascent": 4,
+      "height": 78,
+      "chars": [
+        "\ue18f"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_light_sh_empty.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue190"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_light_sh_full.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue191"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_light_wall.png",
+      "ascent": 4,
+      "height": 114,
+      "chars": [
+        "\ue192"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_light_189.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue193"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_light_150.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue194"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_main_tl.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue1a0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_main_tr.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue1a1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_main_bl.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue1a2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_main_br.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue1a3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_vis_tl.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue1a4"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_vis_tr.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue1a5"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_vis_bl.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue1a6"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_vis_br.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue1a7"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sub_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1a8"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sub_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1a9"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sub_bl.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue1aa"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sub_br.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue1ab"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sm_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1ac"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_dark_sm_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1ad"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_dark_info.png",
+      "ascent": 4,
+      "height": 210,
+      "chars": [
+        "\ue1ae"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_dark_bio.png",
+      "ascent": 4,
+      "height": 78,
+      "chars": [
+        "\ue1af"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_dark_sh_empty.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue1b0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_dark_sh_full.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue1b1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_dark_wall.png",
+      "ascent": 4,
+      "height": 114,
+      "chars": [
+        "\ue1b2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_dark_189.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue1b3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_dark_150.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue1b4"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_main_tl.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue1c0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_main_tr.png",
+      "ascent": 15,
+      "height": 244,
+      "chars": [
+        "\ue1c1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_main_bl.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue1c2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_main_br.png",
+      "ascent": -229,
+      "height": 242,
+      "chars": [
+        "\ue1c3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_vis_tl.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue1c4"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_vis_tr.png",
+      "ascent": 15,
+      "height": 240,
+      "chars": [
+        "\ue1c5"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_vis_bl.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue1c6"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_vis_br.png",
+      "ascent": -225,
+      "height": 202,
+      "chars": [
+        "\ue1c7"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sub_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1c8"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sub_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1c9"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sub_bl.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue1ca"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sub_br.png",
+      "ascent": -215,
+      "height": 98,
+      "chars": [
+        "\ue1cb"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sm_tl.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1cc"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/win_book_sm_tr.png",
+      "ascent": 15,
+      "height": 230,
+      "chars": [
+        "\ue1cd"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_book_info.png",
+      "ascent": 4,
+      "height": 210,
+      "chars": [
+        "\ue1ce"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_book_bio.png",
+      "ascent": 4,
+      "height": 78,
+      "chars": [
+        "\ue1cf"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_book_sh_empty.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue1d0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_book_sh_full.png",
+      "ascent": 4,
+      "height": 84,
+      "chars": [
+        "\ue1d1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/card_book_wall.png",
+      "ascent": 4,
+      "height": 114,
+      "chars": [
+        "\ue1d2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_book_189.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue1d3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:gui/btn_book_150.png",
+      "ascent": 13,
+      "height": 20,
+      "chars": [
+        "\ue1d4"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -3,
+      "height": 1,
+      "chars": [
+        "\ue300\ue301\ue302\ue303\ue304\ue305\ue306\ue307\ue308\ue309\ue30a\ue30b\ue30c\ue30d\ue30e"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -4,
+      "height": 1,
+      "chars": [
+        "\ue30f\ue310\ue311\ue312\ue313\ue314\ue315\ue316\ue317\ue318\ue319\ue31a\ue31b\ue31c\ue31d"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -5,
+      "height": 1,
+      "chars": [
+        "\ue31e\ue31f\ue320\ue321\ue322\ue323\ue324\ue325\ue326\ue327\ue328\ue329\ue32a\ue32b\ue32c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -6,
+      "height": 1,
+      "chars": [
+        "\ue32d\ue32e\ue32f\ue330\ue331\ue332\ue333\ue334\ue335\ue336\ue337\ue338\ue339\ue33a\ue33b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -7,
+      "height": 1,
+      "chars": [
+        "\ue33c\ue33d\ue33e\ue33f\ue340\ue341\ue342\ue343\ue344\ue345\ue346\ue347\ue348\ue349\ue34a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -8,
+      "height": 1,
+      "chars": [
+        "\ue34b\ue34c\ue34d\ue34e\ue34f\ue350\ue351\ue352\ue353\ue354\ue355\ue356\ue357\ue358\ue359"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -9,
+      "height": 1,
+      "chars": [
+        "\ue35a\ue35b\ue35c\ue35d\ue35e\ue35f\ue360\ue361\ue362\ue363\ue364\ue365\ue366\ue367\ue368"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -10,
+      "height": 1,
+      "chars": [
+        "\ue369\ue36a\ue36b\ue36c\ue36d\ue36e\ue36f\ue370\ue371\ue372\ue373\ue374\ue375\ue376\ue377"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -11,
+      "height": 1,
+      "chars": [
+        "\ue378\ue379\ue37a\ue37b\ue37c\ue37d\ue37e\ue37f\ue380\ue381\ue382\ue383\ue384\ue385\ue386"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -12,
+      "height": 1,
+      "chars": [
+        "\ue387\ue388\ue389\ue38a\ue38b\ue38c\ue38d\ue38e\ue38f\ue390\ue391\ue392\ue393\ue394\ue395"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -13,
+      "height": 1,
+      "chars": [
+        "\ue396\ue397\ue398\ue399\ue39a\ue39b\ue39c\ue39d\ue39e\ue39f\ue3a0\ue3a1\ue3a2\ue3a3\ue3a4"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -14,
+      "height": 1,
+      "chars": [
+        "\ue3a5\ue3a6\ue3a7\ue3a8\ue3a9\ue3aa\ue3ab\ue3ac\ue3ad\ue3ae\ue3af\ue3b0\ue3b1\ue3b2\ue3b3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -15,
+      "height": 1,
+      "chars": [
+        "\ue3b4\ue3b5\ue3b6\ue3b7\ue3b8\ue3b9\ue3ba\ue3bb\ue3bc\ue3bd\ue3be\ue3bf\ue3c0\ue3c1\ue3c2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -16,
+      "height": 1,
+      "chars": [
+        "\ue3c3\ue3c4\ue3c5\ue3c6\ue3c7\ue3c8\ue3c9\ue3ca\ue3cb\ue3cc\ue3cd\ue3ce\ue3cf\ue3d0\ue3d1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -17,
+      "height": 1,
+      "chars": [
+        "\ue3d2\ue3d3\ue3d4\ue3d5\ue3d6\ue3d7\ue3d8\ue3d9\ue3da\ue3db\ue3dc\ue3dd\ue3de\ue3df\ue3e0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -18,
+      "height": 1,
+      "chars": [
+        "\ue3e1\ue3e2\ue3e3\ue3e4\ue3e5\ue3e6\ue3e7\ue3e8\ue3e9\ue3ea\ue3eb\ue3ec\ue3ed\ue3ee\ue3ef"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -19,
+      "height": 1,
+      "chars": [
+        "\ue3f0\ue3f1\ue3f2\ue3f3\ue3f4\ue3f5\ue3f6\ue3f7\ue3f8\ue3f9\ue3fa\ue3fb\ue3fc\ue3fd\ue3fe"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -20,
+      "height": 1,
+      "chars": [
+        "\ue3ff\ue400\ue401\ue402\ue403\ue404\ue405\ue406\ue407\ue408\ue409\ue40a\ue40b\ue40c\ue40d"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -21,
+      "height": 1,
+      "chars": [
+        "\ue40e\ue40f\ue410\ue411\ue412\ue413\ue414\ue415\ue416\ue417\ue418\ue419\ue41a\ue41b\ue41c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -22,
+      "height": 1,
+      "chars": [
+        "\ue41d\ue41e\ue41f\ue420\ue421\ue422\ue423\ue424\ue425\ue426\ue427\ue428\ue429\ue42a\ue42b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -23,
+      "height": 1,
+      "chars": [
+        "\ue42c\ue42d\ue42e\ue42f\ue430\ue431\ue432\ue433\ue434\ue435\ue436\ue437\ue438\ue439\ue43a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -24,
+      "height": 1,
+      "chars": [
+        "\ue43b\ue43c\ue43d\ue43e\ue43f\ue440\ue441\ue442\ue443\ue444\ue445\ue446\ue447\ue448\ue449"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -25,
+      "height": 1,
+      "chars": [
+        "\ue44a\ue44b\ue44c\ue44d\ue44e\ue44f\ue450\ue451\ue452\ue453\ue454\ue455\ue456\ue457\ue458"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -26,
+      "height": 1,
+      "chars": [
+        "\ue459\ue45a\ue45b\ue45c\ue45d\ue45e\ue45f\ue460\ue461\ue462\ue463\ue464\ue465\ue466\ue467"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -27,
+      "height": 1,
+      "chars": [
+        "\ue468\ue469\ue46a\ue46b\ue46c\ue46d\ue46e\ue46f\ue470\ue471\ue472\ue473\ue474\ue475\ue476"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -28,
+      "height": 1,
+      "chars": [
+        "\ue477\ue478\ue479\ue47a\ue47b\ue47c\ue47d\ue47e\ue47f\ue480\ue481\ue482\ue483\ue484\ue485"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -29,
+      "height": 1,
+      "chars": [
+        "\ue486\ue487\ue488\ue489\ue48a\ue48b\ue48c\ue48d\ue48e\ue48f\ue490\ue491\ue492\ue493\ue494"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -30,
+      "height": 1,
+      "chars": [
+        "\ue495\ue496\ue497\ue498\ue499\ue49a\ue49b\ue49c\ue49d\ue49e\ue49f\ue4a0\ue4a1\ue4a2\ue4a3"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -31,
+      "height": 1,
+      "chars": [
+        "\ue4a4\ue4a5\ue4a6\ue4a7\ue4a8\ue4a9\ue4aa\ue4ab\ue4ac\ue4ad\ue4ae\ue4af\ue4b0\ue4b1\ue4b2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -32,
+      "height": 1,
+      "chars": [
+        "\ue4b3\ue4b4\ue4b5\ue4b6\ue4b7\ue4b8\ue4b9\ue4ba\ue4bb\ue4bc\ue4bd\ue4be\ue4bf\ue4c0\ue4c1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -33,
+      "height": 1,
+      "chars": [
+        "\ue4c2\ue4c3\ue4c4\ue4c5\ue4c6\ue4c7\ue4c8\ue4c9\ue4ca\ue4cb\ue4cc\ue4cd\ue4ce\ue4cf\ue4d0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -34,
+      "height": 1,
+      "chars": [
+        "\ue4d1\ue4d2\ue4d3\ue4d4\ue4d5\ue4d6\ue4d7\ue4d8\ue4d9\ue4da\ue4db\ue4dc\ue4dd\ue4de\ue4df"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -35,
+      "height": 1,
+      "chars": [
+        "\ue4e0\ue4e1\ue4e2\ue4e3\ue4e4\ue4e5\ue4e6\ue4e7\ue4e8\ue4e9\ue4ea\ue4eb\ue4ec\ue4ed\ue4ee"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -36,
+      "height": 1,
+      "chars": [
+        "\ue4ef\ue4f0\ue4f1\ue4f2\ue4f3\ue4f4\ue4f5\ue4f6\ue4f7\ue4f8\ue4f9\ue4fa\ue4fb\ue4fc\ue4fd"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -37,
+      "height": 1,
+      "chars": [
+        "\ue4fe\ue4ff\ue500\ue501\ue502\ue503\ue504\ue505\ue506\ue507\ue508\ue509\ue50a\ue50b\ue50c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -38,
+      "height": 1,
+      "chars": [
+        "\ue50d\ue50e\ue50f\ue510\ue511\ue512\ue513\ue514\ue515\ue516\ue517\ue518\ue519\ue51a\ue51b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -39,
+      "height": 1,
+      "chars": [
+        "\ue51c\ue51d\ue51e\ue51f\ue520\ue521\ue522\ue523\ue524\ue525\ue526\ue527\ue528\ue529\ue52a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -40,
+      "height": 1,
+      "chars": [
+        "\ue52b\ue52c\ue52d\ue52e\ue52f\ue530\ue531\ue532\ue533\ue534\ue535\ue536\ue537\ue538\ue539"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -41,
+      "height": 1,
+      "chars": [
+        "\ue53a\ue53b\ue53c\ue53d\ue53e\ue53f\ue540\ue541\ue542\ue543\ue544\ue545\ue546\ue547\ue548"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -42,
+      "height": 1,
+      "chars": [
+        "\ue549\ue54a\ue54b\ue54c\ue54d\ue54e\ue54f\ue550\ue551\ue552\ue553\ue554\ue555\ue556\ue557"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -43,
+      "height": 1,
+      "chars": [
+        "\ue558\ue559\ue55a\ue55b\ue55c\ue55d\ue55e\ue55f\ue560\ue561\ue562\ue563\ue564\ue565\ue566"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -44,
+      "height": 1,
+      "chars": [
+        "\ue567\ue568\ue569\ue56a\ue56b\ue56c\ue56d\ue56e\ue56f\ue570\ue571\ue572\ue573\ue574\ue575"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -45,
+      "height": 1,
+      "chars": [
+        "\ue576\ue577\ue578\ue579\ue57a\ue57b\ue57c\ue57d\ue57e\ue57f\ue580\ue581\ue582\ue583\ue584"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -46,
+      "height": 1,
+      "chars": [
+        "\ue585\ue586\ue587\ue588\ue589\ue58a\ue58b\ue58c\ue58d\ue58e\ue58f\ue590\ue591\ue592\ue593"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -47,
+      "height": 1,
+      "chars": [
+        "\ue594\ue595\ue596\ue597\ue598\ue599\ue59a\ue59b\ue59c\ue59d\ue59e\ue59f\ue5a0\ue5a1\ue5a2"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -48,
+      "height": 1,
+      "chars": [
+        "\ue5a3\ue5a4\ue5a5\ue5a6\ue5a7\ue5a8\ue5a9\ue5aa\ue5ab\ue5ac\ue5ad\ue5ae\ue5af\ue5b0\ue5b1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -49,
+      "height": 1,
+      "chars": [
+        "\ue5b2\ue5b3\ue5b4\ue5b5\ue5b6\ue5b7\ue5b8\ue5b9\ue5ba\ue5bb\ue5bc\ue5bd\ue5be\ue5bf\ue5c0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -50,
+      "height": 1,
+      "chars": [
+        "\ue5c1\ue5c2\ue5c3\ue5c4\ue5c5\ue5c6\ue5c7\ue5c8\ue5c9\ue5ca\ue5cb\ue5cc\ue5cd\ue5ce\ue5cf"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -51,
+      "height": 1,
+      "chars": [
+        "\ue5d0\ue5d1\ue5d2\ue5d3\ue5d4\ue5d5\ue5d6\ue5d7\ue5d8\ue5d9\ue5da\ue5db\ue5dc\ue5dd\ue5de"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -52,
+      "height": 1,
+      "chars": [
+        "\ue5df\ue5e0\ue5e1\ue5e2\ue5e3\ue5e4\ue5e5\ue5e6\ue5e7\ue5e8\ue5e9\ue5ea\ue5eb\ue5ec\ue5ed"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -53,
+      "height": 1,
+      "chars": [
+        "\ue5ee\ue5ef\ue5f0\ue5f1\ue5f2\ue5f3\ue5f4\ue5f5\ue5f6\ue5f7\ue5f8\ue5f9\ue5fa\ue5fb\ue5fc"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -54,
+      "height": 1,
+      "chars": [
+        "\ue5fd\ue5fe\ue5ff\ue600\ue601\ue602\ue603\ue604\ue605\ue606\ue607\ue608\ue609\ue60a\ue60b"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -55,
+      "height": 1,
+      "chars": [
+        "\ue60c\ue60d\ue60e\ue60f\ue610\ue611\ue612\ue613\ue614\ue615\ue616\ue617\ue618\ue619\ue61a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -56,
+      "height": 1,
+      "chars": [
+        "\ue61b\ue61c\ue61d\ue61e\ue61f\ue620\ue621\ue622\ue623\ue624\ue625\ue626\ue627\ue628\ue629"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -57,
+      "height": 1,
+      "chars": [
+        "\ue62a\ue62b\ue62c\ue62d\ue62e\ue62f\ue630\ue631\ue632\ue633\ue634\ue635\ue636\ue637\ue638"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -58,
+      "height": 1,
+      "chars": [
+        "\ue639\ue63a\ue63b\ue63c\ue63d\ue63e\ue63f\ue640\ue641\ue642\ue643\ue644\ue645\ue646\ue647"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -59,
+      "height": 1,
+      "chars": [
+        "\ue648\ue649\ue64a\ue64b\ue64c\ue64d\ue64e\ue64f\ue650\ue651\ue652\ue653\ue654\ue655\ue656"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -60,
+      "height": 1,
+      "chars": [
+        "\ue657\ue658\ue659\ue65a\ue65b\ue65c\ue65d\ue65e\ue65f\ue660\ue661\ue662\ue663\ue664\ue665"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -61,
+      "height": 1,
+      "chars": [
+        "\ue666\ue667\ue668\ue669\ue66a\ue66b\ue66c\ue66d\ue66e\ue66f\ue670\ue671\ue672\ue673\ue674"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -62,
+      "height": 1,
+      "chars": [
+        "\ue675\ue676\ue677\ue678\ue679\ue67a\ue67b\ue67c\ue67d\ue67e\ue67f\ue680\ue681\ue682\ue683"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -63,
+      "height": 1,
+      "chars": [
+        "\ue684\ue685\ue686\ue687\ue688\ue689\ue68a\ue68b\ue68c\ue68d\ue68e\ue68f\ue690\ue691\ue692"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -64,
+      "height": 1,
+      "chars": [
+        "\ue693\ue694\ue695\ue696\ue697\ue698\ue699\ue69a\ue69b\ue69c\ue69d\ue69e\ue69f\ue6a0\ue6a1"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -65,
+      "height": 1,
+      "chars": [
+        "\ue6a2\ue6a3\ue6a4\ue6a5\ue6a6\ue6a7\ue6a8\ue6a9\ue6aa\ue6ab\ue6ac\ue6ad\ue6ae\ue6af\ue6b0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -66,
+      "height": 1,
+      "chars": [
+        "\ue6b1\ue6b2\ue6b3\ue6b4\ue6b5\ue6b6\ue6b7\ue6b8\ue6b9\ue6ba\ue6bb\ue6bc\ue6bd\ue6be\ue6bf"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -67,
+      "height": 1,
+      "chars": [
+        "\ue6c0\ue6c1\ue6c2\ue6c3\ue6c4\ue6c5\ue6c6\ue6c7\ue6c8\ue6c9\ue6ca\ue6cb\ue6cc\ue6cd\ue6ce"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -68,
+      "height": 1,
+      "chars": [
+        "\ue6cf\ue6d0\ue6d1\ue6d2\ue6d3\ue6d4\ue6d5\ue6d6\ue6d7\ue6d8\ue6d9\ue6da\ue6db\ue6dc\ue6dd"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -69,
+      "height": 1,
+      "chars": [
+        "\ue6de\ue6df\ue6e0\ue6e1\ue6e2\ue6e3\ue6e4\ue6e5\ue6e6\ue6e7\ue6e8\ue6e9\ue6ea\ue6eb\ue6ec"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -70,
+      "height": 1,
+      "chars": [
+        "\ue6ed\ue6ee\ue6ef\ue6f0\ue6f1\ue6f2\ue6f3\ue6f4\ue6f5\ue6f6\ue6f7\ue6f8\ue6f9\ue6fa\ue6fb"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -71,
+      "height": 1,
+      "chars": [
+        "\ue6fc\ue6fd\ue6fe\ue6ff\ue700\ue701\ue702\ue703\ue704\ue705\ue706\ue707\ue708\ue709\ue70a"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -72,
+      "height": 1,
+      "chars": [
+        "\ue70b\ue70c\ue70d\ue70e\ue70f\ue710\ue711\ue712\ue713\ue714\ue715\ue716\ue717\ue718\ue719"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -73,
+      "height": 1,
+      "chars": [
+        "\ue71a\ue71b\ue71c\ue71d\ue71e\ue71f\ue720\ue721\ue722\ue723\ue724\ue725\ue726\ue727\ue728"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -74,
+      "height": 1,
+      "chars": [
+        "\ue729\ue72a\ue72b\ue72c\ue72d\ue72e\ue72f\ue730\ue731\ue732\ue733\ue734\ue735\ue736\ue737"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -75,
+      "height": 1,
+      "chars": [
+        "\ue738\ue739\ue73a\ue73b\ue73c\ue73d\ue73e\ue73f\ue740\ue741\ue742\ue743\ue744\ue745\ue746"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -76,
+      "height": 1,
+      "chars": [
+        "\ue747\ue748\ue749\ue74a\ue74b\ue74c\ue74d\ue74e\ue74f\ue750\ue751\ue752\ue753\ue754\ue755"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -77,
+      "height": 1,
+      "chars": [
+        "\ue756\ue757\ue758\ue759\ue75a\ue75b\ue75c\ue75d\ue75e\ue75f\ue760\ue761\ue762\ue763\ue764"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -78,
+      "height": 1,
+      "chars": [
+        "\ue765\ue766\ue767\ue768\ue769\ue76a\ue76b\ue76c\ue76d\ue76e\ue76f\ue770\ue771\ue772\ue773"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -79,
+      "height": 1,
+      "chars": [
+        "\ue774\ue775\ue776\ue777\ue778\ue779\ue77a\ue77b\ue77c\ue77d\ue77e\ue77f\ue780\ue781\ue782"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -80,
+      "height": 1,
+      "chars": [
+        "\ue783\ue784\ue785\ue786\ue787\ue788\ue789\ue78a\ue78b\ue78c\ue78d\ue78e\ue78f\ue790\ue791"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -81,
+      "height": 1,
+      "chars": [
+        "\ue792\ue793\ue794\ue795\ue796\ue797\ue798\ue799\ue79a\ue79b\ue79c\ue79d\ue79e\ue79f\ue7a0"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -82,
+      "height": 1,
+      "chars": [
+        "\ue7a1\ue7a2\ue7a3\ue7a4\ue7a5\ue7a6\ue7a7\ue7a8\ue7a9\ue7aa\ue7ab\ue7ac\ue7ad\ue7ae\ue7af"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -83,
+      "height": 1,
+      "chars": [
+        "\ue7b0\ue7b1\ue7b2\ue7b3\ue7b4\ue7b5\ue7b6\ue7b7\ue7b8\ue7b9\ue7ba\ue7bb\ue7bc\ue7bd\ue7be"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -84,
+      "height": 1,
+      "chars": [
+        "\ue7bf\ue7c0\ue7c1\ue7c2\ue7c3\ue7c4\ue7c5\ue7c6\ue7c7\ue7c8\ue7c9\ue7ca\ue7cb\ue7cc\ue7cd"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -85,
+      "height": 1,
+      "chars": [
+        "\ue7ce\ue7cf\ue7d0\ue7d1\ue7d2\ue7d3\ue7d4\ue7d5\ue7d6\ue7d7\ue7d8\ue7d9\ue7da\ue7db\ue7dc"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -86,
+      "height": 1,
+      "chars": [
+        "\ue7dd\ue7de\ue7df\ue7e0\ue7e1\ue7e2\ue7e3\ue7e4\ue7e5\ue7e6\ue7e7\ue7e8\ue7e9\ue7ea\ue7eb"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -87,
+      "height": 1,
+      "chars": [
+        "\ue7ec\ue7ed\ue7ee\ue7ef\ue7f0\ue7f1\ue7f2\ue7f3\ue7f4\ue7f5\ue7f6\ue7f7\ue7f8\ue7f9\ue7fa"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -88,
+      "height": 1,
+      "chars": [
+        "\ue7fb\ue7fc\ue7fd\ue7fe\ue7ff\ue800\ue801\ue802\ue803\ue804\ue805\ue806\ue807\ue808\ue809"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -89,
+      "height": 1,
+      "chars": [
+        "\ue80a\ue80b\ue80c\ue80d\ue80e\ue80f\ue810\ue811\ue812\ue813\ue814\ue815\ue816\ue817\ue818"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -90,
+      "height": 1,
+      "chars": [
+        "\ue819\ue81a\ue81b\ue81c\ue81d\ue81e\ue81f\ue820\ue821\ue822\ue823\ue824\ue825\ue826\ue827"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -91,
+      "height": 1,
+      "chars": [
+        "\ue828\ue829\ue82a\ue82b\ue82c\ue82d\ue82e\ue82f\ue830\ue831\ue832\ue833\ue834\ue835\ue836"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -92,
+      "height": 1,
+      "chars": [
+        "\ue837\ue838\ue839\ue83a\ue83b\ue83c\ue83d\ue83e\ue83f\ue840\ue841\ue842\ue843\ue844\ue845"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -93,
+      "height": 1,
+      "chars": [
+        "\ue846\ue847\ue848\ue849\ue84a\ue84b\ue84c\ue84d\ue84e\ue84f\ue850\ue851\ue852\ue853\ue854"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -94,
+      "height": 1,
+      "chars": [
+        "\ue855\ue856\ue857\ue858\ue859\ue85a\ue85b\ue85c\ue85d\ue85e\ue85f\ue860\ue861\ue862\ue863"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -95,
+      "height": 1,
+      "chars": [
+        "\ue864\ue865\ue866\ue867\ue868\ue869\ue86a\ue86b\ue86c\ue86d\ue86e\ue86f\ue870\ue871\ue872"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -96,
+      "height": 1,
+      "chars": [
+        "\ue873\ue874\ue875\ue876\ue877\ue878\ue879\ue87a\ue87b\ue87c\ue87d\ue87e\ue87f\ue880\ue881"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -97,
+      "height": 1,
+      "chars": [
+        "\ue882\ue883\ue884\ue885\ue886\ue887\ue888\ue889\ue88a\ue88b\ue88c\ue88d\ue88e\ue88f\ue890"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -98,
+      "height": 1,
+      "chars": [
+        "\ue891\ue892\ue893\ue894\ue895\ue896\ue897\ue898\ue899\ue89a\ue89b\ue89c\ue89d\ue89e\ue89f"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -99,
+      "height": 1,
+      "chars": [
+        "\ue8a0\ue8a1\ue8a2\ue8a3\ue8a4\ue8a5\ue8a6\ue8a7\ue8a8\ue8a9\ue8aa\ue8ab\ue8ac\ue8ad\ue8ae"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -100,
+      "height": 1,
+      "chars": [
+        "\ue8af\ue8b0\ue8b1\ue8b2\ue8b3\ue8b4\ue8b5\ue8b6\ue8b7\ue8b8\ue8b9\ue8ba\ue8bb\ue8bc\ue8bd"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -101,
+      "height": 1,
+      "chars": [
+        "\ue8be\ue8bf\ue8c0\ue8c1\ue8c2\ue8c3\ue8c4\ue8c5\ue8c6\ue8c7\ue8c8\ue8c9\ue8ca\ue8cb\ue8cc"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -102,
+      "height": 1,
+      "chars": [
+        "\ue8cd\ue8ce\ue8cf\ue8d0\ue8d1\ue8d2\ue8d3\ue8d4\ue8d5\ue8d6\ue8d7\ue8d8\ue8d9\ue8da\ue8db"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -103,
+      "height": 1,
+      "chars": [
+        "\ue8dc\ue8dd\ue8de\ue8df\ue8e0\ue8e1\ue8e2\ue8e3\ue8e4\ue8e5\ue8e6\ue8e7\ue8e8\ue8e9\ue8ea"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -104,
+      "height": 1,
+      "chars": [
+        "\ue8eb\ue8ec\ue8ed\ue8ee\ue8ef\ue8f0\ue8f1\ue8f2\ue8f3\ue8f4\ue8f5\ue8f6\ue8f7\ue8f8\ue8f9"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -105,
+      "height": 1,
+      "chars": [
+        "\ue8fa\ue8fb\ue8fc\ue8fd\ue8fe\ue8ff\ue900\ue901\ue902\ue903\ue904\ue905\ue906\ue907\ue908"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -106,
+      "height": 1,
+      "chars": [
+        "\ue909\ue90a\ue90b\ue90c\ue90d\ue90e\ue90f\ue910\ue911\ue912\ue913\ue914\ue915\ue916\ue917"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -107,
+      "height": 1,
+      "chars": [
+        "\ue918\ue919\ue91a\ue91b\ue91c\ue91d\ue91e\ue91f\ue920\ue921\ue922\ue923\ue924\ue925\ue926"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -108,
+      "height": 1,
+      "chars": [
+        "\ue927\ue928\ue929\ue92a\ue92b\ue92c\ue92d\ue92e\ue92f\ue930\ue931\ue932\ue933\ue934\ue935"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -109,
+      "height": 1,
+      "chars": [
+        "\ue936\ue937\ue938\ue939\ue93a\ue93b\ue93c\ue93d\ue93e\ue93f\ue940\ue941\ue942\ue943\ue944"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -110,
+      "height": 1,
+      "chars": [
+        "\ue945\ue946\ue947\ue948\ue949\ue94a\ue94b\ue94c\ue94d\ue94e\ue94f\ue950\ue951\ue952\ue953"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -111,
+      "height": 1,
+      "chars": [
+        "\ue954\ue955\ue956\ue957\ue958\ue959\ue95a\ue95b\ue95c\ue95d\ue95e\ue95f\ue960\ue961\ue962"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -112,
+      "height": 1,
+      "chars": [
+        "\ue963\ue964\ue965\ue966\ue967\ue968\ue969\ue96a\ue96b\ue96c\ue96d\ue96e\ue96f\ue970\ue971"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -113,
+      "height": 1,
+      "chars": [
+        "\ue972\ue973\ue974\ue975\ue976\ue977\ue978\ue979\ue97a\ue97b\ue97c\ue97d\ue97e\ue97f\ue980"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -114,
+      "height": 1,
+      "chars": [
+        "\ue981\ue982\ue983\ue984\ue985\ue986\ue987\ue988\ue989\ue98a\ue98b\ue98c\ue98d\ue98e\ue98f"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -115,
+      "height": 1,
+      "chars": [
+        "\ue990\ue991\ue992\ue993\ue994\ue995\ue996\ue997\ue998\ue999\ue99a\ue99b\ue99c\ue99d\ue99e"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -116,
+      "height": 1,
+      "chars": [
+        "\ue99f\ue9a0\ue9a1\ue9a2\ue9a3\ue9a4\ue9a5\ue9a6\ue9a7\ue9a8\ue9a9\ue9aa\ue9ab\ue9ac\ue9ad"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -117,
+      "height": 1,
+      "chars": [
+        "\ue9ae\ue9af\ue9b0\ue9b1\ue9b2\ue9b3\ue9b4\ue9b5\ue9b6\ue9b7\ue9b8\ue9b9\ue9ba\ue9bb\ue9bc"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -118,
+      "height": 1,
+      "chars": [
+        "\ue9bd\ue9be\ue9bf\ue9c0\ue9c1\ue9c2\ue9c3\ue9c4\ue9c5\ue9c6\ue9c7\ue9c8\ue9c9\ue9ca\ue9cb"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -119,
+      "height": 1,
+      "chars": [
+        "\ue9cc\ue9cd\ue9ce\ue9cf\ue9d0\ue9d1\ue9d2\ue9d3\ue9d4\ue9d5\ue9d6\ue9d7\ue9d8\ue9d9\ue9da"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -120,
+      "height": 1,
+      "chars": [
+        "\ue9db\ue9dc\ue9dd\ue9de\ue9df\ue9e0\ue9e1\ue9e2\ue9e3\ue9e4\ue9e5\ue9e6\ue9e7\ue9e8\ue9e9"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -121,
+      "height": 1,
+      "chars": [
+        "\ue9ea\ue9eb\ue9ec\ue9ed\ue9ee\ue9ef\ue9f0\ue9f1\ue9f2\ue9f3\ue9f4\ue9f5\ue9f6\ue9f7\ue9f8"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -122,
+      "height": 1,
+      "chars": [
+        "\ue9f9\ue9fa\ue9fb\ue9fc\ue9fd\ue9fe\ue9ff\uea00\uea01\uea02\uea03\uea04\uea05\uea06\uea07"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -123,
+      "height": 1,
+      "chars": [
+        "\uea08\uea09\uea0a\uea0b\uea0c\uea0d\uea0e\uea0f\uea10\uea11\uea12\uea13\uea14\uea15\uea16"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -124,
+      "height": 1,
+      "chars": [
+        "\uea17\uea18\uea19\uea1a\uea1b\uea1c\uea1d\uea1e\uea1f\uea20\uea21\uea22\uea23\uea24\uea25"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -125,
+      "height": 1,
+      "chars": [
+        "\uea26\uea27\uea28\uea29\uea2a\uea2b\uea2c\uea2d\uea2e\uea2f\uea30\uea31\uea32\uea33\uea34"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -126,
+      "height": 1,
+      "chars": [
+        "\uea35\uea36\uea37\uea38\uea39\uea3a\uea3b\uea3c\uea3d\uea3e\uea3f\uea40\uea41\uea42\uea43"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -127,
+      "height": 1,
+      "chars": [
+        "\uea44\uea45\uea46\uea47\uea48\uea49\uea4a\uea4b\uea4c\uea4d\uea4e\uea4f\uea50\uea51\uea52"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -128,
+      "height": 1,
+      "chars": [
+        "\uea53\uea54\uea55\uea56\uea57\uea58\uea59\uea5a\uea5b\uea5c\uea5d\uea5e\uea5f\uea60\uea61"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -129,
+      "height": 1,
+      "chars": [
+        "\uea62\uea63\uea64\uea65\uea66\uea67\uea68\uea69\uea6a\uea6b\uea6c\uea6d\uea6e\uea6f\uea70"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "mayak:font/px_2x2_masks.png",
+      "ascent": -130,
+      "height": 1,
+      "chars": [
+        "\uea71\uea72\uea73\uea74\uea75\uea76\uea77\uea78\uea79\uea7a\uea7b\uea7c\uea7d\uea7e\uea7f"
+      ]
+    }
   ]
 }

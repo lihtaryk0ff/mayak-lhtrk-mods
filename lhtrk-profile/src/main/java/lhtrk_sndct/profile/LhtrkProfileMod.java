@@ -58,8 +58,26 @@ public class LhtrkProfileMod implements ModInitializer {
                                             ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                                             player.sendSystemMessage(Component.literal("⏳ Завантажую картинку аватарки...").withColor(0x94A3B8));
                                             AvatarManager.setCustomAvatarFromUrlAsync(data, url,
-                                                    () -> player.sendSystemMessage(Component.literal("✦ Аватарку профілю оновлено (64×64 HD)! Відкрий /p").withColor(0x00F5D4)),
+                                                    () -> player.sendSystemMessage(Component.literal("✦ Аватарку профілю оновлено (256×256 HD)! Відкрий /p").withColor(0xEF7FAA)),
                                                     err -> player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555)));
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("theme")
+                                .then(Commands.argument("style", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                java.util.List.of("light", "dark", "book"), builder))
+                                        .executes(ctx -> {
+                                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                                            String st = StringArgumentType.getString(ctx, "style").trim().toLowerCase();
+                                            if (!st.equals("light") && !st.equals("dark") && !st.equals("book")) {
+                                                ctx.getSource().sendFailure(Component.literal("◇ Доступні стилі профілю: light (молочний), dark (темно-сірий), book (РП книжка)."));
+                                                return 0;
+                                            }
+                                            ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
+                                            data.theme = st;
+                                            ProfileStorage.save(data);
+                                            player.sendSystemMessage(Component.literal("✦ Тему профілю змінено на: " + st).withColor(0xEF7FAA));
+                                            ProfileDialog.openProfile(player, data);
                                             return 1;
                                         })))
                         .then(Commands.literal("bio")
