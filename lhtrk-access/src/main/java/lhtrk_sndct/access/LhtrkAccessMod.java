@@ -779,6 +779,51 @@ public class LhtrkAccessMod implements ModInitializer {
         return source.getEntity() instanceof ServerPlayer sp && isModer(sp);
     }
 
+    public static synchronized List<String> getAllWhitelistedNames() {
+        Map<String, String> unique = new java.util.LinkedHashMap<>();
+        for (List<SubscriberEntry> list : List.of(PLAYERS_WHITELIST, MEDIA_WHITELIST, MODER_WHITELIST)) {
+            for (SubscriberEntry entry : list) {
+                if (entry != null && entry.name != null && !entry.name.isBlank()) {
+                    unique.putIfAbsent(entry.name.toLowerCase(java.util.Locale.ROOT), entry.name);
+                }
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    public static synchronized SubscriberEntry findWhitelistedByName(String name) {
+        if (name == null || name.isBlank()) return null;
+        for (List<SubscriberEntry> list : List.of(MODER_WHITELIST, MEDIA_WHITELIST, PLAYERS_WHITELIST)) {
+            for (SubscriberEntry entry : list) {
+                if (entry != null && entry.name != null && entry.name.equalsIgnoreCase(name)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static synchronized String getRoleForUuidOrName(UUID uuid, String name) {
+        String u = uuid != null ? uuid.toString() : "";
+        if (matchesListById(MODER_WHITELIST, u, name)) return "moder";
+        if (matchesListById(MEDIA_WHITELIST, u, name)) return "media";
+        if (matchesListById(PLAYERS_WHITELIST, u, name)) return "player";
+        return "guest";
+    }
+
+    private static boolean matchesListById(List<SubscriberEntry> list, String uuid, String name) {
+        for (SubscriberEntry entry : list) {
+            if (entry == null) continue;
+            if (!uuid.isEmpty() && entry.uuid != null && !entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) {
+                return true;
+            }
+            if (name != null && entry.name != null && name.equalsIgnoreCase(entry.name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean matchesList(List<SubscriberEntry> list, ServerPlayer player) {
         String uuid = player.getUUID().toString();
         String name = player.getName().getString();

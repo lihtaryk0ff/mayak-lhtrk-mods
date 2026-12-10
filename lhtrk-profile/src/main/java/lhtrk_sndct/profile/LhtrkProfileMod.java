@@ -107,7 +107,7 @@ public class LhtrkProfileMod implements ModInitializer {
                         .then(Commands.literal("wall")
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                ProfileStorage.getKnownNames(), builder))
+                                                getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                         .then(Commands.argument("text", StringArgumentType.greedyString())
                                                 .executes(ctx -> {
                                                     ServerPlayer author = ctx.getSource().getPlayerOrException();
@@ -138,7 +138,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                 .requires(LhtrkAccessMod::hasStaffAccess)
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                ProfileStorage.getKnownNames(), builder))
+                                                getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                         .then(Commands.argument("text", StringArgumentType.greedyString())
                                                 .executes(ctx -> {
                                                     String targetName = StringArgumentType.getString(ctx, "target");
@@ -163,7 +163,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                 .requires(LhtrkAccessMod::hasStaffAccess)
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                ProfileStorage.getKnownNames(), builder))
+                                                getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                         .executes(ctx -> {
                                             String targetName = StringArgumentType.getString(ctx, "target");
                                             ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
@@ -178,7 +178,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                         })))
                         .then(Commands.argument("target", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                        ProfileStorage.getKnownNames(), builder))
+                                        getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                 .executes(ctx -> {
                                     ServerPlayer viewer = ctx.getSource().getPlayerOrException();
                                     String targetName = StringArgumentType.getString(ctx, "target");
@@ -210,7 +210,7 @@ public class LhtrkProfileMod implements ModInitializer {
                     .then(Commands.literal("give")
                             .then(Commands.argument("target", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                            ProfileStorage.getKnownNames(), builder))
+                                            getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                     .then(Commands.argument("badgeId", StringArgumentType.word())
                                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                                     ProfileStorage.getBadges().keySet(), builder))
@@ -240,7 +240,7 @@ public class LhtrkProfileMod implements ModInitializer {
                     .then(Commands.literal("take")
                             .then(Commands.argument("target", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                            ProfileStorage.getKnownNames(), builder))
+                                            getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                     .then(Commands.argument("badgeId", StringArgumentType.word())
                                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                                     ProfileStorage.getBadges().keySet(), builder))
@@ -266,12 +266,46 @@ public class LhtrkProfileMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
     }
 
+    private static java.util.List<String> getSuggestedPlayerNames(MinecraftServer server) {
+        java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
+        for (String n : LhtrkAccessMod.getAllWhitelistedNames()) {
+            names.putIfAbsent(n.toLowerCase(java.util.Locale.ROOT), n);
+        }
+        for (String n : ProfileStorage.getKnownNames()) {
+            names.putIfAbsent(n.toLowerCase(java.util.Locale.ROOT), n);
+        }
+        if (server != null) {
+            for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                String n = sp.getName().getString();
+                names.putIfAbsent(n.toLowerCase(java.util.Locale.ROOT), n);
+            }
+        }
+        java.util.List<String> sorted = new java.util.ArrayList<>(names.values());
+        sorted.sort(String.CASE_INSENSITIVE_ORDER);
+        return sorted;
+    }
+
     private static ProfileStorage.ProfileData resolveTarget(MinecraftServer server, String name) {
         ServerPlayer online = server.getPlayerList().getPlayerByName(name);
         if (online != null) {
             ProfileStorage.updateSnapshot(online);
             return ProfileStorage.getOrCreate(online.getUUID(), online.getName().getString());
         }
-        return ProfileStorage.findByName(name);
+        ProfileStorage.ProfileData existing = ProfileStorage.findByName(name);
+        if (existing != null) {
+            return existing;
+        }
+        LhtrkAccessMod.SubscriberEntry sub = LhtrkAccessMod.findWhitelistedByName(name);
+        if (sub != null && sub.uuid != null && !sub.uuid.isBlank()) {
+            try {
+                java.util.UUID uuid = java.util.UUID.fromString(sub.uuid.trim());
+                ProfileStorage.ProfileData created = ProfileStorage.getOrCreate(uuid, sub.name);
+                created.stats.role = LhtrkAccessMod.getRoleForUuidOrName(uuid, sub.name);
+                ProfileStorage.save(created);
+                return created;
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return null;
     }
 }
