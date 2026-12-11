@@ -7,9 +7,11 @@ import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentContents;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -46,9 +48,9 @@ import java.util.UUID;
 
 public final class ProfileDialog {
     private static final String NS = "lhtrk_profile";
-    private static final int MAX_SHOWCASE = 4;
+    private static final int MAX_SHOWCASE = 5;
     private static final int WALL_PER_PAGE = 4;
-    private static final int PICKER_PER_PAGE = 6;
+    private static final int PICKER_PER_PAGE = 10;
 
     // 2-Column Unified Layout Grid (identical across ALL 3 themes: light, dark, book!)
     private static final int GRID_WIDTH = 380;        // Left 156 + Gap 6 + Right 218 = 380px
@@ -77,8 +79,41 @@ public final class ProfileDialog {
     private static final String ICON_STAR = "\uE158";
     private static final String ICON_PROFILE = "\uE159";
     private static final char BAR_SEG = '\uE15A'; // 1x5 white pixel (advance 2 -> + \uE130 = +1px)
+    private static final String ICON_ADV_TASK = "\uE15B";      // 32x32 Task advancement frame (adv 33)
+    private static final String ICON_ADV_GOAL = "\uE15C";      // 32x32 Goal advancement frame (adv 33)
+    private static final String ICON_ADV_CHALLENGE = "\uE15D"; // 32x32 Challenge advancement frame (adv 33)
+    private static final String ICON_RPBIO = "\uE15E";         // 16x16 Parchment scroll RP bio icon (adv 11)
+    private static final String ICON_BADGE_FRAME = "\uE15F";   // 32x32 Ornate badge frame (adv 33)
+    // Bigger Header Icons (13px height -> adv 14px; 16px title icon -> adv 17px)
+    private static final String ICON_HDR_BIO = "\uE170";
+    private static final String ICON_HDR_TROPHY = "\uE171";
+    private static final String ICON_HDR_MEDAL = "\uE172";
+    private static final String ICON_HDR_WALL = "\uE173";
+    private static final String ICON_HDR_STATS = "\uE174";
+    private static final String ICON_HDR_PEN = "\uE175";
+    private static final String ICON_HDR_GEAR = "\uE176";
+    private static final String ICON_HDR_RPBIO = "\uE177";
+    private static final String ICON_TITLE_PROFILE = "\uE178";
+    private static final int MAX_PINNED_STATS = 5;
+
+    private static final FontDescription FONT_HEADER_SANS =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "header"));
+    private static final FontDescription FONT_HEADER_BOOK =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "book_header"));
+    private static final FontDescription FONT_TITLE_SANS =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "title"));
+    private static final FontDescription FONT_TITLE_BOOK =
+            new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "book_title"));
+
+    private static final String DEFAULT_RP_BIO =
+            "Останнє, що лишилося в пам'яті — глухий шум хвиль і холодне світло десь високо над горизонтом. " +
+            "Як і чому я опинився на берегах Маяка — суцільна біла пляма. Ні минулого, ні маршруту назад, " +
+            "лише дивне відчуття, що цей острів пам'ятає мене краще, ніж я сам.\n\n" +
+            "Поки спогади не повернулися, я просто живу далі — будую, досліджую й залишаю власний слід у цих землях.";
 
     private enum WindowKind { MAIN, VISITOR, SUB, SMALL }
+
+    private record ItemGlyph(String ch, int adv) {}
 
     private record ThemeSpec(
             String id,
@@ -88,7 +123,10 @@ public final class ProfileDialog {
             int secondaryText,
             int mutedText,
             int onlineColor,
-            int btnTextPrimary
+            int btnTextPrimary,
+            int outerHalfW,
+            FontDescription headerFont,
+            FontDescription titleFont
     ) {
         char winMainTl() { return (char) (glyphBase + 0); }
         char winMainTr() { return (char) (glyphBase + 1); }
@@ -115,29 +153,32 @@ public final class ProfileDialog {
 
     private static final ThemeSpec THEME_LIGHT = new ThemeSpec(
             "light", '\uE180', true,
-            0x2B231D, // warm espresso primary text
-            0x6B5D50, // warm taupe secondary text
-            0x8A7A6B, // warm muted hint text
-            0x1F8A4C, // readable emerald on cream
-            0x2B231D  // crisp dark button text on milk buttons
+            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x1F8A4C, 0x2B231D,
+            202, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
     private static final ThemeSpec THEME_DARK = new ThemeSpec(
             "dark", '\uE1A0', false,
-            0xE6E9EF, // crisp light grey text
-            0x9AA1AE, // slate secondary
-            0x6E7685, // muted grey
-            0x4ADE80, // neon green
-            0xE6E9EF  // crisp light button text
+            0xE6E9EF, 0x9AA1AE, 0x6E7685, 0x4ADE80, 0xE6E9EF,
+            202, FONT_HEADER_SANS, FONT_TITLE_SANS
+    );
+
+    private static final ThemeSpec THEME_MIDNIGHT = new ThemeSpec(
+            "midnight", '\uE1E0', false,
+            0xE2F1FA, 0x8AB4CC, 0x567B94, 0x00F5D4, 0xE2F1FA,
+            202, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
     private static final ThemeSpec THEME_BOOK = new ThemeSpec(
             "book", '\uE1C0', true,
-            0x362312, // deep medieval sepia ink
-            0x694E32, // aged brown ink
-            0x856647, // soft parchment muted ink
-            0x237A3E, // forest ink green
-            0xF5E6C8  // warm gold-ivory text on dark oak RPG buttons!
+            0x362312, 0x694E32, 0x856647, 0x237A3E, 0xF5E6C8,
+            212, FONT_HEADER_BOOK, FONT_TITLE_BOOK
+    );
+
+    private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
+            "grimoire", '\uE200', false,
+            0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
+            212, FONT_HEADER_BOOK, FONT_TITLE_BOOK
     );
 
     private static final DateTimeFormatter DATE_SHORT =
@@ -146,34 +187,142 @@ public final class ProfileDialog {
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String[][] THEME_OPTIONS = {
-            {"dark",  "■ Темна (Сіра • Смуга Маяка)"},
-            {"light", "■ Світла (Молочна • Смуга Маяка)"},
-            {"book",  "■ РП Книжка (Пергамент)"}
+            {"dark",     "Неоновий Графіт"},
+            {"light",    "Теплий Шовк (Світла)"},
+            {"midnight", "Нічний Маяк (Океан)"},
+            {"book",     "Старовинний Сувій (РП)"},
+            {"grimoire", "Аметистовий Гримуар (РП)"}
     };
 
     private static final String[][] ACCENT_PALETTE = {
-            {"#EF7FAA", "Рожевий (Лого Маяка)"},
-            {"#00F5D4", "Бірюзовий"},
+            // Основні зрозумілі кольори
+            {"#EF7FAA", "Рожевий (Маяк)"},
+            {"#EF4444", "Червоний"},
+            {"#F97316", "Помаранчевий"},
             {"#FEE440", "Золотий"},
+            {"#4ADE80", "Зелений"},
+            {"#00F5D4", "Бірюзовий"},
             {"#38BDF8", "Небесний"},
-            {"#4ADE80", "Смарагдовий"},
+            {"#60A5FA", "Синій"},
             {"#C77DFF", "Фіолетовий"},
-            {"#FF5555", "Кораловий"}
+            {"#F43F5E", "Малиновий"},
+            // Тони та напівтони
+            {"#FB7185", "Кораловий"},
+            {"#FDBA74", "Персиковий"},
+            {"#6EE7B7", "М'ятний"},
+            {"#A3E635", "Оливковий"},
+            {"#DDD6FE", "Лавандовий"},
+            {"#D946EF", "Сливовий"},
+            {"#D97706", "Бронзовий"},
+            {"#CBD5E1", "Сріблястий"},
+            // Багатоколірні градієнти!
+            {"grad:#EF7FAA-#FEE440", "Градієнт: Світанок"},
+            {"grad:#00F5D4-#38BDF8", "Градієнт: Океан"},
+            {"grad:#C77DFF-#EF7FAA", "Градієнт: Неон"},
+            {"grad:#FF5555-#FEE440", "Градієнт: Полум'я"},
+            {"grad:#4ADE80-#00F5D4", "Градієнт: Смарагд"},
+            {"grad:#F59E0B-#B45309", "Градієнт: Золото"}
     };
+
+    private static final Map<String, String> BADGE_ICON_GLYPHS = Map.of(
+            "badge:event_winner", "\uE160",
+            "badge:builder",      "\uE161",
+            "badge:helper",       "\uE162",
+            "badge:og",           "\uE163",
+            "badge:bug_hunter",   "\uE164",
+            "badge:explorer",     "\uE165",
+            "badge:redstoner",    "\uE166",
+            "badge:trader",       "\uE167",
+            "badge:artist",       "\uE168",
+            "badge:chronicle",    "\uE169"
+    );
+
+    private static final String[][] ALL_STAT_DEFS = {
+            {"playtime",         "Награний час"},
+            {"advancements",     "Досягнення"},
+            {"blocks_broken",    "Зламано блоків"},
+            {"blocks_placed",    "Поставлено блоків"},
+            {"walk",             "Пішки / бігом"},
+            {"elytra",           "На елітрах"},
+            {"boat_swim",        "Водою (човен/плав.)"},
+            {"horse_km",         "Верхи на коні"},
+            {"minecart_km",      "На вагонетці"},
+            {"mob_kills",        "Переможено мобів"},
+            {"deaths",           "Смертей"},
+            {"time_since_death", "Без смертей"},
+            {"diamonds",         "Видобуто алмазів"},
+            {"debris",           "Древні уламки"},
+            {"fish",             "Спіймано риби"},
+            {"trades",           "Угод із селянами"},
+            {"jumps",            "Стрибків"},
+            {"damage_dealt",     "Завдано шкоди"},
+            {"damage_taken",     "Отримано шкоди"},
+            {"animals_bred",     "Вирощено тварин"},
+            {"sleeps",           "Ночей у ліжку"},
+            {"chests_opened",    "Відкрито скринь"},
+            {"crafted",          "Скрафчено предметів"},
+            {"enchanted",        "Зачаровано предметів"}
+    };
+
+    private static final List<String> DEFAULT_PINNED_STATS = List.of(
+            "playtime", "advancements", "blocks_broken", "elytra", "diamonds"
+    );
 
     private static final Map<String, String> UK_LANG = new HashMap<>();
     private static final Map<Integer, Integer> EXACT_CHAR_WIDTHS = new HashMap<>();
+    private static final Map<Integer, Integer> HEADER_SANS_WIDTHS = new HashMap<>();
+    private static final Map<Integer, Integer> HEADER_BOOK_WIDTHS = new HashMap<>();
+    private static final Map<Integer, Integer> TITLE_SANS_WIDTHS = new HashMap<>();
+    private static final Map<Integer, Integer> TITLE_BOOK_WIDTHS = new HashMap<>();
+    private static final Map<String, ItemGlyph> ITEM_GLYPHS = new HashMap<>();
+    private static final Map<Integer, Integer> ITEM_GLYPH_ADV_BY_CHAR = new HashMap<>();
 
     static {
-        // Load merged vanilla + BACAP Ukrainian translations so advancement titles have 0.0px width error
+        Gson gson = new Gson();
         try (InputStream in = ProfileDialog.class.getClassLoader().getResourceAsStream("lhtrk_profile_uk_ua.json")) {
             if (in != null) {
-                Map<String, String> loaded = new Gson().fromJson(
+                Map<String, String> loaded = gson.fromJson(
                         new InputStreamReader(in, StandardCharsets.UTF_8),
                         new TypeToken<Map<String, String>>() {}.getType()
                 );
+                if (loaded != null) UK_LANG.putAll(loaded);
+            }
+        } catch (Exception ignored) {
+        }
+
+        try (InputStream in = ProfileDialog.class.getClassLoader().getResourceAsStream("lhtrk_profile_font_widths.json")) {
+            if (in != null) {
+                Map<String, Map<String, Integer>> loaded = gson.fromJson(
+                        new InputStreamReader(in, StandardCharsets.UTF_8),
+                        new TypeToken<Map<String, Map<String, Integer>>>() {}.getType()
+                );
                 if (loaded != null) {
-                    UK_LANG.putAll(loaded);
+                    if (loaded.get("sans") != null) loaded.get("sans").forEach((k, v) -> HEADER_SANS_WIDTHS.put(Integer.parseInt(k), v));
+                    if (loaded.get("book") != null) loaded.get("book").forEach((k, v) -> HEADER_BOOK_WIDTHS.put(Integer.parseInt(k), v));
+                    if (loaded.get("title_sans") != null) loaded.get("title_sans").forEach((k, v) -> TITLE_SANS_WIDTHS.put(Integer.parseInt(k), v));
+                    if (loaded.get("title_book") != null) loaded.get("title_book").forEach((k, v) -> TITLE_BOOK_WIDTHS.put(Integer.parseInt(k), v));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        try (InputStream in = ProfileDialog.class.getClassLoader().getResourceAsStream("lhtrk_profile_item_glyphs.json")) {
+            if (in != null) {
+                Map<String, ItemGlyph> loaded = gson.fromJson(
+                        new InputStreamReader(in, StandardCharsets.UTF_8),
+                        new TypeToken<Map<String, ItemGlyph>>() {}.getType()
+                );
+                if (loaded != null) {
+                    for (var e : loaded.entrySet()) {
+                        ItemGlyph raw = e.getValue();
+                        if (raw != null && raw.ch() != null && !raw.ch().isEmpty()) {
+                            // Scale 16px advance to 22px height: floor(0.5 + actualW16 * 22/16) + 1
+                            int adv22 = (int) Math.floor(0.5 + Math.max(1, raw.adv() - 1) * (22.0 / 16.0)) + 1;
+                            ItemGlyph scaled = new ItemGlyph(raw.ch(), adv22);
+                            ITEM_GLYPHS.put(e.getKey(), scaled);
+                            ITEM_GLYPH_ADV_BY_CHAR.put((int) raw.ch().charAt(0), adv22);
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -201,7 +350,15 @@ public final class ProfileDialog {
                 0x25B6, 11, 0x25C9, 11, 0x25C7, 10, 0x263E, 11, 0x26A0, 11, 0x231A, 11,
                 // 10 New Badge-style 16x16 profile icons (\uE150..\uE159 -> height 10 -> exact 11px advance!)
                 0xE150, 11, 0xE151, 11, 0xE152, 11, 0xE153, 11, 0xE154, 11,
-                0xE155, 11, 0xE156, 11, 0xE157, 11, 0xE158, 11, 0xE159, 11
+                0xE155, 11, 0xE156, 11, 0xE157, 11, 0xE158, 11, 0xE159, 11,
+                // Advancement & Badge frames (32x32 -> adv 33px) + RP Bio (\uE15E -> 11px)
+                0xE15B, 33, 0xE15C, 33, 0xE15D, 33, 0xE15E, 11, 0xE15F, 33,
+                // 10 Custom 22x22 Badge Icons (\uE160..\uE169 -> adv 23px)
+                0xE160, 23, 0xE161, 23, 0xE162, 23, 0xE163, 23, 0xE164, 23,
+                0xE165, 23, 0xE166, 23, 0xE167, 23, 0xE168, 23, 0xE169, 23,
+                // Bigger Header Icons (\uE170..\uE177 -> 13px -> adv 14px) + Big Title Icon (\uE178 -> 16px -> adv 17px)
+                0xE170, 14, 0xE171, 14, 0xE172, 14, 0xE173, 14,
+                0xE174, 14, 0xE175, 14, 0xE176, 14, 0xE177, 14, 0xE178, 17
         };
         for (int i = 0; i < pairs.length; i += 2) {
             EXACT_CHAR_WIDTHS.put(pairs[i], pairs[i + 1]);
@@ -215,31 +372,42 @@ public final class ProfileDialog {
         if (data == null || data.theme == null) return THEME_DARK;
         return switch (data.theme) {
             case "light" -> THEME_LIGHT;
+            case "midnight" -> THEME_MIDNIGHT;
             case "book" -> THEME_BOOK;
+            case "grimoire" -> THEME_GRIMOIRE;
             default -> THEME_DARK;
         };
     }
 
     /**
-     * Ensures the player's chosen accent color applies to ALL block headers while remaining
-     * crisp and legible on warm milk ('light') and parchment ('book') backgrounds.
+     * Parses primary RGB color from either "#RRGGBB" or "grad:#HEX1-#HEX2".
      */
-    private static int headerAccentOf(ProfileStorage.ProfileData data, ThemeSpec theme) {
-        int raw = parseColor(data.accentColor, 0xEF7FAA);
-        if (!theme.lightBg()) {
-            return raw;
+    private static int primaryAccentRgb(String spec) {
+        if (spec == null || spec.isEmpty()) return 0xEF7FAA;
+        if (spec.startsWith("grad:") && spec.contains("-")) {
+            String first = spec.substring(5, spec.indexOf('-'));
+            return parseColor(first, 0xEF7FAA);
         }
-        int r = (raw >> 16) & 0xFF;
-        int g = (raw >> 8) & 0xFF;
-        int b = raw & 0xFF;
+        return parseColor(spec, 0xEF7FAA);
+    }
+
+    private static int adjustForThemeBg(int rgb, ThemeSpec theme) {
+        if (!theme.lightBg()) return rgb;
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
         double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-        if (lum > 0.48) {
-            double factor = 0.46 / lum;
+        if (lum > 0.46) {
+            double factor = 0.44 / lum;
             r = Math.max(0, Math.min(255, (int) (r * factor)));
             g = Math.max(0, Math.min(255, (int) (g * factor)));
             b = Math.max(0, Math.min(255, (int) (b * factor)));
         }
         return (r << 16) | (g << 8) | b;
+    }
+
+    private static int headerAccentOf(ProfileStorage.ProfileData data, ThemeSpec theme) {
+        return adjustForThemeBg(primaryAccentRgb(data.accentColor), theme);
     }
 
     // ==================== ACTION ROUTER ====================
@@ -261,6 +429,76 @@ public final class ProfileDialog {
         switch (action) {
             case "open" -> openProfile(viewer, target);
             case "stats" -> openStatsDialog(viewer, target);
+            case "stats_pin" -> {
+                if (isOwner) openPinStatsDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
+            }
+            case "stats_pin_toggle" -> {
+                if (!isOwner) return;
+                String key = tag.getStringOr("stat", "");
+                int page = Math.max(0, tag.getIntOr("page", 0));
+                if (!key.isEmpty()) {
+                    if (target.pinnedStats.contains(key)) {
+                        target.pinnedStats.remove(key);
+                        ProfileStorage.save(target);
+                    } else if (target.pinnedStats.size() < MAX_PINNED_STATS) {
+                        target.pinnedStats.add(key);
+                        ProfileStorage.save(target);
+                    } else {
+                        viewer.sendSystemMessage(Component.literal("◇ Максимум " + MAX_PINNED_STATS + "/" + MAX_PINNED_STATS + " закріплених пунктів статистики.").withColor(0xFEE440));
+                    }
+                }
+                openPinStatsDialog(viewer, target, page);
+            }
+            case "stats_pin_reset" -> {
+                if (!isOwner) return;
+                target.pinnedStats.clear();
+                ProfileStorage.save(target);
+                openPinStatsDialog(viewer, target, 0);
+            }
+            case "theme_picker" -> {
+                if (isOwner) openThemePicker(viewer, target);
+            }
+            case "theme_set" -> {
+                if (!isOwner) return;
+                String newTheme = tag.getStringOr("theme", target.theme);
+                if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("midnight")
+                        || newTheme.equals("book") || newTheme.equals("grimoire")) {
+                    target.theme = newTheme;
+                    ProfileStorage.save(target);
+                }
+                openThemePicker(viewer, target);
+            }
+            case "accent_picker" -> {
+                if (isOwner) openAccentPicker(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
+            }
+            case "accent_set" -> {
+                if (!isOwner) return;
+                String newAcc = tag.getStringOr("accent", target.accentColor);
+                int page = Math.max(0, tag.getIntOr("page", 0));
+                if (isValidAccent(newAcc)) {
+                    target.accentColor = newAcc;
+                    ProfileStorage.save(target);
+                }
+                openAccentPicker(viewer, target, page);
+            }
+            case "rp_bio" -> openRpBioDialog(viewer, target);
+            case "rp_bio_edit" -> {
+                if (isOwner) openEditRpBioDialog(viewer, target);
+            }
+            case "rp_bio_save" -> {
+                if (!isOwner) return;
+                target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 800);
+                ProfileStorage.save(target);
+                viewer.sendSystemMessage(Component.literal("✦ РП біографію оновлено!").withColor(0xEF7FAA));
+                openRpBioDialog(viewer, target);
+            }
+            case "rp_bio_reset" -> {
+                if (!isOwner) return;
+                target.rpBio = "";
+                ProfileStorage.save(target);
+                viewer.sendSystemMessage(Component.literal("✦ РП біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
+                openRpBioDialog(viewer, target);
+            }
             case "wall" -> openWallDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             case "wall_write" -> {
                 long rem = ProfileStorage.getRemainingWallCooldownMs(target, viewer.getUUID());
@@ -304,15 +542,9 @@ public final class ProfileDialog {
             case "edit_save" -> {
                 if (!isOwner) return;
                 String bio = sanitizeMultiline(tag.getStringOr("bio", ""), 200);
-                String accent = tag.getStringOr("accent", target.accentColor);
-                String newTheme = tag.getStringOr("theme", target.theme);
                 String newAvatarUrl = tag.getStringOr("avatar_url", "").trim();
 
                 target.bio = bio;
-                if (isValidHex(accent)) target.accentColor = accent;
-                if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("book")) {
-                    target.theme = newTheme;
-                }
                 ProfileStorage.save(target);
 
                 String oldUrl = target.avatarUrl != null ? target.avatarUrl : "";
@@ -390,6 +622,12 @@ public final class ProfileDialog {
                 }
                 openBadgeShowcasePicker(viewer, target);
             }
+            case "badge_clear" -> {
+                if (!isOwner) return;
+                target.showcaseBadges.clear();
+                ProfileStorage.save(target);
+                openBadgeShowcasePicker(viewer, target);
+            }
             case "mod_clearbio" -> {
                 if (!isStaff) return;
                 target.bio = "";
@@ -411,8 +649,8 @@ public final class ProfileDialog {
         AvatarManager.ensureSkinAvatarAsync(data, targetOnline);
 
         ThemeSpec theme = themeOf(data);
-        int rawAccent = parseColor(data.accentColor, 0xEF7FAA);
-        int hdrAccent = headerAccentOf(data, theme);
+        int rawAccent = primaryAccentRgb(data.accentColor);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
         boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
         boolean isStaff = LhtrkAccessMod.hasStaffAccess(viewer.createCommandSourceStack());
 
@@ -437,35 +675,31 @@ public final class ProfileDialog {
         // Build exact 34-line 2-column grid (380px wide)
         MutableComponent[] rows = new MutableComponent[34];
 
-        // Line 0: Pure-space anchor for Left Info Card (X=0, 156x213) + 256x256 HD Avatar (X=14) + Right Ach Showcase Card (X=162, 218x87)
+        // Line 0: Pure-space anchor for Left Info Card (X=0, 156x210) + 256x256 HD Avatar (X=14) + Right Ach Showcase Card (X=162, 218x84)
         char achCardChar = showcasedAdvs.isEmpty() ? theme.cardShEmpty() : theme.cardShFull();
         rows[0] = buildTopAnchorLine(theme.cardInfo(), achCardChar, avatarLayers);
 
-        // Line 1: Right Card 1 Header ("шапка") -> Вітрина досягнень (in accent color!)
+        // Line 1: Right Card 1 Header ("шапка") -> Вітрина досягнень (bigger 13px icon + 12px bold header font!)
         rows[1] = rightLeftLine(RIGHT_HDR_X,
-                iconPrefix(ICON_TROPHY)
-                        .append(styledText(" Вітрина досягнень ", theme, hdrAccent, true, false))
+                iconPrefix(ICON_HDR_TROPHY)
+                        .append(headerText(" Вітрина досягнень ", theme, accSpec))
                         .append(styledText("(" + showcasedAdvs.size() + "/" + MAX_SHOWCASE + ")", theme, theme.secondaryText(), false, false)));
         rows[2] = blankGridLine();
 
-        // Lines 3..8: Right Card 1 Body (Left column occupied by 256x256 avatar)
+        // Lines 3..8: Right Card 1 Body (Empty: skeleton slots + bottom caption; Filled: icons ONLY, zero text below!)
         if (showcasedAdvs.isEmpty()) {
-            String l1 = isOwner ? "Порожньо — обери ачівки" : "Немає виставлених досягнень";
-            rows[3] = rightCenteredLine(styledText(l1, theme, theme.mutedText(), false, true));
-            rows[4] = isOwner
-                    ? rightCenteredLine(styledText("кнопкою «Вітрина ачівок»", theme, theme.mutedText(), false, true))
-                    : blankGridLine();
+            String hint = isOwner ? "Обери ачівки кнопкою «Вітрина ачівок»" : "Немає виставлених досягнень";
+            rows[3] = blankGridLine();
+            rows[4] = blankGridLine();
             rows[5] = blankGridLine();
             rows[6] = blankGridLine();
-            rows[7] = blankGridLine();
+            rows[7] = rightCenteredLine(styledText(trimToPixels(hint, 204, false), theme, theme.mutedText(), false, true));
             rows[8] = blankGridLine();
         } else {
             rows[3] = blankGridLine();
-            rows[4] = rightCenteredLine(buildShowcaseAdvRow(showcasedAdvs, 0, Math.min(2, showcasedAdvs.size()), theme));
-            rows[5] = blankGridLine();
-            rows[6] = showcasedAdvs.size() > 2
-                    ? rightCenteredLine(buildShowcaseAdvRow(showcasedAdvs, 2, showcasedAdvs.size(), theme))
-                    : blankGridLine();
+            rows[4] = blankGridLine();
+            rows[5] = rightCenteredLine(buildShowcaseAdvIcons(showcasedAdvs, theme));
+            rows[6] = blankGridLine();
             rows[7] = blankGridLine();
             rows[8] = blankGridLine();
         }
@@ -475,32 +709,27 @@ public final class ProfileDialog {
         char badgeCardChar = showcasedBadges.isEmpty() ? theme.cardShEmpty() : theme.cardShFull();
         rows[10] = rightCardAnchorLine(badgeCardChar);
 
-        // Line 11: Right Card 2 Header ("шапка") -> Вітрина бейджів (in accent color!)
+        // Line 11: Right Card 2 Header ("шапка") -> Вітрина бейджів (bigger 13px icon + 12px bold header font!)
         rows[11] = rightLeftLine(RIGHT_HDR_X,
-                iconPrefix(ICON_MEDAL)
-                        .append(styledText(" Вітрина бейджів ", theme, hdrAccent, true, false))
+                iconPrefix(ICON_HDR_MEDAL)
+                        .append(headerText(" Вітрина бейджів ", theme, accSpec))
                         .append(styledText("(" + showcasedBadges.size() + "/" + MAX_SHOWCASE + ")", theme, theme.secondaryText(), false, false)));
         rows[12] = blankGridLine();
 
-        // Lines 13..15: Right Card 2 upper body (Left column finishes avatar at Y=138 + 6px air)
+        // Lines 13..15: Right Card 2 Body (Empty: skeleton slots only; Filled: 5 big centered badge icons on line 14!)
         if (showcasedBadges.isEmpty()) {
-            if (isOwner && !data.customBadges.isEmpty()) {
-                rows[13] = rightCenteredLine(styledText("Обери видані бейджі", theme, theme.mutedText(), false, true));
-                rows[14] = rightCenteredLine(styledText("кнопкою «Вітрина бейджів»", theme, theme.mutedText(), false, true));
-            } else {
-                rows[13] = rightCenteredLine(styledText("Особливі бейджі ще не отримано", theme, theme.mutedText(), false, true));
-                rows[14] = blankGridLine();
-            }
+            rows[13] = blankGridLine();
+            rows[14] = blankGridLine();
             rows[15] = blankGridLine();
         } else {
             rows[13] = blankGridLine();
-            rows[14] = rightCenteredLine(buildShowcaseBadgeRow(showcasedBadges, 0, Math.min(2, showcasedBadges.size()), theme));
+            rows[14] = rightCenteredLine(buildShowcaseBadgeIcons(showcasedBadges, theme));
             rows[15] = blankGridLine();
         }
 
-        // Line 16: Left Player Name (below 256x256 avatar!) + Right Card 2 lower row
+        // Line 16: Left Player Name (cleanly below 256x256 avatar — ZERO overlap!)
         String displayName = trimToPixels(data.name, 134, true);
-        MutableComponent leftName = styledText(displayName, theme, hdrAccent, true, false);
+        MutableComponent leftName = headerText(displayName, theme, accSpec);
         if (data.title != null && !data.title.isEmpty()) {
             int remPx = 136 - exactPixelWidth(leftName) - 8;
             if (remPx >= 24) {
@@ -508,28 +737,34 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x9A6B16 : 0xFEE440, false, false));
             }
         }
-        MutableComponent rightLine16 = (!showcasedBadges.isEmpty() && showcasedBadges.size() > 2)
-                ? buildShowcaseBadgeRow(showcasedBadges, 2, showcasedBadges.size(), theme)
-                : null;
-        rows[16] = twoColLineRightCentered(LEFT_PAD, leftName, rightLine16);
+        rows[16] = twoColLine(LEFT_PAD, leftName, RIGHT_HDR_X, null);
 
-        // Line 17: Left Online Status & World
+        // Line 17: Left Online Status & World + Right Card 2 bottom caption (7 lines below card start -> cleanly BELOW 32x32 skeleton slots!)
         MutableComponent leftStatus = Component.empty();
         if (targetOnline != null) {
             if (LhtrkAfkMod.isAfk(targetOnline)) {
-                leftStatus.append(styledText("● AFK", theme, theme.secondaryText(), false, false));
+                leftStatus.append(styledText("● AFK ", theme, theme.secondaryText(), false, false));
             } else {
-                leftStatus.append(styledText("● У грі", theme, theme.onlineColor(), false, false));
+                leftStatus.append(styledText("● У грі ", theme, theme.onlineColor(), false, false));
             }
-            String wLbl = worldLabel(targetOnline.level().dimension().identifier().toString());
-            leftStatus.append(styledText(" • " + trimToPixels(wLbl, 84, false), theme, theme.secondaryText(), false, false));
+            String dimId = targetOnline.level().dimension().identifier().toString();
+            String wLbl = worldLabel(dimId);
+            leftStatus.append(iconPrefix(worldIcon(dimId)))
+                    .append(styledText(" " + trimToPixels(wLbl, 74, false), theme, theme.secondaryText(), false, false));
         } else {
             leftStatus.append(styledText("○ Офлайн", theme, theme.mutedText(), false, false));
             if (data.lastSeenMs > 0) {
                 leftStatus.append(styledText(" • " + DATE_TIME.format(Instant.ofEpochMilli(data.lastSeenMs)), theme, theme.mutedText(), false, false));
             }
         }
-        rows[17] = twoColLine(LEFT_PAD, leftStatus, RIGHT_HDR_X, null);
+        MutableComponent rightLine17 = null;
+        if (showcasedBadges.isEmpty()) {
+            String bHint = (isOwner && !data.customBadges.isEmpty())
+                    ? "Обери бейджі кнопкою «Вітрина бейджів»"
+                    : "Особливі бейджі ще не отримано";
+            rightLine17 = styledText(trimToPixels(bHint, 204, false), theme, theme.mutedText(), false, true);
+        }
+        rows[17] = twoColLineRightCentered(LEFT_PAD, leftStatus, rightLine17);
 
         // Line 18: Left Role Badge
         MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role))
@@ -542,19 +777,18 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x8F5E0A : 0xFEE440, false, false));
         rows[19] = twoColLine(LEFT_PAD, leftTime, RIGHT_HDR_X, null);
 
-        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x114) overlay + Left Advancements (clean text only, no bar!)
-        MutableComponent leftAdv = iconPrefix(ICON_STAR)
+        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x114) overlay + Left Advancements (yellow star aligned with 11px icons!)
+        MutableComponent leftAdv = noShadowShift(1)
+                .append(styledText("★", theme, theme.lightBg() ? 0xB47B00 : 0xFEE440, false, false))
+                .append(noShadowShift(2))
                 .append(styledText(" " + data.stats.advancements + " ачівок", theme, theme.lightBg() ? 0xB83B6A : 0xEF7FAA, false, false));
         rows[20] = rightCardOverlayWithLeft(theme.cardWall(), LEFT_PAD, leftAdv);
 
-        // Line 21: Left First Joined Date + Right Card 3 Header ("шапка": Стіна профілю strictly aligned left!)
-        MutableComponent leftJoined = data.firstJoinedMs > 0
-                ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
-                : null;
-        MutableComponent wallHdr = iconPrefix(ICON_WALL)
-                .append(styledText(" Стіна профілю ", theme, hdrAccent, true, false))
+        // Line 21: Clean vertical breathing room on Left (separates stats from join date!) + Right Card 3 Header
+        MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
+                .append(headerText(" Стіна профілю ", theme, accSpec))
                 .append(styledText("(" + data.wall.size() + ")", theme, theme.secondaryText(), false, false));
-        rows[21] = twoColLine(LEFT_PAD, leftJoined, RIGHT_HDR_X, wallHdr);
+        rows[21] = twoColLine(LEFT_PAD, null, RIGHT_HDR_X, wallHdr);
 
         // Prepare up to 3 Wall Comments + their 64x64->20x20 GUI px mini-avatars!
         MutableComponent[] wallTop = new MutableComponent[3];
@@ -570,14 +804,17 @@ public final class ProfileDialog {
                 ProfileStorage.WallComment c = data.wall.get(i);
                 wallAvatars[i] = AvatarManager.getOrBuildWallMiniAvatarLayers(c, rawAccent);
                 String auth = trimToPixels(c.authorName, 84, true);
-                wallTop[i] = styledText(auth, theme, hdrAccent, true, false)
+                wallTop[i] = headerText(auth, theme, accSpec)
                         .append(styledText(" • " + DATE_TIME.format(Instant.ofEpochMilli(c.timestampMs)), theme, theme.mutedText(), false, false));
                 wallBot[i] = styledText("«" + trimToPixels(c.text, 160, false) + "»", theme, theme.primaryText(), false, false);
             }
         }
 
-        // Line 22: Bottom padding inside Left Card 1 + Right Wall Mini-Avatar #1 (drawn at Y=208..228 inside Box #1!)
-        rows[22] = withWallMiniAvatar(blankGridLine(), wallAvatars[0]);
+        // Line 22: Left First Joined Date (cleanly separated at bottom of Left Card 1!) + Right Wall Mini-Avatar #1
+        MutableComponent leftJoined = data.firstJoinedMs > 0
+                ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
+                : null;
+        rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftJoined, RIGHT_HDR_X, null), wallAvatars[0]);
 
         // Line 23: Left 6px gap + Right Wall Comment #1 top
         rows[23] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallTop[0]);
@@ -585,9 +822,9 @@ public final class ProfileDialog {
         // Line 24: Left Card 2 (Про себе, X=0, 156x78) overlay + Right Wall Comment #1 bottom
         rows[24] = leftCardOverlayWithRight(theme.cardBio(), RIGHT_NOTE_X, wallBot[0]);
 
-        // Line 25: Left Card 2 Header ("шапка": Про себе) + Right Wall Mini-Avatar #2 (drawn at Y=235..255 inside Box #2!)
-        MutableComponent bioHdr = iconPrefix(ICON_BIO)
-                .append(styledText(" Про себе", theme, hdrAccent, true, false));
+        // Line 25: Left Card 2 Header ("шапка": Про себе) + Right Wall Mini-Avatar #2
+        MutableComponent bioHdr = iconPrefix(ICON_HDR_BIO)
+                .append(headerText(" Про себе", theme, accSpec));
         rows[25] = withWallMiniAvatar(twoColLine(BIO_PAD, bioHdr, RIGHT_NOTE_X, null), wallAvatars[1]);
 
         // Line 26: Left space below bio header + Right Wall Comment #2 top
@@ -619,10 +856,11 @@ public final class ProfileDialog {
         }
         List<DialogBody> body = List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH));
 
-        // Bottom Action Buttons (189 + 2 + 189 = 380px exact width!)
+        // Bottom Action Buttons (189 + 2 + 189 = 380px exact width! Owner: 8 btns = 4 exact rows of 2!)
         int bCol = theme.btnTextPrimary();
         List<ActionButton> actions = new ArrayList<>();
         actions.add(styledBtn189(theme, ICON_STATS, "Статистика", bCol, "stats", targetTag(data.uuid)));
+        actions.add(styledBtn189(theme, ICON_RPBIO, "РП біо", bCol, "rp_bio", targetTag(data.uuid)));
         actions.add(styledBtn189(theme, ICON_WALL, "Стіна (" + data.wall.size() + ")", bCol, "wall", targetTag(data.uuid)));
         actions.add(styledBtn189(theme, ICON_PEN, "Написати на стіні", bCol, "wall_write", targetTag(data.uuid)));
 
@@ -635,9 +873,50 @@ public final class ProfileDialog {
         }
 
         WindowKind mainKind = isOwner ? WindowKind.MAIN : WindowKind.VISITOR;
-        MutableComponent cleanTitle = iconPrefix(ICON_PROFILE)
-                .append(styledText(" Профіль • " + data.name, theme, hdrAccent, true, false));
+        MutableComponent cleanTitle = iconPrefix(ICON_TITLE_PROFILE)
+                .append(titleText(" Профіль • " + data.name, theme, accSpec));
         showDialog(viewer, withOuterWindow(cleanTitle, theme, mainKind), body, List.of(), actions, 2, styledCloseBtn189(theme));
+    }
+
+    private static MutableComponent titleText(String text, ThemeSpec theme, String accentSpec) {
+        return styledFontText(text, theme, accentSpec, theme.titleFont());
+    }
+
+    private static MutableComponent headerText(String text, ThemeSpec theme, String accentSpec) {
+        return styledFontText(text, theme, accentSpec, theme.headerFont());
+    }
+
+    private static MutableComponent styledFontText(String text, ThemeSpec theme, String accentSpec, FontDescription font) {
+        if (accentSpec != null && accentSpec.startsWith("grad:") && accentSpec.contains("-")) {
+            int dash = accentSpec.indexOf('-');
+            int c1 = adjustForThemeBg(parseColor(accentSpec.substring(5, dash), 0xEF7FAA), theme);
+            int c2 = adjustForThemeBg(parseColor(accentSpec.substring(dash + 1), 0xFEE440), theme);
+            int r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+            int r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF;
+            MutableComponent out = Component.empty();
+            int len = text.length();
+            for (int i = 0; i < len; i++) {
+                double t = len <= 1 ? 0.0 : (double) i / (len - 1);
+                int r = (int) Math.round(r1 + (r2 - r1) * t);
+                int g = (int) Math.round(g1 + (g2 - g1) * t);
+                int b = (int) Math.round(b1 + (b2 - b1) * t);
+                Style st = Style.EMPTY.withColor((r << 16) | (g << 8) | b).withFont(font);
+                if (theme.lightBg()) st = st.withoutShadow();
+                out.append(Component.literal(String.valueOf(text.charAt(i))).setStyle(st));
+            }
+            return out;
+        }
+        Style st = Style.EMPTY.withColor(adjustForThemeBg(primaryAccentRgb(accentSpec), theme)).withFont(font);
+        if (theme.lightBg()) st = st.withoutShadow();
+        return Component.literal(text).setStyle(st);
+    }
+
+    private static MutableComponent headerText(String text, ThemeSpec theme, int color) {
+        Style st = Style.EMPTY.withColor(color).withFont(theme.headerFont());
+        if (theme.lightBg()) {
+            st = st.withoutShadow();
+        }
+        return Component.literal(text).setStyle(st);
     }
 
     private static MutableComponent styledText(String text, ThemeSpec theme, int color, boolean bold, boolean italic) {
@@ -764,53 +1043,88 @@ public final class ProfileDialog {
         return bar;
     }
 
-    private static MutableComponent buildShowcaseAdvRow(List<AdvancementHolder> list, int from, int to, ThemeSpec theme) {
+    private static MutableComponent buildShowcaseAdvIcons(List<AdvancementHolder> list, ThemeSpec theme) {
         MutableComponent row = Component.empty();
-        int count = to - from;
-        int maxPillTextPx = count >= 2 ? 78 : 178;
-        for (int i = from; i < to; i++) {
-            if (i > from) row.append(Component.literal("  "));
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) {
+                row.append(noShadowShift(7)); // 5 * 33 + 4 * 7 = 193px -> dead-centered in 218px!
+            }
             DisplayInfo disp = list.get(i).value().display().get();
-            int color = switch (disp.type()) {
-                case CHALLENGE -> theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-                case GOAL -> theme.lightBg() ? 0x0369A1 : 0x38BDF8;
-                case TASK -> theme.lightBg() ? 0x15803D : 0x4ADE80;
+            String frameGlyph = switch (disp.type()) {
+                case CHALLENGE -> ICON_ADV_CHALLENGE;
+                case GOAL -> ICON_ADV_GOAL;
+                case TASK -> ICON_ADV_TASK;
             };
-            String mark = switch (disp.type()) {
-                case CHALLENGE -> "★ ";
-                case GOAL -> "◆ ";
-                case TASK -> "▸ ";
+            String typeLabel = switch (disp.type()) {
+                case CHALLENGE -> "Виклик";
+                case GOAL -> "Ціль";
+                case TASK -> "Завдання";
+            };
+            int hoverColor = switch (disp.type()) {
+                case CHALLENGE -> 0xC77DFF;
+                case GOAL -> 0x38BDF8;
+                case TASK -> 0x4ADE80;
             };
             String ukTitle = resolveUkrainian(disp.title());
             String ukDesc = resolveUkrainian(disp.description());
-            String shown = trimToPixels(ukTitle, maxPillTextPx, true);
-            Component hover = Component.literal(ukTitle).withStyle(s -> s.withColor(color).withBold(true))
-                    .append(Component.literal("\n" + ukDesc).withColor(0xCBD5E1));
-            Style pillStyle = Style.EMPTY.withColor(color).withBold(true).withHoverEvent(new HoverEvent.ShowText(hover));
-            if (theme.lightBg()) pillStyle = pillStyle.withoutShadow();
-            MutableComponent pill = Component.literal("[" + mark + shown + "]").setStyle(pillStyle);
-            row.append(pill);
+            Component hover = Component.literal(ukTitle).withStyle(s -> s.withColor(hoverColor).withBold(true))
+                    .append(Component.literal("  •  " + typeLabel).withColor(0x94A3B8))
+                    .append(Component.literal("\n" + ukDesc).withColor(0xE2E8F0));
+
+            String itemId = BuiltInRegistries.ITEM.getKey(disp.icon().item().value()).toString();
+            ItemGlyph ig = ITEM_GLYPHS.get(itemId);
+            StringBuilder slotSeq = new StringBuilder();
+            slotSeq.append(frameGlyph); // 32x32 frame -> advances +33px
+            if (ig != null) {
+                int drawnW = Math.max(1, ig.adv() - 1);
+                int offX = 5 + (22 - drawnW) / 2;
+                slotSeq.append(pxShift(-(33 - offX)));
+                slotSeq.append(ig.ch());
+                slotSeq.append(pxShift(33 - (offX + ig.adv())));
+            } else {
+                slotSeq.append(pxShift(-23)).append(ICON_HDR_TROPHY).append(pxShift(9));
+            }
+            Style slotStyle = Style.EMPTY.withColor(0xFFFFFF).withoutShadow()
+                    .withHoverEvent(new HoverEvent.ShowText(hover));
+            row.append(Component.literal(slotSeq.toString()).setStyle(slotStyle));
         }
         return row;
     }
 
-    private static MutableComponent buildShowcaseBadgeRow(List<ProfileStorage.BadgeDef> list, int from, int to, ThemeSpec theme) {
+    private static MutableComponent buildShowcaseBadgeIcons(List<ProfileStorage.BadgeDef> list, ThemeSpec theme) {
         MutableComponent row = Component.empty();
-        int count = to - from;
-        int maxBadgePx = count >= 2 ? 86 : 186;
-        for (int i = from; i < to; i++) {
-            if (i > from) row.append(Component.literal("  "));
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) {
+                row.append(noShadowShift(7)); // 5 * 33 + 4 * 7 = 193px -> dead-centered in 218px!
+            }
             ProfileStorage.BadgeDef b = list.get(i);
             int rawCol = parseColor(b.color, 0xFEE440);
-            int color = theme.lightBg() ? clampForLightBg(rawCol) : rawCol;
             String cleanName = stripUnsupportedEmoji(b.name);
-            String shown = trimToPixels(cleanName, maxBadgePx, true);
-            Component hover = Component.literal(b.name).withStyle(s -> s.withColor(rawCol).withBold(true))
-                    .append(Component.literal("\n" + b.description).withColor(0xCBD5E1));
-            Style pillStyle = Style.EMPTY.withColor(color).withBold(true).withHoverEvent(new HoverEvent.ShowText(hover));
-            if (theme.lightBg()) pillStyle = pillStyle.withoutShadow();
-            MutableComponent pill = Component.literal("[" + shown + "]").setStyle(pillStyle);
-            row.append(pill);
+            Component hover = Component.literal(cleanName).withStyle(s -> s.withColor(rawCol).withBold(true))
+                    .append(Component.literal("  •  Особливий бейдж").withColor(0x94A3B8))
+                    .append(Component.literal("\n" + b.description).withColor(0xE2E8F0));
+
+            String customGlyph = BADGE_ICON_GLYPHS.get(b.iconItem);
+            if (customGlyph == null) {
+                customGlyph = BADGE_ICON_GLYPHS.get("badge:" + b.id);
+            }
+            ItemGlyph itemFallback = customGlyph == null ? ITEM_GLYPHS.get(b.iconItem) : null;
+
+            StringBuilder slotSeq = new StringBuilder();
+            slotSeq.append(ICON_BADGE_FRAME); // 32x32 frame -> advances +33px
+            if (customGlyph != null) {
+                // 22x22 badge icon (adv 23): center inside 32x32 frame at +5px!
+                slotSeq.append(pxShift(-28)).append(customGlyph).append(pxShift(5));
+            } else if (itemFallback != null) {
+                int drawnW = Math.max(1, itemFallback.adv() - 1);
+                int offX = 5 + (22 - drawnW) / 2;
+                slotSeq.append(pxShift(-(33 - offX))).append(itemFallback.ch()).append(pxShift(33 - (offX + itemFallback.adv())));
+            } else {
+                slotSeq.append(pxShift(-23)).append(ICON_HDR_MEDAL).append(pxShift(9));
+            }
+            Style slotStyle = Style.EMPTY.withColor(0xFFFFFF).withoutShadow()
+                    .withHoverEvent(new HoverEvent.ShowText(hover));
+            row.append(Component.literal(slotSeq.toString()).setStyle(slotStyle));
         }
         return row;
     }
@@ -843,8 +1157,9 @@ public final class ProfileDialog {
      */
     private static Component withOuterWindow(MutableComponent cleanTitle, ThemeSpec theme, WindowKind kind) {
         int titleW = exactPixelWidth(cleanTitle);
-        int dx = (titleW + 30) / 2 - OUTER_WIN_HALF; // 404 / 2 = 202
-        int pairAdv = 405; // 203 - 1 + 203
+        int halfW = theme.outerHalfW(); // 202 for light/dark (404px), 212 for book (424px with bookmark tabs!)
+        int dx = (titleW + 30) / 2 - halfW;
+        int pairAdv = halfW * 2 + 1;
         StringBuilder win = new StringBuilder();
         win.append(pxShift(dx));
         switch (kind) {
@@ -920,30 +1235,27 @@ public final class ProfileDialog {
 
     // ==================== THEMED SUB-MENUS ====================
 
-    private static void openStatsDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+    private static void openRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
         ThemeSpec theme = themeOf(data);
         int hdrAccent = headerAccentOf(data, theme);
-        ProfileStorage.StatsSnapshot s = data.stats;
+        boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
+        boolean usingDefault = (data.rpBio == null || data.rpBio.isBlank());
+        String text = usingDefault ? DEFAULT_RP_BIO : data.rpBio;
 
+        List<String> wrapped = wrapByPixels(text, 344, 15);
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(subLeftLine(iconPrefix("\u231A").append(Component.literal(" Награний час (без AFK)").withStyle(st -> st.withColor(hdrAccent).withBold(true)))));
-        lines.add(subLeftLine(Component.literal("   " + formatMinutes(s.playTimeMinutes)).withColor(theme.primaryText())));
+        lines.add(subLeftLine(iconPrefix(ICON_RPBIO).append(headerText(" Історія мандрівника", theme, hdrAccent))));
         lines.add(blankGridLine());
-
-        lines.add(subLeftLine(iconPrefix(ICON_STAR).append(Component.literal(" Досягнення").withStyle(st -> st.withColor(hdrAccent).withBold(true)))));
-        lines.add(subLeftLine(Component.literal("   Виконано: " + s.advancements + " / " + Math.max(s.advancements, s.totalAdvancements)).withColor(theme.primaryText())));
-        lines.add(blankGridLine());
-
-        lines.add(subLeftLine(iconPrefix(ICON_STATS).append(Component.literal(" Будівництво та видобуток").withStyle(st -> st.withColor(hdrAccent).withBold(true)))));
-        lines.add(subLeftLine(Component.literal("   Зламано: " + formatNum(s.blocksBroken) + "  •  Поставлено: " + formatNum(s.blocksPlaced)).withColor(theme.primaryText())));
-        lines.add(blankGridLine());
-
-        lines.add(subLeftLine(iconPrefix("\u2600").append(Component.literal(" Подорожі світами").withStyle(st -> st.withColor(hdrAccent).withBold(true)))));
-        lines.add(subLeftLine(Component.literal("   Пішки/біг: " + formatKm(s.walkMeters) + "  •  На елітрах: " + formatKm(s.elytraMeters)).withColor(theme.primaryText())));
-        lines.add(blankGridLine());
-
-        lines.add(subLeftLine(iconPrefix(ICON_TROPHY).append(Component.literal(" Бій та знахідки").withStyle(st -> st.withColor(hdrAccent).withBold(true)))));
-        lines.add(subLeftLine(Component.literal("   Мобів: " + formatNum(s.mobKills) + "  •  Смертей: " + formatNum(s.deaths) + "  •  Алмази: " + formatNum(s.diamondsMined) + "  •  Уламки: " + formatNum(s.debrisMined)).withColor(theme.primaryText())));
+        for (String line : wrapped) {
+            lines.add(subLeftLine(styledText(line, theme, theme.primaryText(), false, usingDefault)));
+        }
+        if (usingDefault) {
+            lines.add(blankGridLine());
+            String hint = isOwner
+                    ? "Це стандартна історія — ти можеш змінити її кнопкою нижче."
+                    : "Гравець ще не розкрив власні спогади.";
+            lines.add(subLeftLine(styledText(hint, theme, theme.mutedText(), false, true)));
+        }
 
         MutableComponent unified = Component.empty();
         for (int i = 0; i < lines.size(); i++) {
@@ -952,10 +1264,179 @@ public final class ProfileDialog {
         }
 
         List<ActionButton> actions = new ArrayList<>();
-        actions.add(styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid)));
+        if (isOwner) {
+            actions.add(styledBtn150(theme, ICON_PEN, "Редагувати РП біо", theme.btnTextPrimary(), "rp_bio_edit", targetTag(data.uuid)));
+        }
 
-        MutableComponent title = iconPrefix(ICON_STATS).append(Component.literal(" Статистика • " + data.name).withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, WindowKind.SUB), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" РП біо • " + data.name, theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
+    }
+
+    private static void openEditRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+        ThemeSpec theme = themeOf(data);
+        int hdrAccent = headerAccentOf(data, theme);
+        String current = (data.rpBio != null && !data.rpBio.isBlank()) ? data.rpBio : DEFAULT_RP_BIO;
+        if (current.length() > 800) current = current.substring(0, 800);
+
+        List<DialogBody> body = List.of(
+                new PlainMessage(styledText("Напиши передісторію свого персонажа на Маяку (до 800 символів). Якщо стерти текст — повернеться стандартна історія.", theme, theme.secondaryText(), false, false), 350)
+        );
+        List<Input> inputs = List.of(
+                new Input("rp_bio", new TextInput(
+                        310,
+                        headerText("РП біографія", theme, hdrAccent),
+                        true,
+                        current,
+                        800,
+                        Optional.of(new TextInput.MultilineOptions(Optional.of(6), Optional.of(108)))
+                ))
+        );
+        List<ActionButton> actions = List.of(
+                styledBtn150(theme, ICON_PEN, "Зберегти", theme.onlineColor(), "rp_bio_save", targetTag(data.uuid)),
+                styledBtn150(theme, ICON_CLOSE, "Скинути до стандартної", (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B, "rp_bio_reset", targetTag(data.uuid))
+        );
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до РП біо", theme.btnTextPrimary(), "rp_bio", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Редагування РП біо", theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, inputs, actions, 2, backFooter);
+    }
+
+    private static void openStatsDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+        ThemeSpec theme = themeOf(data);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
+        boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
+
+        List<String> pinned = (data.pinnedStats != null && !data.pinnedStats.isEmpty())
+                ? new ArrayList<>(data.pinnedStats)
+                : new ArrayList<>(DEFAULT_PINNED_STATS);
+
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(subLeftLine(iconPrefix(ICON_STAR).append(headerText(" Закріплена статистика", theme, accSpec))));
+        for (String key : pinned) {
+            lines.add(subLeftLine(
+                    styledText("  ★ ", theme, headerAccentOf(data, theme), false, false)
+                            .append(styledText(statLabel(key) + ": ", theme, theme.secondaryText(), false, false))
+                            .append(styledText(statValue(data.stats, key), theme, theme.primaryText(), true, false))
+            ));
+        }
+        lines.add(blankGridLine());
+        lines.add(subLeftLine(iconPrefix(ICON_STATS).append(headerText(" Уся інша статистика", theme, accSpec))));
+
+        List<String> rest = new ArrayList<>();
+        for (String[] def : ALL_STAT_DEFS) {
+            if (!pinned.contains(def[0])) {
+                rest.add(def[0]);
+            }
+        }
+        for (int i = 0; i < rest.size(); i += 2) {
+            String k1 = rest.get(i);
+            MutableComponent row = styledText("  " + statLabel(k1) + ": ", theme, theme.mutedText(), false, false)
+                    .append(styledText(statValue(data.stats, k1), theme, theme.primaryText(), false, false));
+            if (i + 1 < rest.size()) {
+                String k2 = rest.get(i + 1);
+                int curW = exactPixelWidth(row);
+                int pad = Math.max(8, 178 - curW);
+                row.append(noShadowShift(pad))
+                        .append(styledText(statLabel(k2) + ": ", theme, theme.mutedText(), false, false))
+                        .append(styledText(statValue(data.stats, k2), theme, theme.primaryText(), false, false));
+            }
+            lines.add(subLeftLine(row));
+        }
+
+        MutableComponent unified = Component.empty();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) unified.append(Component.literal("\n"));
+            unified.append(lines.get(i));
+        }
+
+        List<ActionButton> actions = new ArrayList<>();
+        if (isOwner) {
+            actions.add(styledBtn150(theme, ICON_STAR, "Закріпити (" + data.pinnedStats.size() + "/" + MAX_PINNED_STATS + ")", theme.btnTextPrimary(), "stats_pin", targetTag(data.uuid)));
+        }
+
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_STATS).append(headerText(" Статистика • " + data.name, theme, accSpec));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
+    }
+
+    private static void openPinStatsDialog(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
+        ThemeSpec theme = themeOf(data);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
+        int perPage = 12;
+        int totalPages = (ALL_STAT_DEFS.length + perPage - 1) / perPage;
+        int safePage = Math.min(Math.max(0, page), totalPages - 1);
+
+        List<DialogBody> body = List.of(
+                new PlainMessage(styledText("Обери до " + MAX_PINNED_STATS + " пунктів для закріплення зверху (" + data.pinnedStats.size() + "/" + MAX_PINNED_STATS + "):", theme, theme.primaryText(), false, false), 350)
+        );
+        List<ActionButton> actions = new ArrayList<>();
+        int start = safePage * perPage;
+        int end = Math.min(ALL_STAT_DEFS.length, start + perPage);
+        for (int i = start; i < end; i++) {
+            String key = ALL_STAT_DEFS[i][0];
+            String lbl = ALL_STAT_DEFS[i][1];
+            boolean sel = data.pinnedStats.contains(key);
+            CompoundTag t = targetTag(data.uuid);
+            t.putString("stat", key);
+            t.putInt("page", safePage);
+            actions.add(styledBtn150(theme, "", (sel ? "✔ " : "+ ") + lbl, sel ? theme.onlineColor() : theme.btnTextPrimary(), "stats_pin_toggle", t));
+        }
+        int navCol = theme.secondaryText();
+        if (safePage > 0) {
+            CompoundTag prev = targetTag(data.uuid);
+            prev.putInt("page", safePage - 1);
+            actions.add(styledBtn150(theme, "", "← Попередня (" + safePage + "/" + totalPages + ")", navCol, "stats_pin", prev));
+        }
+        if (safePage + 1 < totalPages) {
+            CompoundTag next = targetTag(data.uuid);
+            next.putInt("page", safePage + 1);
+            actions.add(styledBtn150(theme, "", "Наступна (" + (safePage + 2) + "/" + totalPages + ") →", navCol, "stats_pin", next));
+        }
+        if (!data.pinnedStats.isEmpty()) {
+            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            actions.add(styledBtn150(theme, ICON_CLOSE, "Скинути закріплення", delCol, "stats_pin_reset", targetTag(data.uuid)));
+        }
+
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до статистики", theme.btnTextPrimary(), "stats", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_STAR).append(headerText(" Закріплення (" + (safePage + 1) + "/" + totalPages + ")", theme, accSpec));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
+    }
+
+    private static String statLabel(String key) {
+        for (String[] d : ALL_STAT_DEFS) {
+            if (d[0].equals(key)) return d[1];
+        }
+        return key;
+    }
+
+    private static String statValue(ProfileStorage.StatsSnapshot s, String key) {
+        return switch (key) {
+            case "playtime" -> formatMinutes(s.playTimeMinutes);
+            case "advancements" -> s.advancements + " / " + Math.max(s.advancements, s.totalAdvancements);
+            case "blocks_broken" -> formatNum(s.blocksBroken);
+            case "blocks_placed" -> formatNum(s.blocksPlaced);
+            case "walk" -> formatKm(s.walkMeters);
+            case "elytra" -> formatKm(s.elytraMeters);
+            case "boat_swim" -> formatKm(s.boatSwimMeters);
+            case "horse_km" -> formatKm(s.horseMeters);
+            case "minecart_km" -> formatKm(s.minecartMeters);
+            case "mob_kills" -> formatNum(s.mobKills);
+            case "deaths" -> formatNum(s.deaths);
+            case "time_since_death" -> formatMinutes(s.timeSinceDeathMinutes);
+            case "diamonds" -> formatNum(s.diamondsMined);
+            case "debris" -> formatNum(s.debrisMined);
+            case "fish" -> formatNum(s.fishCaught);
+            case "trades" -> formatNum(s.villagerTrades);
+            case "jumps" -> formatNum(s.jumps);
+            case "damage_dealt" -> formatNum(s.damageDealt);
+            case "damage_taken" -> formatNum(s.damageTaken);
+            case "animals_bred" -> formatNum(s.animalsBred);
+            case "sleeps" -> formatNum(s.sleeps);
+            case "chests_opened" -> formatNum(s.chestsOpened);
+            case "crafted" -> formatNum(s.itemsCrafted);
+            case "enchanted" -> formatNum(s.itemsEnchanted);
+            default -> "0";
+        };
     }
 
     private static MutableComponent subLeftLine(MutableComponent content) {
@@ -988,10 +1469,14 @@ public final class ProfileDialog {
             actions.add(styledBtn(150, theme.btn150(), ICON_MEDAL, (sel ? "✔ " : "+ ") + cleanName,
                     sel ? theme.onlineColor() : theme.btnTextPrimary(), "badge_toggle", t, Optional.of(Component.literal(b.description))));
         }
-        actions.add(styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid)));
+        if (!data.showcaseBadges.isEmpty()) {
+            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            actions.add(styledBtn150(theme, ICON_CLOSE, "Очистити вітрину", delCol, "badge_clear", targetTag(data.uuid)));
+        }
 
-        MutableComponent title = iconPrefix(ICON_MEDAL).append(Component.literal(" Вітрина бейджів").withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, granted.isEmpty() ? WindowKind.SMALL : WindowKind.SUB), body, List.of(), actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_MEDAL).append(headerText(" Вітрина бейджів", theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
     }
 
     private static void openWallDialog(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
@@ -1007,7 +1492,6 @@ public final class ProfileDialog {
         List<ActionButton> actions = new ArrayList<>();
 
         actions.add(styledBtn150(theme, ICON_PEN, "Написати", theme.btnTextPrimary(), "wall_write", targetTag(data.uuid)));
-        actions.add(styledBtn150(theme, "", "← Назад", theme.btnTextPrimary(), "open", targetTag(data.uuid)));
 
         List<MutableComponent> wallLines = new ArrayList<>();
         if (total == 0) {
@@ -1045,17 +1529,17 @@ public final class ProfileDialog {
         if (safePage > 0) {
             CompoundTag prev = targetTag(data.uuid);
             prev.putInt("page", safePage - 1);
-            actions.add(styledBtn150(theme, "", "◀ Попередня", theme.btnTextPrimary(), "wall", prev));
+            actions.add(styledBtn150(theme, "", "← Попередня", theme.secondaryText(), "wall", prev));
         }
         if (safePage + 1 < totalPages) {
             CompoundTag next = targetTag(data.uuid);
             next.putInt("page", safePage + 1);
-            actions.add(styledBtn150(theme, "", "Наступна ▶", theme.btnTextPrimary(), "wall", next));
+            actions.add(styledBtn150(theme, "", "Наступна →", theme.secondaryText(), "wall", next));
         }
 
-        MutableComponent title = iconPrefix(ICON_WALL).append(Component.literal(" Стіна • " + data.name + " (" + (safePage + 1) + "/" + totalPages + ")")
-                .withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, total == 0 ? WindowKind.SMALL : WindowKind.SUB), body, List.of(), actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_WALL).append(headerText(" Стіна • " + data.name + " (" + (safePage + 1) + "/" + totalPages + ")", theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
     }
 
     private static void openWriteWallDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
@@ -1075,50 +1559,26 @@ public final class ProfileDialog {
                 ))
         );
         List<ActionButton> actions = List.of(
-                styledBtn150(theme, ICON_PEN, "Надіслати", theme.btnTextPrimary(), "wall_submit", targetTag(data.uuid)),
-                styledBtn150(theme, "", "← Назад", theme.btnTextPrimary(), "wall", targetTag(data.uuid))
+                styledBtn150(theme, ICON_PEN, "Надіслати", theme.onlineColor(), "wall_submit", targetTag(data.uuid))
         );
-        MutableComponent title = iconPrefix(ICON_PEN).append(Component.literal(" Коментар для " + data.name).withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, WindowKind.SMALL), body, inputs, actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до стіни", theme.btnTextPrimary(), "wall", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_PEN).append(headerText(" Коментар для " + data.name, theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, inputs, actions, 2, backFooter);
     }
 
     private static void openEditProfileDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
         ThemeSpec theme = themeOf(data);
-        int hdrAccent = headerAccentOf(data, theme);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
 
         String currentBio = data.bio != null ? data.bio : "";
         if (currentBio.length() > 200) currentBio = currentBio.substring(0, 200);
         String currentAvatarUrl = data.avatarUrl != null ? data.avatarUrl : "";
         if (currentAvatarUrl.length() > 256) currentAvatarUrl = currentAvatarUrl.substring(0, 256);
 
-        List<SingleOptionInput.Entry> themeEntries = new ArrayList<>();
-        String curThemeId = data.theme != null ? data.theme : "dark";
-        for (String[] pair : THEME_OPTIONS) {
-            boolean init = pair[0].equalsIgnoreCase(curThemeId);
-            int optCol = switch (pair[0]) {
-                case "light" -> 0xF5EEE4;
-                case "book" -> 0xDFCBA5;
-                default -> 0x9AA1AE;
-            };
-            themeEntries.add(new SingleOptionInput.Entry(pair[0], Optional.of(Component.literal(pair[1]).withColor(optCol)), init));
-        }
-
-        List<SingleOptionInput.Entry> colorEntries = new ArrayList<>();
-        boolean matchedColor = false;
-        for (String[] pair : ACCENT_PALETTE) {
-            boolean init = pair[0].equalsIgnoreCase(data.accentColor);
-            if (init) matchedColor = true;
-            colorEntries.add(new SingleOptionInput.Entry(pair[0], Optional.of(Component.literal("■ " + pair[1]).withColor(parseColor(pair[0], 0xEF7FAA))), init));
-        }
-        if (!matchedColor && !colorEntries.isEmpty()) {
-            SingleOptionInput.Entry first = colorEntries.get(0);
-            colorEntries.set(0, new SingleOptionInput.Entry(first.id(), first.display(), true));
-        }
-
         List<Input> inputs = List.of(
                 new Input("bio", new TextInput(
                         310,
-                        Component.literal("Біо / Про себе (до 200 символів)").withColor(hdrAccent),
+                        headerText("Біо / Про себе (до 200 символів)", theme, accSpec),
                         true,
                         currentBio,
                         200,
@@ -1126,32 +1586,103 @@ public final class ProfileDialog {
                 )),
                 new Input("avatar_url", new TextInput(
                         310,
-                        Component.literal("URL аватарки 256×256 (https://... .png/.jpg, пусто = скін)").withColor(hdrAccent),
+                        headerText("URL аватарки 256×256 (пусто = скін)", theme, accSpec),
                         true,
                         currentAvatarUrl,
                         256,
                         Optional.empty()
-                )),
-                new Input("theme", new SingleOptionInput(
-                        310,
-                        themeEntries,
-                        Component.literal("Тема профілю").withColor(hdrAccent),
-                        true
-                )),
-                new Input("accent", new SingleOptionInput(
-                        310,
-                        colorEntries,
-                        Component.literal("Колір заголовків (акцент)").withColor(hdrAccent),
-                        true
                 ))
         );
 
+        String themeTitle = themeDisplayName(data.theme);
+        String accentTitle = accentDisplayName(data.accentColor);
         List<ActionButton> actions = List.of(
-                styledBtn150(theme, ICON_GEAR, "Зберегти", theme.btnTextPrimary(), "edit_save", targetTag(data.uuid)),
-                styledBtn150(theme, "", "← Назад", theme.btnTextPrimary(), "open", targetTag(data.uuid))
+                styledBtn150(theme, ICON_PROFILE, "Тема: " + trimToPixels(themeTitle, 82, false), theme.btnTextPrimary(), "theme_picker", targetTag(data.uuid)),
+                styledBtn150(theme, ICON_STAR, "Колір: " + trimToPixels(accentTitle, 80, false), headerAccentOf(data, theme), "accent_picker", targetTag(data.uuid)),
+                styledBtn150(theme, ICON_GEAR, "Зберегти біо й аватар", theme.onlineColor(), "edit_save", targetTag(data.uuid))
         );
-        MutableComponent title = iconPrefix(ICON_GEAR).append(Component.literal(" Редагування профілю").withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, WindowKind.SUB), List.of(), inputs, actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_GEAR).append(headerText(" Редагування профілю", theme, accSpec));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(), inputs, actions, 2, backFooter);
+    }
+
+    private static void openThemePicker(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+        ThemeSpec theme = themeOf(data);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
+
+        List<DialogBody> body = List.of(
+                new PlainMessage(styledText("Обери стиль оформлення свого профілю (змінюється миттєво):", theme, theme.primaryText(), false, false), 350)
+        );
+        List<ActionButton> actions = new ArrayList<>();
+        for (String[] pair : THEME_OPTIONS) {
+            boolean sel = pair[0].equalsIgnoreCase(data.theme);
+            CompoundTag t = targetTag(data.uuid);
+            t.putString("theme", pair[0]);
+            actions.add(styledBtn150(theme, "", (sel ? "✔ " : "○ ") + pair[1],
+                    sel ? theme.onlineColor() : theme.btnTextPrimary(), "theme_set", t));
+        }
+
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до налаштувань", theme.btnTextPrimary(), "edit", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_TITLE_PROFILE).append(headerText(" Тема профілю", theme, accSpec));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
+    }
+
+    private static void openAccentPicker(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
+        ThemeSpec theme = themeOf(data);
+        String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
+        int perPage = 12;
+        int totalPages = (ACCENT_PALETTE.length + perPage - 1) / perPage;
+        int safePage = Math.min(Math.max(0, page), totalPages - 1);
+
+        List<DialogBody> body = List.of(
+                new PlainMessage(styledText("Обери колір або градієнт для заголовків (" + (safePage + 1) + "/" + totalPages + "):", theme, theme.primaryText(), false, false), 350)
+        );
+        List<ActionButton> actions = new ArrayList<>();
+        int start = safePage * perPage;
+        int end = Math.min(ACCENT_PALETTE.length, start + perPage);
+        for (int i = start; i < end; i++) {
+            String spec = ACCENT_PALETTE[i][0];
+            String name = ACCENT_PALETTE[i][1];
+            boolean sel = spec.equalsIgnoreCase(data.accentColor);
+            int swatchCol = adjustForThemeBg(primaryAccentRgb(spec), theme);
+            CompoundTag t = targetTag(data.uuid);
+            t.putString("accent", spec);
+            t.putInt("page", safePage);
+            actions.add(styledBtn150(theme, "", (sel ? "✔ " : "■ ") + trimToPixels(name, 114, false), swatchCol, "accent_set", t));
+        }
+        int navCol = theme.secondaryText();
+        if (safePage > 0) {
+            CompoundTag prev = targetTag(data.uuid);
+            prev.putInt("page", safePage - 1);
+            actions.add(styledBtn150(theme, "", "← Попередня (" + safePage + "/" + totalPages + ")", navCol, "accent_picker", prev));
+        }
+        if (safePage + 1 < totalPages) {
+            CompoundTag next = targetTag(data.uuid);
+            next.putInt("page", safePage + 1);
+            actions.add(styledBtn150(theme, "", "Наступна (" + (safePage + 2) + "/" + totalPages + ") →", navCol, "accent_picker", next));
+        }
+
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до налаштувань", theme.btnTextPrimary(), "edit", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_STAR).append(headerText(" Колір заголовків (" + (safePage + 1) + "/" + totalPages + ")", theme, accSpec));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
+    }
+
+    private static String themeDisplayName(String id) {
+        if (id != null) {
+            for (String[] pair : THEME_OPTIONS) {
+                if (pair[0].equalsIgnoreCase(id)) return pair[1];
+            }
+        }
+        return "Темна";
+    }
+
+    private static String accentDisplayName(String spec) {
+        if (spec != null) {
+            for (String[] pair : ACCENT_PALETTE) {
+                if (pair[0].equalsIgnoreCase(spec)) return pair[1];
+            }
+        }
+        return "Рожевий";
     }
 
     private static void openShowcasePicker(ServerPlayer viewer, ProfileStorage.ProfileData data, int page, String filter) {
@@ -1201,11 +1732,6 @@ public final class ProfileDialog {
         );
 
         List<ActionButton> actions = new ArrayList<>();
-        CompoundTag searchTag = targetTag(data.uuid);
-        searchTag.putInt("page", 0);
-        actions.add(styledBtn150(theme, ICON_TROPHY, "Шукати", theme.btnTextPrimary(), "showcase", searchTag));
-        actions.add(styledBtn150(theme, "", "← Назад", theme.btnTextPrimary(), "open", targetTag(data.uuid)));
-
         int start = safePage * PICKER_PER_PAGE;
         int end = Math.min(total, start + PICKER_PER_PAGE);
         for (int i = start; i < end; i++) {
@@ -1226,26 +1752,31 @@ public final class ProfileDialog {
                     btnColor, "showcase_toggle", tog, Optional.of(Component.literal(ukDesc))));
         }
 
+        // Dedicated navigation & search row below options
+        CompoundTag searchTag = targetTag(data.uuid);
+        searchTag.putInt("page", 0);
+        actions.add(styledBtn150(theme, ICON_TROPHY, "Шукати", theme.btnTextPrimary(), "showcase", searchTag));
+        if (!data.showcaseAdvancements.isEmpty()) {
+            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            actions.add(styledBtn150(theme, ICON_CLOSE, "Очистити", delCol, "showcase_clear", targetTag(data.uuid)));
+        }
+        int navCol = theme.secondaryText();
         if (safePage > 0) {
             CompoundTag prev = targetTag(data.uuid);
             prev.putInt("page", safePage - 1);
             prev.putString("filter", filter != null ? filter : "");
-            actions.add(styledBtn150(theme, "", "◀ Попередня", theme.btnTextPrimary(), "showcase", prev));
+            actions.add(styledBtn150(theme, "", "← Попередня", navCol, "showcase", prev));
         }
         if (safePage + 1 < totalPages) {
             CompoundTag next = targetTag(data.uuid);
             next.putInt("page", safePage + 1);
             next.putString("filter", filter != null ? filter : "");
-            actions.add(styledBtn150(theme, "", "Наступна ▶", theme.btnTextPrimary(), "showcase", next));
-        }
-        if (!data.showcaseAdvancements.isEmpty()) {
-            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
-            actions.add(styledBtn150(theme, ICON_CLOSE, "Очистити", delCol, "showcase_clear", targetTag(data.uuid)));
+            actions.add(styledBtn150(theme, "", "Наступна →", navCol, "showcase", next));
         }
 
-        MutableComponent title = iconPrefix(ICON_TROPHY).append(Component.literal(" Вітрина ачівок (" + (safePage + 1) + "/" + totalPages + ")")
-                .withStyle(st -> st.withColor(hdrAccent).withBold(true)));
-        showDialog(viewer, withOuterWindow(title, theme, WindowKind.SUB), body, inputs, actions, 2, styledCloseBtn(theme));
+        ActionButton backFooter = styledBtn150(theme, "", "← Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_TROPHY).append(headerText(" Вітрина ачівок (" + (safePage + 1) + "/" + totalPages + ")", theme, data.accentColor));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, inputs, actions, 2, backFooter);
     }
 
     // ==================== HELPERS ====================
@@ -1324,12 +1855,6 @@ public final class ProfileDialog {
                     if (def != null) list.add(def);
                 }
             }
-        } else if (data.customBadges != null) {
-            for (String id : data.customBadges) {
-                if (list.size() >= MAX_SHOWCASE) break;
-                ProfileStorage.BadgeDef def = ProfileStorage.getBadge(id);
-                if (def != null) list.add(def);
-            }
         }
         return list;
     }
@@ -1338,22 +1863,51 @@ public final class ProfileDialog {
         final int[] total = {0};
         comp.visit((style, text) -> {
             boolean bold = style.isBold();
+            FontDescription font = style.getFont();
+            Map<Integer, Integer> customFontMap = null;
+            if (FONT_HEADER_SANS.equals(font)) {
+                customFontMap = HEADER_SANS_WIDTHS;
+            } else if (FONT_HEADER_BOOK.equals(font)) {
+                customFontMap = HEADER_BOOK_WIDTHS;
+            } else if (FONT_TITLE_SANS.equals(font)) {
+                customFontMap = TITLE_SANS_WIDTHS;
+            } else if (FONT_TITLE_BOOK.equals(font)) {
+                customFontMap = TITLE_BOOK_WIDTHS;
+            }
             for (int i = 0; i < text.length(); i++) {
                 int cp = text.charAt(i);
                 if (cp == BAR_SEG) {
                     total[0] += 2;
                     continue;
                 }
-                if (cp == 0xE130) {
-                    total[0] -= 1;
+                // Positive pixel shifts (\uE120..\uE127 -> +1, +2, +4, +8, +16, +32, +64, +128)
+                if (cp >= 0xE120 && cp <= 0xE127) {
+                    total[0] += (1 << (cp - 0xE120));
                     continue;
                 }
-                if (cp >= 0xE000 && cp <= 0xF8FF && (cp < 0xE150 || cp > 0xE159)) continue;
-                int w = EXACT_CHAR_WIDTHS.getOrDefault(cp, 6);
-                boolean isIcon = (cp >= 0xE150 && cp <= 0xE159)
+                // Negative pixel shifts (\uE130..\uE138 -> -1, -2, -4, -8, -16, -32, -64, -128, -256)
+                if (cp >= 0xE130 && cp <= 0xE138) {
+                    total[0] -= (1 << (cp - 0xE130));
+                    continue;
+                }
+                // Vanilla item icon glyphs (\uEB00..\uEFFF -> 22px height)
+                if (cp >= 0xEB00 && cp <= 0xEFFF) {
+                    total[0] += ITEM_GLYPH_ADV_BY_CHAR.getOrDefault(cp, 23);
+                    continue;
+                }
+                // Ignore other PUA overlays except profile icons, adv/badge frames, badge icons & header icons (\uE150..\uE178)
+                if (cp >= 0xE000 && cp <= 0xF8FF && (cp < 0xE150 || cp > 0xE178)) continue;
+
+                boolean isIcon = (cp >= 0xE150 && cp <= 0xE178)
                         || cp == 0x2600 || cp == 0x2618 || cp == 0x2668 || cp == 0x2727
                         || cp == 0x2756 || cp == 0x2726 || cp == 0x25B6 || cp == 0x25C9
                         || cp == 0x25C7 || cp == 0x263E || cp == 0x26A0 || cp == 0x231A;
+                int w;
+                if (customFontMap != null && !isIcon && customFontMap.containsKey(cp)) {
+                    w = customFontMap.get(cp);
+                } else {
+                    w = EXACT_CHAR_WIDTHS.getOrDefault(cp, 6);
+                }
                 total[0] += w + (bold && !isIcon ? 1 : 0);
             }
             return Optional.empty();
@@ -1472,6 +2026,32 @@ public final class ProfileDialog {
         player.openDialog(Holder.direct(dialog));
     }
 
+    /**
+     * Shows a dialog with a physically separated bottom footer button (using MC's native exitAction bar)
+     * so navigation ('← Назад') is cleanly separated from option buttons above!
+     */
+    private static void showDialogWithFooter(
+            ServerPlayer player,
+            Component title,
+            List<DialogBody> body,
+            List<Input> inputs,
+            List<ActionButton> actions,
+            int columns,
+            ActionButton footerButton
+    ) {
+        CommonDialogData common = new CommonDialogData(
+                title,
+                Optional.empty(),
+                true,
+                false,
+                DialogAction.CLOSE,
+                body,
+                inputs
+        );
+        Dialog dialog = new MultiActionDialog(common, actions, Optional.ofNullable(footerButton), columns);
+        player.openDialog(Holder.direct(dialog));
+    }
+
     private static CompoundTag targetTag(String uuid) {
         CompoundTag tag = new CompoundTag();
         tag.putString("target", uuid);
@@ -1504,8 +2084,10 @@ public final class ProfileDialog {
         return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
     }
 
-    private static boolean isValidHex(String hex) {
-        return hex != null && hex.matches("#[0-9A-Fa-f]{6}");
+    private static boolean isValidAccent(String val) {
+        if (val == null) return false;
+        if (val.matches("#[0-9A-Fa-f]{6}")) return true;
+        return val.matches("grad:#[0-9A-Fa-f]{6}-#[0-9A-Fa-f]{6}");
     }
 
     private static String roleIcon(String role) {
@@ -1532,6 +2114,16 @@ public final class ProfileDialog {
             case "media" -> theme.lightBg() ? 0x7E22CE : 0xC77DFF;
             case "player" -> theme.lightBg() ? 0x0E7490 : 0x00F5D4;
             default -> theme.secondaryText();
+        };
+    }
+
+    private static String worldIcon(String dim) {
+        return switch (dim) {
+            case "mayak:mayak" -> "\u2600";
+            case "minecraft:overworld" -> "\u2618";
+            case "minecraft:the_nether" -> "\u2668";
+            case "minecraft:the_end" -> "\u2727";
+            default -> "\u2600";
         };
     }
 

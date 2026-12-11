@@ -65,6 +65,20 @@ public final class ProfileStorage {
         public int deaths = 0;
         public int diamondsMined = 0;
         public int debrisMined = 0;
+        public long boatSwimMeters = 0L;
+        public int fishCaught = 0;
+        public int villagerTrades = 0;
+        public int jumps = 0;
+        public long damageDealt = 0L;
+        public int animalsBred = 0;
+        public long timeSinceDeathMinutes = 0L;
+        public int sleeps = 0;
+        public long horseMeters = 0L;
+        public long minecartMeters = 0L;
+        public int chestsOpened = 0;
+        public long itemsCrafted = 0L;
+        public long damageTaken = 0L;
+        public int itemsEnchanted = 0;
         public String role = "guest";
         public String lastWorld = "mayak:mayak";
     }
@@ -73,6 +87,7 @@ public final class ProfileStorage {
         public String uuid = "";
         public String name = "";
         public String bio = "";
+        public String rpBio = "";
         public String title = "";
         public String pinnedBadge = "";
         public String accentColor = "#EF7FAA";
@@ -84,6 +99,7 @@ public final class ProfileStorage {
         public List<String> customBadges = new ArrayList<>();
         public List<String> showcaseBadges = new ArrayList<>();
         public List<String> hiddenStats = new ArrayList<>();
+        public List<String> pinnedStats = new ArrayList<>();
         public List<String> showcaseAdvancements = new ArrayList<>();
         public List<String> earnedAdvancementIds = new ArrayList<>();
         public List<WallComment> wall = new ArrayList<>();
@@ -145,15 +161,18 @@ public final class ProfileStorage {
             if (data.customBadges == null) data.customBadges = new ArrayList<>();
             if (data.showcaseBadges == null) data.showcaseBadges = new ArrayList<>();
             if (data.hiddenStats == null) data.hiddenStats = new ArrayList<>();
+            if (data.pinnedStats == null) data.pinnedStats = new ArrayList<>();
             if (data.showcaseAdvancements == null) data.showcaseAdvancements = new ArrayList<>();
             if (data.earnedAdvancementIds == null) data.earnedAdvancementIds = new ArrayList<>();
             if (data.avatarPixels == null) data.avatarPixels = new ArrayList<>();
             if (data.avatarUrl == null) data.avatarUrl = "";
+            if (data.rpBio == null) data.rpBio = "";
             if (data.wall == null) data.wall = new ArrayList<>();
             if (data.wallCooldowns == null) data.wallCooldowns = new LinkedHashMap<>();
             if (data.stats == null) data.stats = new StatsSnapshot();
             if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#EF7FAA";
-            if (data.theme == null || (!data.theme.equals("light") && !data.theme.equals("dark") && !data.theme.equals("book"))) {
+            if (data.theme == null || (!data.theme.equals("light") && !data.theme.equals("dark")
+                    && !data.theme.equals("midnight") && !data.theme.equals("book") && !data.theme.equals("grimoire"))) {
                 data.theme = "dark";
             }
             CACHE.put(uuid, data);
@@ -252,6 +271,25 @@ public final class ProfileStorage {
         s.diamondsMined = sc.getValue(Stats.BLOCK_MINED.get(Blocks.DIAMOND_ORE))
                 + sc.getValue(Stats.BLOCK_MINED.get(Blocks.DEEPSLATE_DIAMOND_ORE));
         s.debrisMined = sc.getValue(Stats.BLOCK_MINED.get(Blocks.ANCIENT_DEBRIS));
+        s.boatSwimMeters = (sc.getValue(Stats.CUSTOM.get(Stats.BOAT_ONE_CM))
+                + sc.getValue(Stats.CUSTOM.get(Stats.SWIM_ONE_CM))) / 100L;
+        s.fishCaught = sc.getValue(Stats.CUSTOM.get(Stats.FISH_CAUGHT));
+        s.villagerTrades = sc.getValue(Stats.CUSTOM.get(Stats.TRADED_WITH_VILLAGER));
+        s.jumps = sc.getValue(Stats.CUSTOM.get(Stats.JUMP));
+        s.damageDealt = sc.getValue(Stats.CUSTOM.get(Stats.DAMAGE_DEALT)) / 10L;
+        s.animalsBred = sc.getValue(Stats.CUSTOM.get(Stats.ANIMALS_BRED));
+        s.timeSinceDeathMinutes = sc.getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_DEATH)) / 1200L;
+        s.sleeps = sc.getValue(Stats.CUSTOM.get(Stats.SLEEP_IN_BED));
+        s.horseMeters = sc.getValue(Stats.CUSTOM.get(Stats.HORSE_ONE_CM)) / 100L;
+        s.minecartMeters = sc.getValue(Stats.CUSTOM.get(Stats.MINECART_ONE_CM)) / 100L;
+        s.chestsOpened = sc.getValue(Stats.CUSTOM.get(Stats.OPEN_CHEST));
+        long crafted = 0L;
+        for (var item : BuiltInRegistries.ITEM) {
+            crafted += sc.getValue(Stats.ITEM_CRAFTED.get(item));
+        }
+        s.itemsCrafted = crafted;
+        s.damageTaken = sc.getValue(Stats.CUSTOM.get(Stats.DAMAGE_TAKEN)) / 10L;
+        s.itemsEnchanted = sc.getValue(Stats.CUSTOM.get(Stats.ENCHANT_ITEM));
 
         if (LhtrkAccessMod.isModer(player)) {
             s.role = "moder";
@@ -383,12 +421,26 @@ public final class ProfileStorage {
                 logger.error("Помилка читання config/lhtrk_profile_badges.json", e);
             }
         }
-        if (BADGES.isEmpty()) {
-            BADGES.put("event_winner", new BadgeDef("event_winner", "🏆 Переможець івенту", "За перемогу в серверному івенті", "minecraft:gold_ingot", "#FEE440"));
-            BADGES.put("builder", new BadgeDef("builder", "🧱 Архітектор", "За круті будівлі та внесок у вигляд сервера", "minecraft:bricks", "#FF9F1C"));
-            BADGES.put("helper", new BadgeDef("helper", "💎 Опора Маяка", "За активну допомогу гравцям і стафу", "minecraft:diamond", "#00F5D4"));
-            BADGES.put("og", new BadgeDef("og", "🔥 Старожил", "Гравець зі старту сезону Маяка", "minecraft:campfire", "#FF5555"));
-            BADGES.put("bug_hunter", new BadgeDef("bug_hunter", "🐛 Шукач багів", "За знайдений та зарепорчений баг", "minecraft:spider_eye", "#C77DFF"));
+        List<BadgeDef> defaults = List.of(
+                new BadgeDef("event_winner", "Переможець івенту", "За перемогу в серверному івенті", "badge:event_winner", "#FEE440"),
+                new BadgeDef("builder", "Архітектор", "За круті будівлі та внесок у вигляд сервера", "badge:builder", "#FF9F1C"),
+                new BadgeDef("helper", "Опора Маяка", "За активну допомогу гравцям і стафу", "badge:helper", "#00F5D4"),
+                new BadgeDef("og", "Старожил", "Гравець зі старту сезону Маяка", "badge:og", "#FF5555"),
+                new BadgeDef("bug_hunter", "Шукач багів", "За знайдений та зарепорчений баг", "badge:bug_hunter", "#C77DFF"),
+                new BadgeDef("explorer", "Першовідкривач", "За дослідження найвіддаленіших куточків світу", "badge:explorer", "#38BDF8"),
+                new BadgeDef("redstoner", "Інженер редстоуну", "За складні механізми, ферми та автоматизацію", "badge:redstoner", "#EF4444"),
+                new BadgeDef("trader", "Купець Маяка", "За розвиток торгівлі та економіки сервера", "badge:trader", "#4ADE80"),
+                new BadgeDef("artist", "Митець", "За мап-арти, декор і творчий вклад", "badge:artist", "#EF7FAA"),
+                new BadgeDef("chronicle", "Літописець", "За яскраву РП-історію та участь у лорі Маяка", "badge:chronicle", "#E8B96A")
+        );
+        boolean added = false;
+        for (BadgeDef def : defaults) {
+            if (!BADGES.containsKey(def.id)) {
+                BADGES.put(def.id, def);
+                added = true;
+            }
+        }
+        if (added) {
             saveBadges(logger);
         }
     }

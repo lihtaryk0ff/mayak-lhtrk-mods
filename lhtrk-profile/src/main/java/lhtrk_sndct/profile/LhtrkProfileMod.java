@@ -65,12 +65,13 @@ public class LhtrkProfileMod implements ModInitializer {
                         .then(Commands.literal("theme")
                                 .then(Commands.argument("style", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                                java.util.List.of("light", "dark", "book"), builder))
+                                                java.util.List.of("dark", "light", "midnight", "book", "grimoire"), builder))
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                                             String st = StringArgumentType.getString(ctx, "style").trim().toLowerCase();
-                                            if (!st.equals("light") && !st.equals("dark") && !st.equals("book")) {
-                                                ctx.getSource().sendFailure(Component.literal("◇ Доступні стилі профілю: light (молочний), dark (темно-сірий), book (РП книжка)."));
+                                            if (!st.equals("light") && !st.equals("dark") && !st.equals("midnight")
+                                                    && !st.equals("book") && !st.equals("grimoire")) {
+                                                ctx.getSource().sendFailure(Component.literal("◇ Доступні стилі профілю: dark, light, midnight, book, grimoire."));
                                                 return 0;
                                             }
                                             ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
@@ -229,7 +230,7 @@ public class LhtrkProfileMod implements ModInitializer {
                                                 }
                                                 if (!target.customBadges.contains(badgeId)) {
                                                     target.customBadges.add(badgeId);
-                                                    if (target.showcaseBadges.size() < 4 && !target.showcaseBadges.contains(badgeId)) {
+                                                    if (target.showcaseBadges.size() < 5 && !target.showcaseBadges.contains(badgeId)) {
                                                         target.showcaseBadges.add(badgeId);
                                                     }
                                                     ProfileStorage.save(target);
