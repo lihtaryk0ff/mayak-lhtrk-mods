@@ -872,10 +872,9 @@ public final class ProfileDialog {
             actions.add(styledBtn189(theme, ICON_GEAR, "Очистити біо", 0xFF5555, "mod_clearbio", targetTag(data.uuid)));
         }
 
-        WindowKind mainKind = isOwner ? WindowKind.MAIN : WindowKind.VISITOR;
         MutableComponent cleanTitle = iconPrefix(ICON_TITLE_PROFILE)
                 .append(titleText(" Профіль • " + data.name, theme, accSpec));
-        showDialog(viewer, withOuterWindow(cleanTitle, theme, mainKind), body, List.of(), actions, 2, styledCloseBtn189(theme));
+        showDialog(viewer, withOuterWindow(cleanTitle, theme, WindowKind.MAIN), body, List.of(), actions, 2, styledCloseBtn189(theme));
     }
 
     private static MutableComponent titleText(String text, ThemeSpec theme, String accentSpec) {
@@ -2039,6 +2038,18 @@ public final class ProfileDialog {
             int columns,
             ActionButton footerButton
     ) {
+        // MultiActionDialog codec strictly requires a NON-EMPTY actions list!
+        // When a visitor opens Stats / RP Bio (no owner edit buttons), place footerButton in actions.
+        List<ActionButton> safeActions = new ArrayList<>(actions);
+        Optional<ActionButton> safeExit = Optional.ofNullable(footerButton);
+        if (safeActions.isEmpty()) {
+            if (footerButton != null) {
+                safeActions.add(footerButton);
+                safeExit = Optional.empty();
+            } else {
+                safeActions.add(styledCloseBtn(THEME_DARK));
+            }
+        }
         CommonDialogData common = new CommonDialogData(
                 title,
                 Optional.empty(),
@@ -2048,7 +2059,7 @@ public final class ProfileDialog {
                 body,
                 inputs
         );
-        Dialog dialog = new MultiActionDialog(common, actions, Optional.ofNullable(footerButton), columns);
+        Dialog dialog = new MultiActionDialog(common, safeActions, safeExit, columns);
         player.openDialog(Holder.direct(dialog));
     }
 
