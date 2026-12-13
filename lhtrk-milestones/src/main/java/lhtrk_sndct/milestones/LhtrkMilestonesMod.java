@@ -65,8 +65,12 @@ public class LhtrkMilestonesMod implements ModInitializer {
             int step = Math.max(1, config.step);
             int done = countDoneAdvancements(server, player);
             int tier = done / step;
-            ANNOUNCED_TIER.merge(player.getUUID(), tier, Math::max);
-            saveState();
+            UUID u = player.getUUID();
+            Integer prev = ANNOUNCED_TIER.get(u);
+            if (prev == null || tier > prev) {
+                ANNOUNCED_TIER.put(u, tier);
+                saveState();
+            }
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);

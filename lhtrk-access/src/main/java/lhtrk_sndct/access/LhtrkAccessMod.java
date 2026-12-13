@@ -18,9 +18,11 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
@@ -97,6 +99,14 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final List<SubscriberEntry> PLAYERS_WHITELIST = new ArrayList<>();
     private static final List<SubscriberEntry> MEDIA_WHITELIST = new ArrayList<>();
     private static final List<SubscriberEntry> MODER_WHITELIST = new ArrayList<>();
+
+    // Lock-free O(1) role lookup snapshots (rebuilt whenever whitelists change)
+    private static volatile Set<UUID> SUB_UUIDS = Set.of();
+    private static volatile Set<String> SUB_UNBOUND_NAMES = Set.of();
+    private static volatile Set<UUID> MEDIA_UUIDS = Set.of();
+    private static volatile Set<String> MEDIA_UNBOUND_NAMES = Set.of();
+    private static volatile Set<UUID> MODER_UUIDS = Set.of();
+    private static volatile Set<String> MODER_UNBOUND_NAMES = Set.of();
     private static Path subscribersFilePath;
     private static Path mediaFilePath;
     private static Path moderFilePath;
@@ -205,8 +215,14 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         });
 
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                MediaStreamTracker.onDisconnect(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID u = handler.getPlayer().getUUID();
+            MediaStreamTracker.onDisconnect(u);
+            MESSAGE_COOLDOWNS.remove(u);
+            EFFECT_COOLDOWNS.remove(u);
+            OUTSIDE_MAYAK_TICKS.remove(u);
+            FORCE_KILL_BYPASS.remove(u);
+        });
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
             if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
@@ -318,7 +334,7 @@ public class LhtrkAccessMod implements ModInitializer {
                     applyGuestFatigue(player);
                 }
 
-                if (tickCount % 5 == 0) {
+                if (tickCount % 10 == 0) {
                     pacifyMobsAroundGuest(player);
                 }
 
@@ -394,9 +410,16 @@ public class LhtrkAccessMod implements ModInitializer {
                                 ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
                                 String uuid = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
 
+                                boolean callerIsAdmin = isConsoleOrOp(ctx.getSource());
+                                boolean targetIsModer = isModerByIdOrName(uuid, targetName);
+                                if (targetIsModer && !callerIsAdmin) {
+                                    ctx.getSource().sendFailure(Component.literal("◇ Лише адмін (OP/консоль) може знімати статус Модера."));
+                                    return 0;
+                                }
+
                                 boolean removedSub = removePlayerEntry(targetName, uuid);
                                 boolean removedMedia = removeMediaEntry(targetName, uuid);
-                                boolean removedModer = removeModerEntry(targetName, uuid);
+                                boolean removedModer = callerIsAdmin && removeModerEntry(targetName, uuid);
                                 if (removedSub || removedMedia || removedModer) {
                                     if (onlinePlayer != null) {
                                         onlinePlayer.removeTag("subscriber");
@@ -623,7 +646,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"moder", "mod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::isConsoleOrOp)
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
@@ -655,7 +678,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"unmoder", "unmod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::isConsoleOrOp)
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                         MODER_WHITELIST.stream().map(s -> s.name).toList(), builder))
@@ -685,7 +708,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             var moderlistNode = dispatcher.register(Commands.literal("moderlist")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
                     .executes(ctx -> {
                         if (MODER_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Модерів (moder.json) порожній."), false);
@@ -697,7 +720,7 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("modlist")
-                    .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
                     .executes(moderlistNode.getCommand()));
 
             dispatcher.register(Commands.literal("k")
@@ -757,26 +780,45 @@ public class LhtrkAccessMod implements ModInitializer {
         ));
     }
 
-    public static synchronized boolean isFullPlayer(ServerPlayer player) {
+    public static boolean isFullPlayer(ServerPlayer player) {
         return isSubscriber(player) || isMedia(player) || isModer(player);
     }
 
-    public static synchronized boolean isSubscriber(ServerPlayer player) {
-        return matchesList(PLAYERS_WHITELIST, player);
+    public static boolean isSubscriber(ServerPlayer player) {
+        return matchesFast(SUB_UUIDS, SUB_UNBOUND_NAMES, player);
     }
 
-    public static synchronized boolean isMedia(ServerPlayer player) {
-        return matchesList(MEDIA_WHITELIST, player);
+    public static boolean isMedia(ServerPlayer player) {
+        return matchesFast(MEDIA_UUIDS, MEDIA_UNBOUND_NAMES, player);
     }
 
-    public static synchronized boolean isModer(ServerPlayer player) {
-        return matchesList(MODER_WHITELIST, player);
+    public static boolean isModer(ServerPlayer player) {
+        return matchesFast(MODER_UUIDS, MODER_UNBOUND_NAMES, player);
     }
 
-    public static boolean hasStaffAccess(net.minecraft.commands.CommandSourceStack source) {
-        if (source.getEntity() == null) return true;
-        if (serverIsOp(source.getServer(), source.getTextName())) return true;
-        return source.getEntity() instanceof ServerPlayer sp && isModer(sp);
+    private static boolean matchesFast(Set<UUID> uuids, Set<String> unboundNames, ServerPlayer player) {
+        if (player == null) return false;
+        if (uuids.contains(player.getUUID())) return true;
+        return !unboundNames.isEmpty() && unboundNames.contains(player.getName().getString().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    public static boolean isConsoleOrOp(CommandSourceStack source) {
+        if (source == null) return false;
+        if (source.getEntity() instanceof ServerPlayer sp) {
+            MinecraftServer srv = source.getServer();
+            return srv != null && srv.getPlayerList().isOp(sp.nameAndId());
+        }
+        // Only true server console / RCON have COMMANDS_OWNER; command blocks & datapacks only have COMMANDS_GAMEMASTER!
+        return source.getEntity() == null && source.permissions().hasPermission(Permissions.COMMANDS_OWNER);
+    }
+
+    public static boolean hasStaffAccess(CommandSourceStack source) {
+        if (isConsoleOrOp(source)) return true;
+        return source != null && source.getEntity() instanceof ServerPlayer sp && isModer(sp);
+    }
+
+    private static synchronized boolean isModerByIdOrName(String uuid, String name) {
+        return matchesListById(MODER_WHITELIST, uuid, name);
     }
 
     public static synchronized List<String> getAllWhitelistedNames() {
@@ -814,25 +856,46 @@ public class LhtrkAccessMod implements ModInitializer {
     private static boolean matchesListById(List<SubscriberEntry> list, String uuid, String name) {
         for (SubscriberEntry entry : list) {
             if (entry == null) continue;
-            if (!uuid.isEmpty() && entry.uuid != null && !entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) {
-                return true;
-            }
-            if (name != null && entry.name != null && name.equalsIgnoreCase(entry.name)) {
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if (hasBoundUuid) {
+                if (uuid != null && !uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) {
+                    return true;
+                }
+            } else if (name != null && entry.name != null && name.equalsIgnoreCase(entry.name)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean matchesList(List<SubscriberEntry> list, ServerPlayer player) {
-        String uuid = player.getUUID().toString();
-        String name = player.getName().getString();
-        for (SubscriberEntry entry : list) {
-            if ((!entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
-                return true;
+    private static synchronized void rebuildRoleIndex() {
+        Set<UUID> subU = new HashSet<>(), medU = new HashSet<>(), modU = new HashSet<>();
+        Set<String> subN = new HashSet<>(), medN = new HashSet<>(), modN = new HashSet<>();
+        indexList(PLAYERS_WHITELIST, subU, subN);
+        indexList(MEDIA_WHITELIST, medU, medN);
+        indexList(MODER_WHITELIST, modU, modN);
+        SUB_UUIDS = Set.copyOf(subU);
+        SUB_UNBOUND_NAMES = Set.copyOf(subN);
+        MEDIA_UUIDS = Set.copyOf(medU);
+        MEDIA_UNBOUND_NAMES = Set.copyOf(medN);
+        MODER_UUIDS = Set.copyOf(modU);
+        MODER_UNBOUND_NAMES = Set.copyOf(modN);
+    }
+
+    private static void indexList(List<SubscriberEntry> list, Set<UUID> uuids, Set<String> unboundNames) {
+        for (SubscriberEntry e : list) {
+            if (e == null) continue;
+            if (e.uuid != null && !e.uuid.isEmpty()) {
+                try {
+                    uuids.add(UUID.fromString(e.uuid));
+                    continue;
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            if (e.name != null && !e.name.isBlank()) {
+                unboundNames.add(e.name.toLowerCase(java.util.Locale.ROOT));
             }
         }
-        return false;
     }
 
     private static void pacifyMobsAroundGuest(ServerPlayer guest) {
@@ -882,6 +945,7 @@ public class LhtrkAccessMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("Помилка читання subscribers.json", e);
         }
+        rebuildRoleIndex();
     }
 
     private static synchronized void saveSubscribers() {
@@ -902,6 +966,7 @@ public class LhtrkAccessMod implements ModInitializer {
         String created = ZonedDateTime.now().format(DATE_FORMAT);
         PLAYERS_WHITELIST.add(new SubscriberEntry(uuid, name, created, source));
         saveSubscribers();
+        rebuildRoleIndex();
         return true;
     }
 
@@ -911,19 +976,27 @@ public class LhtrkAccessMod implements ModInitializer {
         );
         if (removed) {
             saveSubscribers();
+            rebuildRoleIndex();
         }
         return removed;
     }
 
     private static synchronized void updateUuidAndNameOnJoin(ServerPlayer player) {
+        boolean any = false;
         if (syncListOnJoin(PLAYERS_WHITELIST, player)) {
             saveSubscribers();
+            any = true;
         }
         if (syncListOnJoin(MEDIA_WHITELIST, player)) {
             saveMedia();
+            any = true;
         }
         if (syncListOnJoin(MODER_WHITELIST, player)) {
             saveModer();
+            any = true;
+        }
+        if (any) {
+            rebuildRoleIndex();
         }
     }
 
@@ -932,12 +1005,19 @@ public class LhtrkAccessMod implements ModInitializer {
         String name = player.getName().getString();
         boolean changed = false;
         for (SubscriberEntry entry : list) {
-            if (uuid.equalsIgnoreCase(entry.uuid) || name.equalsIgnoreCase(entry.name)) {
-                if (!uuid.equals(entry.uuid) || !name.equals(entry.name)) {
-                    entry.uuid = uuid;
+            if (entry == null) continue;
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if (hasBoundUuid) {
+                // Bound entry: match STRICTLY by UUID (never hijack another player's UUID on name change!)
+                if (uuid.equalsIgnoreCase(entry.uuid) && !name.equals(entry.name)) {
                     entry.name = name;
                     changed = true;
                 }
+            } else if (entry.name != null && name.equalsIgnoreCase(entry.name)) {
+                // Unbound offline entry: bind UUID once on first join
+                entry.uuid = uuid;
+                entry.name = name;
+                changed = true;
             }
         }
         return changed;
@@ -947,7 +1027,9 @@ public class LhtrkAccessMod implements ModInitializer {
         String uuid = player.getUUID().toString();
         String name = player.getName().getString();
         for (SubscriberEntry entry : MEDIA_WHITELIST) {
-            if ((!entry.uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+            if (entry == null) continue;
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if ((hasBoundUuid && uuid.equalsIgnoreCase(entry.uuid)) || (!hasBoundUuid && name.equalsIgnoreCase(entry.name))) {
                 return entry;
             }
         }
@@ -976,9 +1058,19 @@ public class LhtrkAccessMod implements ModInitializer {
             return 0;
         }
         if (plat.equals("twitch")) {
-            target.twitch = MediaStreamTracker.normalizeTwitch(rawChannel);
+            String normalized = MediaStreamTracker.normalizeTwitch(rawChannel);
+            if (!rawChannel.trim().isEmpty() && normalized.isEmpty()) {
+                err.accept(Component.literal("◇ Некоректний Twitch-канал (дозволені латинські літери, цифри та _)."));
+                return 0;
+            }
+            target.twitch = normalized;
         } else {
-            target.youtube = MediaStreamTracker.normalizeYouTube(rawChannel);
+            String normalized = MediaStreamTracker.normalizeYouTube(rawChannel);
+            if (!rawChannel.trim().isEmpty() && normalized.isEmpty()) {
+                err.accept(Component.literal("◇ Некоректний YouTube-канал (формат: @handle або UC...)."));
+                return 0;
+            }
+            target.youtube = normalized;
         }
         saveMedia();
 
@@ -998,6 +1090,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
     private static synchronized void loadModer() {
         loadWhitelist(moderFilePath, MODER_WHITELIST, "moder.json");
+        rebuildRoleIndex();
     }
 
     private static synchronized void saveModer() {
@@ -1012,6 +1105,7 @@ public class LhtrkAccessMod implements ModInitializer {
         }
         MODER_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
         saveModer();
+        rebuildRoleIndex();
         return true;
     }
 
@@ -1021,12 +1115,14 @@ public class LhtrkAccessMod implements ModInitializer {
         );
         if (removed) {
             saveModer();
+            rebuildRoleIndex();
         }
         return removed;
     }
 
     private static synchronized void loadMedia() {
         loadWhitelist(mediaFilePath, MEDIA_WHITELIST, "media.json");
+        rebuildRoleIndex();
     }
 
     private static synchronized void saveMedia() {
@@ -1041,6 +1137,7 @@ public class LhtrkAccessMod implements ModInitializer {
         }
         MEDIA_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
         saveMedia();
+        rebuildRoleIndex();
         return true;
     }
 
@@ -1050,6 +1147,7 @@ public class LhtrkAccessMod implements ModInitializer {
         );
         if (removed) {
             saveMedia();
+            rebuildRoleIndex();
         }
         return removed;
     }

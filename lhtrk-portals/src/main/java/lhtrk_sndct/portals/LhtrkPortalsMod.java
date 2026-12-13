@@ -100,6 +100,8 @@ public class LhtrkPortalsMod implements ModInitializer {
     private static final Map<UUID, BlockPos> POS1_MAP = new HashMap<>();
     private static final Map<UUID, BlockPos> POS2_MAP = new HashMap<>();
     private static final Map<UUID, String> POS_DIM_MAP = new HashMap<>();
+    private static final Map<UUID, long[]> ADV_COUNT_CACHE = new HashMap<>();
+    private static final long ADV_CACHE_TTL_MS = 5000L;
     private static final Set<String> SYNCED_VISUAL_PORTALS = new HashSet<>();
     private static final String VISUAL_TAG_PREFIX = "lhtrk_portal_visual:";
     private static final Identifier PORTAL_ITEM_MODEL = Identifier.fromNamespaceAndPath("mayak", "mayak_portal");
@@ -149,6 +151,16 @@ public class LhtrkPortalsMod implements ModInitializer {
         public Boolean allowEntities = true;
         public Integer delayTicks = null;
         public Boolean showSurface = true;
+        public transient AABB cachedBox;
+        public transient int cachedColorRgb = -1;
+        public transient String cachedColorHex;
+
+        public AABB getBox() {
+            if (cachedBox == null) {
+                cachedBox = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+            }
+            return cachedBox;
+        }
     }
 
     @Override
@@ -163,10 +175,18 @@ public class LhtrkPortalsMod implements ModInitializer {
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer player = handler.getPlayer();
-            PortalChargeState state = CHARGING_PLAYERS.remove(player.getUUID());
+            UUID u = player.getUUID();
+            PortalChargeState state = CHARGING_PLAYERS.remove(u);
             if (state != null && state.appliedNausea) {
                 player.removeEffect(MobEffects.NAUSEA);
             }
+            TELEPORT_COOLDOWNS.remove(u);
+            GUEST_DENY_COOLDOWNS.remove(u);
+            PROTECT_MSG_COOLDOWNS.remove(u);
+            POS1_MAP.remove(u);
+            POS2_MAP.remove(u);
+            POS_DIM_MAP.remove(u);
+            ADV_COUNT_CACHE.remove(u);
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
@@ -318,7 +338,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             ServerLevel sourceLevel = resolveLevel(server, portal.sourceDim);
             if (sourceLevel == null || sourceLevel.players().isEmpty()) continue;
 
-            AABB box = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ);
+            AABB box = portal.getBox();
             boolean playerNearby = false;
 
             for (ServerPlayer player : List.copyOf(sourceLevel.players())) {
@@ -339,7 +359,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                 }
 
                 if (portal.requiredAdvancements > 0) {
-                    int done = countDoneAdvancements(server, player);
+                    int done = getCachedAdvancements(server, player, now);
                     if (done < portal.requiredAdvancements) {
                         handleAdvancementsDeny(player, portal.requiredAdvancements, done, now);
                         continue;
@@ -437,8 +457,11 @@ public class LhtrkPortalsMod implements ModInitializer {
             state.ticks += 2;
 
             if (tick % 4 == 0) {
-                int rgb = parseHexColor(portal.particleColor);
-                DustParticleOptions dust = new DustParticleOptions(rgb, 1.1F);
+                if (portal.cachedColorRgb < 0 || !java.util.Objects.equals(portal.cachedColorHex, portal.particleColor)) {
+                    portal.cachedColorHex = portal.particleColor;
+                    portal.cachedColorRgb = parseHexColor(portal.particleColor);
+                }
+                DustParticleOptions dust = new DustParticleOptions(portal.cachedColorRgb, 1.1F);
                 sourceLevel.sendParticles(ParticleTypes.PORTAL, player.getX(), player.getY() + 1.0, player.getZ(), 10, 0.4, 0.65, 0.4, 0.15);
                 sourceLevel.sendParticles(dust, player.getX(), player.getY() + 1.0, player.getZ(), 5, 0.45, 0.6, 0.45, 0.02);
             }
@@ -763,6 +786,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         entry.maxX = Math.max(p1.getX(), p2.getX()) + 1.0;
         entry.maxY = Math.max(p1.getY(), p2.getY()) + 1.0;
         entry.maxZ = Math.max(p1.getZ(), p2.getZ()) + 1.0;
+        entry.cachedBox = null;
     }
 
     private static void applyDefaultTarget(ServerPlayer player, String srcDim, PortalEntry entry) {
@@ -892,6 +916,16 @@ public class LhtrkPortalsMod implements ModInitializer {
                     player.level().getRandom().nextLong()
             ));
         }
+    }
+
+    private static int getCachedAdvancements(MinecraftServer server, ServerPlayer player, long now) {
+        long[] cached = ADV_COUNT_CACHE.get(player.getUUID());
+        if (cached != null && now - cached[1] < ADV_CACHE_TTL_MS) {
+            return (int) cached[0];
+        }
+        int done = countDoneAdvancements(server, player);
+        ADV_COUNT_CACHE.put(player.getUUID(), new long[]{done, now});
+        return done;
     }
 
     private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {

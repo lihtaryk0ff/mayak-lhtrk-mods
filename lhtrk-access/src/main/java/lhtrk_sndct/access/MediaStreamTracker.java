@@ -80,6 +80,9 @@ public final class MediaStreamTracker {
         return Boolean.TRUE.equals(LIVE_TWITCH.get(uuid)) || Boolean.TRUE.equals(LIVE_YOUTUBE.get(uuid));
     }
 
+    private static final java.util.regex.Pattern VALID_TWITCH = java.util.regex.Pattern.compile("^[a-z0-9_]{1,32}$");
+    private static final java.util.regex.Pattern VALID_YOUTUBE = java.util.regex.Pattern.compile("^(@[A-Za-z0-9._-]{1,64}|UC[A-Za-z0-9_-]{18,32})$");
+
     public static String normalizeTwitch(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
@@ -89,7 +92,8 @@ public final class MediaStreamTracker {
         if (slash >= 0) s = s.substring(0, slash);
         int q = s.indexOf('?');
         if (q >= 0) s = s.substring(0, q);
-        return s.trim().toLowerCase();
+        s = s.trim().toLowerCase(java.util.Locale.ROOT);
+        return VALID_TWITCH.matcher(s).matches() ? s : "";
     }
 
     public static String normalizeYouTube(String raw) {
@@ -110,7 +114,7 @@ public final class MediaStreamTracker {
         if (!s.isEmpty() && !s.startsWith("@") && !(s.startsWith("UC") && s.length() >= 20)) {
             s = "@" + s;
         }
-        return s;
+        return VALID_YOUTUBE.matcher(s).matches() ? s : "";
     }
 
     private static LhtrkAccessMod.SubscriberEntry findMediaEntry(List<LhtrkAccessMod.SubscriberEntry> list, ServerPlayer player) {
@@ -160,6 +164,12 @@ public final class MediaStreamTracker {
 
         server.execute(() -> {
             if (server.getPlayerList().getPlayer(uuid) == null) return;
+            URI uri;
+            try {
+                uri = URI.create(url);
+            } catch (IllegalArgumentException e) {
+                return;
+            }
             String body = cfg.msgStreamLiveBody
                     .replace("{player}", playerName)
                     .replace("{platform}", platform);
@@ -168,7 +178,7 @@ public final class MediaStreamTracker {
                     .setStyle(Style.EMPTY
                             .withColor(0x00F5D4)
                             .withUnderlined(true)
-                            .withClickEvent(new ClickEvent.OpenUrl(URI.create(url)))
+                            .withClickEvent(new ClickEvent.OpenUrl(uri))
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal(url))));
 
             Component full = Component.literal(cfg.msgStreamLivePrefix).withColor(0xFF2A85)

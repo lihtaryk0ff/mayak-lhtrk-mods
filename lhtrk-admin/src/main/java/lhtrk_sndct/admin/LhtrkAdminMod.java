@@ -49,6 +49,10 @@ public class LhtrkAdminMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static Path adminConfigPath;
     private static AdminConfig adminConfig = new AdminConfig();
+    private static final java.util.ArrayDeque<long[]> HEIGHTMAP_QUEUE = new java.util.ArrayDeque<>();
+    private static int heightmapDoneCount = 0;
+    private static int heightmapTotalCount = 0;
+    private static final EnumSet<Heightmap.Types> ALL_HEIGHTMAP_TYPES = EnumSet.allOf(Heightmap.Types.class);
 
     public static class AdminConfig {
         public String mayakWorldName = "Маяк";
@@ -68,7 +72,10 @@ public class LhtrkAdminMod implements ModInitializer {
             RestartScheduler.init(server, LOGGER);
             TestModeManager.init(server);
         });
-        ServerTickEvents.END_SERVER_TICK.register(RestartScheduler::onServerTick);
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            RestartScheduler.onServerTick(server);
+            tickHeightmapQueue(server);
+        });
 
         ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
             if (containsBlockedUiGlyph(message.signedContent()) || containsBlockedUiGlyph(message.decoratedContent().getString())) {
@@ -213,7 +220,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"testmode", "tm"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkAccessMod::isConsoleOrOp)
                         .executes(ctx -> {
                             ctx.getSource().sendFailure(Component.literal("◇ Використання: /" + cmd + " on | off [stay] | stay | keep | sandbox <on|off> | clear"));
                             return 0;
@@ -263,21 +270,39 @@ public class LhtrkAdminMod implements ModInitializer {
 
         int centerCx = ((int) Math.floor(LhtrkAccessMod.getMayakSpawnX())) >> 4;
         int centerCz = ((int) Math.floor(LhtrkAccessMod.getMayakSpawnZ())) >> 4;
-        int fixed = 0;
-        var allTypes = EnumSet.allOf(Heightmap.Types.class);
-
+        HEIGHTMAP_QUEUE.clear();
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
-                LevelChunk chunk = mayak.getChunk(centerCx + dx, centerCz + dz);
-                Heightmap.primeHeightmaps(chunk, allTypes);
-                chunk.markUnsaved();
-                fixed++;
+                HEIGHTMAP_QUEUE.addLast(new long[]{centerCx + dx, centerCz + dz});
             }
         }
-
-        int totalFixed = fixed;
-        reply.accept(() -> Component.literal("✦ Перераховано висоти (Heightmaps) у " + totalFixed + " чанках Маяка!").withColor(0x00F5D4), true);
+        heightmapDoneCount = 0;
+        heightmapTotalCount = HEIGHTMAP_QUEUE.size();
+        reply.accept(() -> Component.literal("⏳ Запущено поступовий перерахунок висот у " + heightmapTotalCount + " чанках Маяка (32/тік)...").withColor(0x00F5D4), true);
         return 1;
+    }
+
+    private static void tickHeightmapQueue(MinecraftServer server) {
+        if (HEIGHTMAP_QUEUE.isEmpty()) return;
+        ServerLevel mayak = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
+        if (mayak == null) {
+            HEIGHTMAP_QUEUE.clear();
+            return;
+        }
+        int processed = 0;
+        while (processed < 32 && !HEIGHTMAP_QUEUE.isEmpty()) {
+            long[] coords = HEIGHTMAP_QUEUE.pollFirst();
+            LevelChunk chunk = mayak.getChunk((int) coords[0], (int) coords[1]);
+            Heightmap.primeHeightmaps(chunk, ALL_HEIGHTMAP_TYPES);
+            chunk.markUnsaved();
+            heightmapDoneCount++;
+            processed++;
+        }
+        if (HEIGHTMAP_QUEUE.isEmpty()) {
+            LOGGER.info("Перераховано висоти (Heightmaps) у {} чанках Маяка!", heightmapDoneCount);
+            heightmapDoneCount = 0;
+            heightmapTotalCount = 0;
+        }
     }
 
     private static void teleportToDimensionSpawn(ServerPlayer player, ResourceKey<Level> targetDim, String worldNameUa, int color) {

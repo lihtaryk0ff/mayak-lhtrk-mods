@@ -56,6 +56,8 @@ public final class TestModeManager {
     private static final long POST_EXIT_INVULN_MS = 8000L;
     private static final Map<UUID, Long> INVULNERABLE_UNTIL = new HashMap<>();
     private static final Set<UUID> KEEP_CONTAINERS = new HashSet<>();
+    private static final Set<UUID> ACTIVE_TEST_MODE = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Map<UUID, Set<String>> SNAPSHOTTED_CONTAINERS = new HashMap<>();
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -72,6 +74,22 @@ public final class TestModeManager {
 
     public static void init(MinecraftServer server) {
         storeDir = server.getServerDirectory().resolve("config").resolve("lhtrk_testmode");
+        ACTIVE_TEST_MODE.clear();
+        SNAPSHOTTED_CONTAINERS.clear();
+        if (Files.isDirectory(storeDir)) {
+            try (var stream = Files.list(storeDir)) {
+                stream.forEach(p -> {
+                    String fn = p.getFileName().toString();
+                    if (fn.endsWith(".nbt")) {
+                        try {
+                            ACTIVE_TEST_MODE.add(UUID.fromString(fn.substring(0, fn.length() - 4)));
+                        } catch (IllegalArgumentException ignored) {
+                        }
+                    }
+                });
+            } catch (Exception ignored) {
+            }
+        }
         if (!eventsRegistered) {
             eventsRegistered = true;
             UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
@@ -87,8 +105,7 @@ public final class TestModeManager {
     }
 
     public static boolean isInTestMode(ServerPlayer player) {
-        if (storeDir == null) return false;
-        return Files.exists(nbtPath(player));
+        return player != null && ACTIVE_TEST_MODE.contains(player.getUUID());
     }
 
     public static int enable(ServerPlayer player, Logger logger) {
@@ -161,6 +178,7 @@ public final class TestModeManager {
             Files.createDirectories(storeDir);
             MinecraftServer server = player.level().getServer();
             KEEP_CONTAINERS.remove(player.getUUID());
+            SNAPSHOTTED_CONTAINERS.remove(player.getUUID());
             Files.deleteIfExists(containersPath(player));
 
             // 1. Save survival inventory, armor/offhand, ender chest, XP, and return spot
@@ -179,6 +197,7 @@ public final class TestModeManager {
             output.putFloat("ReturnYaw", player.getYRot());
             output.putFloat("ReturnPitch", player.getXRot());
             NbtIo.writeCompressed(output.buildResult(), nbtPath(player));
+            ACTIVE_TEST_MODE.add(player.getUUID());
 
             // 2. Save advancements file directly (zero chat spam & zero datapack reward triggers)
             player.getAdvancements().save();
@@ -240,6 +259,7 @@ public final class TestModeManager {
                 restoredContainers = rollbackContainers(server, player, logger);
             }
             KEEP_CONTAINERS.remove(player.getUUID());
+            SNAPSHOTTED_CONTAINERS.remove(player.getUUID());
             Files.deleteIfExists(containersPath(player));
 
             // 3. Restore advancements file silently (no chat spam, no duplicate rewards)
@@ -295,6 +315,7 @@ public final class TestModeManager {
 
             Files.deleteIfExists(nbtFile);
             Files.deleteIfExists(backupAdvFile);
+            ACTIVE_TEST_MODE.remove(player.getUUID());
 
             player.resetFallDistance();
             INVULNERABLE_UNTIL.put(player.getUUID(), System.currentTimeMillis() + POST_EXIT_INVULN_MS);
@@ -333,13 +354,18 @@ public final class TestModeManager {
 
     private static synchronized void snapshotSingleBlockEntity(ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity be) {
         if (storeDir == null) return;
+        String dim = level.dimension().identifier().toString();
+        String key = dim + ":" + pos.getX() + "," + pos.getY() + "," + pos.getZ();
+        Set<String> seen = SNAPSHOTTED_CONTAINERS.computeIfAbsent(player.getUUID(), k -> new HashSet<>());
+        if (seen.contains(key)) {
+            return;
+        }
         try {
             Path file = containersPath(player);
             CompoundTag root = Files.exists(file)
                     ? NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap())
                     : new CompoundTag();
             ListTag list = root.getListOrEmpty("Containers");
-            String dim = level.dimension().identifier().toString();
 
             for (int i = 0; i < list.size(); i++) {
                 Optional<CompoundTag> opt = list.getCompound(i);
@@ -349,6 +375,7 @@ public final class TestModeManager {
                             && entry.getIntOr("X", 0) == pos.getX()
                             && entry.getIntOr("Y", 0) == pos.getY()
                             && entry.getIntOr("Z", 0) == pos.getZ()) {
+                        seen.add(key);
                         return;
                     }
                 }
@@ -365,6 +392,7 @@ public final class TestModeManager {
             list.add(entry);
             root.put("Containers", list);
             NbtIo.writeCompressed(root, file);
+            seen.add(key);
         } catch (Exception ignored) {
         }
     }

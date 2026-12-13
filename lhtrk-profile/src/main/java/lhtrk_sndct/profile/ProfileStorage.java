@@ -32,15 +32,20 @@ import java.util.UUID;
 public final class ProfileStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final int MAX_WALL_COMMENTS = 21;
+    private static final int MAX_DM_MESSAGES = 60;
+    public static final int SHOWCASE_SLOTS = 5;
     public static final long WALL_COOLDOWN_MS = 24L * 60L * 60L * 1000L;
 
     private static Path profilesDir;
+    private static Path dmsDir;
     private static Path indexPath;
     private static Path badgesPath;
 
     private static final Map<String, UUID> NAME_INDEX = new LinkedHashMap<>();
     private static final Map<UUID, ProfileData> CACHE = new LinkedHashMap<>();
     private static final Map<String, BadgeDef> BADGES = new LinkedHashMap<>();
+    private static final Map<UUID, Long> LAST_SNAPSHOT_MS = new LinkedHashMap<>();
+    private static final long SNAPSHOT_DEBOUNCE_MS = 10_000L;
 
     private ProfileStorage() {
     }
@@ -51,6 +56,21 @@ public final class ProfileStorage {
         public String text = "";
         public long timestampMs = 0L;
         public String authorAvatar64 = ""; // Base64-encoded 64x64 RGB snapshot of author's avatar
+    }
+
+    public static class DmMessage {
+        public String senderUuid = "";
+        public String senderName = "";
+        public String text = "";
+        public long timestampMs = 0L;
+        public boolean read = false;
+        public String senderAvatar64 = "";
+    }
+
+    public static class DmThread {
+        public String userA = "";
+        public String userB = "";
+        public List<DmMessage> messages = new ArrayList<>();
     }
 
     public static class StatsSnapshot {
@@ -102,6 +122,7 @@ public final class ProfileStorage {
         public List<String> pinnedStats = new ArrayList<>();
         public List<String> showcaseAdvancements = new ArrayList<>();
         public List<String> earnedAdvancementIds = new ArrayList<>();
+        public List<String> friends = new ArrayList<>();
         public List<WallComment> wall = new ArrayList<>();
         public Map<String, Long> wallCooldowns = new LinkedHashMap<>();
         public StatsSnapshot stats = new StatsSnapshot();
@@ -129,12 +150,14 @@ public final class ProfileStorage {
     public static synchronized void init(MinecraftServer server, Logger logger) {
         Path configDir = server.getServerDirectory().resolve("config");
         profilesDir = configDir.resolve("lhtrk_profiles");
+        dmsDir = profilesDir.resolve("dms");
         indexPath = profilesDir.resolve("index.json");
         badgesPath = configDir.resolve("lhtrk_profile_badges.json");
         CACHE.clear();
         NAME_INDEX.clear();
         loadBadges(logger);
         loadIndex(logger);
+        preloadExistingProfiles();
     }
 
     public static synchronized void reloadBadges(Logger logger) {
@@ -164,6 +187,7 @@ public final class ProfileStorage {
             if (data.pinnedStats == null) data.pinnedStats = new ArrayList<>();
             if (data.showcaseAdvancements == null) data.showcaseAdvancements = new ArrayList<>();
             if (data.earnedAdvancementIds == null) data.earnedAdvancementIds = new ArrayList<>();
+            if (data.friends == null) data.friends = new ArrayList<>();
             if (data.avatarPixels == null) data.avatarPixels = new ArrayList<>();
             if (data.avatarUrl == null) data.avatarUrl = "";
             if (data.rpBio == null) data.rpBio = "";
@@ -175,7 +199,13 @@ public final class ProfileStorage {
                     && !data.theme.equals("midnight") && !data.theme.equals("book") && !data.theme.equals("grimoire"))) {
                 data.theme = "dark";
             }
+            normalizeShowcaseSlots(data.showcaseAdvancements);
+            normalizeShowcaseSlots(data.showcaseBadges);
             CACHE.put(uuid, data);
+        } else {
+            if (data.friends == null) data.friends = new ArrayList<>();
+            normalizeShowcaseSlots(data.showcaseAdvancements);
+            normalizeShowcaseSlots(data.showcaseBadges);
         }
         if (name != null && !name.isEmpty()) {
             data.name = name;
@@ -202,16 +232,36 @@ public final class ProfileStorage {
     }
 
     public static synchronized List<String> getKnownNames() {
-        return CACHE.values().stream()
-                .map(p -> p.name)
-                .filter(n -> n != null && !n.isEmpty())
-                .toList();
+        Map<String, String> unique = new LinkedHashMap<>();
+        for (ProfileData p : CACHE.values()) {
+            if (p != null && p.name != null && !p.name.isEmpty()) {
+                unique.putIfAbsent(p.name.toLowerCase(Locale.ROOT), p.name);
+            }
+        }
+        for (String key : NAME_INDEX.keySet()) {
+            if (key != null && !key.isEmpty()) {
+                unique.putIfAbsent(key.toLowerCase(Locale.ROOT), key);
+            }
+        }
+        return new ArrayList<>(unique.values());
     }
 
     public static synchronized void updateSnapshot(ServerPlayer player) {
+        updateSnapshot(player, false);
+    }
+
+    public static synchronized void updateSnapshot(ServerPlayer player, boolean force) {
         MinecraftServer server = player.level().getServer();
-        ProfileData data = getOrCreate(player.getUUID(), player.getName().getString());
+        UUID uuid = player.getUUID();
         long now = System.currentTimeMillis();
+        if (!force && (now - LAST_SNAPSHOT_MS.getOrDefault(uuid, 0L)) < SNAPSHOT_DEBOUNCE_MS && CACHE.containsKey(uuid)) {
+            CACHE.get(uuid).lastSeenMs = now;
+            return;
+        }
+        LAST_SNAPSHOT_MS.put(uuid, now);
+        String pName = player.getName().getString();
+        boolean indexChanged = !uuid.equals(NAME_INDEX.get(pName.toLowerCase(Locale.ROOT)));
+        ProfileData data = getOrCreate(uuid, pName);
         if (data.firstJoinedMs <= 0L) {
             data.firstJoinedMs = now;
         }
@@ -302,7 +352,13 @@ public final class ProfileStorage {
         }
         s.lastWorld = player.level().dimension().identifier().toString();
         save(data);
-        saveIndex();
+        if (indexChanged) {
+            saveIndex();
+        }
+    }
+
+    public static synchronized void onDisconnect(UUID uuid) {
+        LAST_SNAPSHOT_MS.remove(uuid);
     }
 
     public static synchronized void save(ProfileData data) {
@@ -367,6 +423,342 @@ public final class ProfileStorage {
 
     public static synchronized BadgeDef getBadge(String id) {
         return BADGES.get(id);
+    }
+
+    public static void normalizeShowcaseSlots(List<String> slots) {
+        if (slots == null) return;
+        for (int i = 0; i < slots.size(); i++) {
+            if (slots.get(i) == null) {
+                slots.set(i, "");
+            }
+        }
+        while (slots.size() < SHOWCASE_SLOTS) {
+            slots.add("");
+        }
+        while (slots.size() > SHOWCASE_SLOTS) {
+            slots.remove(slots.size() - 1);
+        }
+    }
+
+    public static int countFilledSlots(List<String> slots) {
+        if (slots == null) return 0;
+        int c = 0;
+        for (int i = 0; i < Math.min(SHOWCASE_SLOTS, slots.size()); i++) {
+            String s = slots.get(i);
+            if (s != null && !s.isBlank()) c++;
+        }
+        return c;
+    }
+
+    public static void setShowcaseSlot(List<String> slots, int slotIndex, String value) {
+        normalizeShowcaseSlots(slots);
+        if (slotIndex < 0 || slotIndex >= SHOWCASE_SLOTS) return;
+        String clean = (value == null) ? "" : value.trim();
+        if (!clean.isEmpty()) {
+            for (int i = 0; i < SHOWCASE_SLOTS; i++) {
+                if (i != slotIndex && clean.equals(slots.get(i))) {
+                    slots.set(i, "");
+                }
+            }
+        }
+        slots.set(slotIndex, clean);
+    }
+
+    public static void putIntoFirstEmptySlot(List<String> slots, String value) {
+        normalizeShowcaseSlots(slots);
+        if (value == null || value.isBlank()) return;
+        if (slots.contains(value)) return;
+        for (int i = 0; i < SHOWCASE_SLOTS; i++) {
+            if (slots.get(i) == null || slots.get(i).isBlank()) {
+                slots.set(i, value);
+                return;
+            }
+        }
+    }
+
+    public static void clearValueFromSlots(List<String> slots, String value) {
+        normalizeShowcaseSlots(slots);
+        if (value == null || value.isBlank()) return;
+        for (int i = 0; i < SHOWCASE_SLOTS; i++) {
+            if (value.equals(slots.get(i))) {
+                slots.set(i, "");
+            }
+        }
+    }
+
+    public static void clearAllSlots(List<String> slots) {
+        normalizeShowcaseSlots(slots);
+        for (int i = 0; i < SHOWCASE_SLOTS; i++) {
+            slots.set(i, "");
+        }
+    }
+
+    // ==================== FRIENDS & DIRECTORY ====================
+
+    public static synchronized boolean hasFriend(ProfileData owner, String targetUuid) {
+        if (owner == null || owner.friends == null || targetUuid == null || targetUuid.isEmpty()) return false;
+        return owner.friends.contains(targetUuid);
+    }
+
+    public static synchronized boolean isMutualFriend(UUID a, UUID b) {
+        if (a == null || b == null || a.equals(b)) return false;
+        ProfileData pa = findByUuid(a);
+        ProfileData pb = findByUuid(b);
+        if (pa == null || pb == null) return false;
+        return hasFriend(pa, b.toString()) && hasFriend(pb, a.toString());
+    }
+
+    public static synchronized boolean addFriend(ProfileData owner, String targetUuid) {
+        if (owner == null || targetUuid == null || targetUuid.isEmpty() || targetUuid.equals(owner.uuid)) return false;
+        if (owner.friends == null) owner.friends = new ArrayList<>();
+        if (!owner.friends.contains(targetUuid)) {
+            owner.friends.add(targetUuid);
+            save(owner);
+            return true;
+        }
+        return false;
+    }
+
+    public static synchronized boolean removeFriend(ProfileData owner, String targetUuid) {
+        if (owner == null || owner.friends == null || targetUuid == null) return false;
+        boolean removed = owner.friends.remove(targetUuid);
+        if (removed) {
+            save(owner);
+        }
+        return removed;
+    }
+
+    public static synchronized int countMutualFriends(ProfileData owner) {
+        if (owner == null || owner.friends == null || owner.uuid == null) return 0;
+        UUID ownerUuid;
+        try {
+            ownerUuid = UUID.fromString(owner.uuid);
+        } catch (IllegalArgumentException e) {
+            return 0;
+        }
+        int count = 0;
+        for (String fStr : owner.friends) {
+            try {
+                UUID fUuid = UUID.fromString(fStr);
+                if (isMutualFriend(ownerUuid, fUuid)) count++;
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return count;
+    }
+
+    public static synchronized int countIncomingFriendRequests(ProfileData owner) {
+        if (owner == null || owner.uuid == null || owner.uuid.isEmpty()) return 0;
+        int count = 0;
+        for (ProfileData other : CACHE.values()) {
+            if (other == null || owner.uuid.equals(other.uuid)) continue;
+            if (hasFriend(other, owner.uuid) && !hasFriend(owner, other.uuid)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public static synchronized List<ProfileData> getAllDirectoryProfiles(MinecraftServer server) {
+        Map<UUID, ProfileData> map = new LinkedHashMap<>();
+        if (server != null) {
+            for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                ProfileData pd = getOrCreate(sp.getUUID(), sp.getName().getString());
+                map.put(sp.getUUID(), pd);
+            }
+        }
+        for (var e : CACHE.entrySet()) {
+            if (e.getValue() != null && e.getValue().name != null && !e.getValue().name.isBlank()) {
+                map.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
+        for (String wName : LhtrkAccessMod.getAllWhitelistedNames()) {
+            ProfileData byName = findByName(wName);
+            if (byName != null && byName.uuid != null && !byName.uuid.isEmpty()) {
+                try {
+                    map.putIfAbsent(UUID.fromString(byName.uuid), byName);
+                } catch (IllegalArgumentException ignored) {
+                }
+                continue;
+            }
+            LhtrkAccessMod.SubscriberEntry sub = LhtrkAccessMod.findWhitelistedByName(wName);
+            if (sub != null && sub.uuid != null && !sub.uuid.isBlank()) {
+                try {
+                    UUID u = UUID.fromString(sub.uuid.trim());
+                    ProfileData created = getOrCreate(u, sub.name);
+                    created.stats.role = LhtrkAccessMod.getRoleForUuidOrName(u, sub.name);
+                    save(created);
+                    saveIndex();
+                    map.putIfAbsent(u, created);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        return new ArrayList<>(map.values());
+    }
+
+    // ==================== PRIVATE MESSAGES (DMs / ПП) ====================
+
+    private static Path dmThreadFile(UUID a, UUID b) {
+        if (dmsDir == null || a == null || b == null) return null;
+        String sa = a.toString();
+        String sb = b.toString();
+        String name = (sa.compareTo(sb) <= 0) ? (sa + "_" + sb + ".json") : (sb + "_" + sa + ".json");
+        return dmsDir.resolve(name);
+    }
+
+    public static synchronized DmThread loadDmThread(UUID a, UUID b) {
+        Path file = dmThreadFile(a, b);
+        if (file != null && Files.exists(file)) {
+            try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+                DmThread thread = GSON.fromJson(r, DmThread.class);
+                if (thread != null) {
+                    if (thread.messages == null) thread.messages = new ArrayList<>();
+                    return thread;
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        DmThread empty = new DmThread();
+        if (a != null && b != null) {
+            String sa = a.toString();
+            String sb = b.toString();
+            empty.userA = sa.compareTo(sb) <= 0 ? sa : sb;
+            empty.userB = sa.compareTo(sb) <= 0 ? sb : sa;
+        }
+        return empty;
+    }
+
+    private static synchronized void saveDmThread(UUID a, UUID b, DmThread thread) {
+        Path file = dmThreadFile(a, b);
+        if (file == null || thread == null) return;
+        try {
+            Files.createDirectories(dmsDir);
+            try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                GSON.toJson(thread, w);
+            }
+        } catch (IOException ignored) {
+        }
+    }
+
+    public static synchronized DmMessage sendDm(ServerPlayer sender, ProfileData recipient, String text) {
+        if (sender == null || recipient == null || recipient.uuid == null || text == null || text.isBlank()) return null;
+        UUID senderUuid = sender.getUUID();
+        UUID recipientUuid;
+        try {
+            recipientUuid = UUID.fromString(recipient.uuid);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        ProfileData senderProfile = getOrCreate(senderUuid, sender.getName().getString());
+        DmThread thread = loadDmThread(senderUuid, recipientUuid);
+        DmMessage msg = new DmMessage();
+        msg.senderUuid = senderUuid.toString();
+        msg.senderName = sender.getName().getString();
+        msg.text = text;
+        msg.timestampMs = System.currentTimeMillis();
+        msg.read = false;
+        msg.senderAvatar64 = AvatarManager.snapshotAvatar64Base64(senderProfile);
+        thread.messages.add(msg);
+        while (thread.messages.size() > MAX_DM_MESSAGES) {
+            thread.messages.remove(0);
+        }
+        saveDmThread(senderUuid, recipientUuid, thread);
+        return msg;
+    }
+
+    public static synchronized int markDmsRead(UUID reader, UUID partner) {
+        if (reader == null || partner == null) return 0;
+        DmThread thread = loadDmThread(reader, partner);
+        String partnerStr = partner.toString();
+        int marked = 0;
+        for (DmMessage m : thread.messages) {
+            if (!m.read && partnerStr.equals(m.senderUuid)) {
+                m.read = true;
+                marked++;
+            }
+        }
+        if (marked > 0) {
+            saveDmThread(reader, partner, thread);
+        }
+        return marked;
+    }
+
+    public static synchronized int getUnreadDmCountFrom(UUID recipient, UUID partner) {
+        if (recipient == null || partner == null) return 0;
+        Path file = dmThreadFile(recipient, partner);
+        if (file == null || !Files.exists(file)) return 0;
+        DmThread thread = loadDmThread(recipient, partner);
+        String partnerStr = partner.toString();
+        int unread = 0;
+        for (DmMessage m : thread.messages) {
+            if (!m.read && partnerStr.equals(m.senderUuid)) unread++;
+        }
+        return unread;
+    }
+
+    public static synchronized long getLastDmTimestamp(UUID a, UUID b) {
+        Path file = dmThreadFile(a, b);
+        if (file == null || !Files.exists(file)) return 0L;
+        DmThread thread = loadDmThread(a, b);
+        if (thread.messages.isEmpty()) return 0L;
+        return thread.messages.get(thread.messages.size() - 1).timestampMs;
+    }
+
+    /**
+     * Returns map of senderUuid -> unread message count for all unread DMs addressed to recipient.
+     */
+    public static synchronized Map<UUID, Integer> getUnreadDmCountsBySender(UUID recipient) {
+        Map<UUID, Integer> result = new LinkedHashMap<>();
+        if (recipient == null || dmsDir == null || !Files.exists(dmsDir)) return result;
+        String recStr = recipient.toString();
+        try (var stream = Files.list(dmsDir)) {
+            for (Path p : stream.toList()) {
+                String fn = p.getFileName().toString();
+                if (!fn.endsWith(".json") || !fn.contains(recStr)) continue;
+                try (Reader r = Files.newBufferedReader(p, StandardCharsets.UTF_8)) {
+                    DmThread thread = GSON.fromJson(r, DmThread.class);
+                    if (thread == null || thread.messages == null) continue;
+                    for (DmMessage m : thread.messages) {
+                        if (!m.read && m.senderUuid != null && !m.senderUuid.equals(recStr)) {
+                            try {
+                                UUID su = UUID.fromString(m.senderUuid);
+                                result.merge(su, 1, Integer::sum);
+                            } catch (IllegalArgumentException ignored) {
+                            }
+                        }
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
+        return result;
+    }
+
+    public static synchronized int getTotalUnreadDms(UUID recipient) {
+        int sum = 0;
+        for (int c : getUnreadDmCountsBySender(recipient).values()) {
+            sum += c;
+        }
+        return sum;
+    }
+
+    private static void preloadExistingProfiles() {
+        if (profilesDir == null || !Files.exists(profilesDir)) return;
+        try (var stream = Files.list(profilesDir)) {
+            for (Path p : stream.toList()) {
+                String fn = p.getFileName().toString();
+                if (!fn.endsWith(".json") || fn.equals("index.json")) continue;
+                String stem = fn.substring(0, fn.length() - 5);
+                try {
+                    UUID u = UUID.fromString(stem);
+                    getOrCreate(u, null);
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        } catch (IOException ignored) {
+        }
     }
 
     private static Path profileFile(UUID uuid) {

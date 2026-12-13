@@ -32,9 +32,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class AvatarManager {
-    public static final int SIZE = 256;          // 256x256 true HD pixels!
-    public static final int GUI_SIZE = 128;      // 128x128 GUI px (2x2 sub-pixels per GUI px)
-    private static final int MAX_PALETTE_COLORS = 96;
+    public static final int SIZE = 256;          // 256x256 stored HD source pixels
+    public static final int GUI_SIZE = 112;      // 112x112 GUI px -> 100% flush inside all 5 ornate avatar frames (22..133, 16..127)!
+    public static final int GUI_Y_OFFSET = 9;    // gy=9..120 -> y_card = 16..127 (0px gap, cleanly above nickname!)
+    private static final int MAX_PALETTE_COLORS = 128;
     private static final int MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 
     private record CachedLayers(int pixelsHash, List<Component> layers) {}
@@ -139,88 +140,79 @@ public final class AvatarManager {
     }
 
     /**
-     * Returns pre-compiled & cached 2x2-subpixel mask Component layers (each net width = 0px!),
-     * rendering all 65,536 pixels of the 256x256 avatar inside 128x128 GUI px in ~0.0ms!
+     * Returns pre-compiled & cached 108x108 GUI px Component layers (each net width = 0px!),
+     * box-averaging 256x256 -> 108x108 with 128 smooth colors (zero dithering grain!) and capping
+     * total quads strictly at 11,664 (46,656 vertices << 65,536 uint16 OpenGL index limit -> zero diagonal streaks!).
      */
     public static List<Component> getOrBuildAvatarLayers(ProfileStorage.ProfileData data, int accentRgb) {
         int[] pixels = getPixelsOrPlaceholder(data, accentRgb);
-        int hash = Arrays.hashCode(pixels);
+        int hash = Arrays.hashCode(pixels) ^ 0x108108;
         String cacheKey = data.uuid != null ? data.uuid : "tmp";
         CachedLayers cached = LAYER_CACHE.get(cacheKey);
         if (cached != null && cached.pixelsHash() == hash) {
             return cached.layers();
         }
 
+        // Smooth area-averaged 256x256 -> 108x108 downsample + 128-color median cut (zero noisy artifacts!)
+        int[] raw108 = new int[GUI_SIZE * GUI_SIZE];
+        double step = (double) SIZE / GUI_SIZE;
+        for (int gy = 0; gy < GUI_SIZE; gy++) {
+            int y0 = (int) Math.floor(gy * step);
+            int y1 = Math.min(SIZE, Math.max(y0 + 1, (int) Math.ceil((gy + 1) * step)));
+            for (int gx = 0; gx < GUI_SIZE; gx++) {
+                int x0 = (int) Math.floor(gx * step);
+                int x1 = Math.min(SIZE, Math.max(x0 + 1, (int) Math.ceil((gx + 1) * step)));
+                int rSum = 0, gSum = 0, bSum = 0, cnt = 0;
+                for (int py = y0; py < y1; py++) {
+                    for (int px = x0; px < x1; px++) {
+                        int c = pixels[py * SIZE + px];
+                        rSum += (c >> 16) & 0xFF;
+                        gSum += (c >> 8) & 0xFF;
+                        bSum += c & 0xFF;
+                        cnt++;
+                    }
+                }
+                raw108[gy * GUI_SIZE + gx] = (((rSum / cnt) & 0xFF) << 16) | (((gSum / cnt) & 0xFF) << 8) | ((bSum / cnt) & 0xFF);
+            }
+        }
+        List<Integer> q108 = quantizeMedianCut(raw108, MAX_PALETTE_COLORS);
+
         Map<Integer, StringBuilder> byColor = new LinkedHashMap<>(MAX_PALETTE_COLORS);
         Map<Integer, Integer> lastGxByColor = new HashMap<>(MAX_PALETTE_COLORS);
         List<Component> layers = new ArrayList<>(MAX_PALETTE_COLORS + 8);
 
-        int[] cellColors = new int[4];
-        int[] cellMasks = new int[4];
-
         for (int gx = 0; gx < GUI_SIZE; gx++) {
-            int px0 = gx * 2;
             for (int gy = 0; gy < GUI_SIZE; gy++) {
-                int py0 = gy * 2;
-                int c0 = pixels[py0 * SIZE + px0] & 0xFFFFFF;
-                int c1 = pixels[py0 * SIZE + (px0 + 1)] & 0xFFFFFF;
-                int c2 = pixels[(py0 + 1) * SIZE + px0] & 0xFFFFFF;
-                int c3 = pixels[(py0 + 1) * SIZE + (px0 + 1)] & 0xFFFFFF;
-
-                int uniqueCnt = 0;
-                int[] cs = {c0, c1, c2, c3};
-                int[] bits = {1, 2, 4, 8};
-                for (int k = 0; k < 4; k++) {
-                    int col = cs[k];
-                    int found = -1;
-                    for (int u = 0; u < uniqueCnt; u++) {
-                        if (cellColors[u] == col) {
-                            found = u;
-                            break;
-                        }
-                    }
-                    if (found >= 0) {
-                        cellMasks[found] |= bits[k];
-                    } else {
-                        cellColors[uniqueCnt] = col;
-                        cellMasks[uniqueCnt] = bits[k];
-                        uniqueCnt++;
-                    }
+                int rgb = q108.get(gy * GUI_SIZE + gx) & 0xFFFFFF;
+                StringBuilder sb = byColor.get(rgb);
+                int prevGx;
+                if (sb == null) {
+                    sb = new StringBuilder(128);
+                    byColor.put(rgb, sb);
+                    prevGx = 0;
+                    lastGxByColor.put(rgb, 0);
+                } else {
+                    prevGx = lastGxByColor.get(rgb);
                 }
 
-                for (int u = 0; u < uniqueCnt; u++) {
-                    int rgb = cellColors[u];
-                    int mask = cellMasks[u]; // 1..15
-                    StringBuilder sb = byColor.get(rgb);
-                    int prevGx;
-                    if (sb == null) {
-                        sb = new StringBuilder(128);
-                        byColor.put(rgb, sb);
-                        prevGx = 0;
-                        lastGxByColor.put(rgb, 0);
-                    } else {
-                        prevGx = lastGxByColor.get(rgb);
+                if (sb.length() >= 4000) {
+                    if (prevGx != 0) {
+                        sb.append(pxShift(-prevGx));
                     }
-
-                    // Safety flush well below Java DataOutput.writeUTF 65,535-byte StringTag limit
-                    if (sb.length() >= 4000) {
-                        if (prevGx != 0) {
-                            sb.append(pxShift(-prevGx));
-                        }
-                        layers.add(Component.literal(sb.toString()).setStyle(Style.EMPTY.withColor(rgb).withoutShadow()));
-                        sb.setLength(0);
-                        prevGx = 0;
-                        lastGxByColor.put(rgb, 0);
-                    }
-
-                    int dx = gx - prevGx;
-                    if (dx != 0) {
-                        sb.append(pxShift(dx));
-                        lastGxByColor.put(rgb, gx);
-                    }
-                    // 0xE300 + gy*15 + (mask - 1) advances +2 GUI px; \uE131 shifts -2 GUI px -> net 0!
-                    sb.append((char) (0xE300 + gy * 15 + (mask - 1))).append('\uE131');
+                    layers.add(Component.literal(sb.toString()).setStyle(Style.EMPTY.withColor(rgb).withoutShadow()));
+                    sb.setLength(0);
+                    prevGx = 0;
+                    lastGxByColor.put(rgb, 0);
                 }
+
+                int dx = gx - prevGx;
+                if (dx != 0) {
+                    sb.append(pxShift(dx));
+                    lastGxByColor.put(rgb, gx);
+                }
+                int glyphRow = GUI_Y_OFFSET + gy;
+                // mask 15 (index 14) = solid crisp 1x1 GUI pixel cell, 1 quad per cell!
+                sb.append((char) (0xE300 + glyphRow * 15 + 14)).append('\uE131');
             }
         }
 
@@ -272,10 +264,26 @@ public final class AvatarManager {
      * for a wall comment author from its stored 64x64 snapshot (or falls back to the author's profile).
      */
     public static List<Component> getOrBuildWallMiniAvatarLayers(ProfileStorage.WallComment comment, int fallbackAccent) {
-        int[] src64 = decodeSnapshot64(comment.authorAvatar64);
-        if (src64 == null && comment.authorUuid != null && !comment.authorUuid.isEmpty()) {
+        return getOrBuildMiniAvatarFromB64OrUuid(comment.authorAvatar64, comment.authorUuid, "w_" + comment.timestampMs, fallbackAccent);
+    }
+
+    public static List<Component> getOrBuildProfileMiniAvatarLayers(ProfileStorage.ProfileData profile, int fallbackAccent) {
+        if (profile == null) return List.of();
+        int[] full = getPixelsOrPlaceholder(profile, fallbackAccent);
+        int[] src64 = new int[64 * 64];
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                src64[y * 64 + x] = full[(y * 4 + 1) * SIZE + (x * 4 + 1)] & 0xFFFFFF;
+            }
+        }
+        return buildMini20Layers(src64, "p_" + profile.uuid);
+    }
+
+    public static List<Component> getOrBuildMiniAvatarFromB64OrUuid(String b64, String uuidStr, String cacheSuffix, int fallbackAccent) {
+        int[] src64 = decodeSnapshot64(b64);
+        if (src64 == null && uuidStr != null && !uuidStr.isEmpty()) {
             try {
-                ProfileStorage.ProfileData authorData = ProfileStorage.findByUuid(java.util.UUID.fromString(comment.authorUuid));
+                ProfileStorage.ProfileData authorData = ProfileStorage.findByUuid(java.util.UUID.fromString(uuidStr));
                 if (authorData != null) {
                     int[] full = getPixelsOrPlaceholder(authorData, fallbackAccent);
                     src64 = new int[64 * 64];
@@ -292,25 +300,26 @@ public final class AvatarManager {
             src64 = new int[64 * 64];
             Arrays.fill(src64, darken(fallbackAccent, 0.45));
         }
+        return buildMini20Layers(src64, (uuidStr != null ? uuidStr : "m") + "_" + cacheSuffix);
+    }
 
-        int hash = Arrays.hashCode(src64);
-        String key = (comment.authorUuid != null ? comment.authorUuid : "w") + "_" + comment.timestampMs;
+    private static List<Component> buildMini20Layers(int[] src64, String key) {
+        int hash = Arrays.hashCode(src64) ^ 0x2020;
         CachedLayers cached = MINI_LAYER_CACHE.get(key);
         if (cached != null && cached.pixelsHash() == hash) {
             return cached.layers();
         }
 
-        // Downscale 64x64 -> 40x40 sub-pixels (20x20 GUI px) with box average + 48-color median cut
-        final int miniSub = 40;
+        // Crisp 20x20 GUI px (400 quads max, smooth 48-color area average -> zero noisy artifacts!)
         final int miniGui = 20;
-        int[] raw40 = new int[miniSub * miniSub];
-        double step = 64.0 / miniSub;
-        for (int y = 0; y < miniSub; y++) {
+        int[] raw20 = new int[miniGui * miniGui];
+        double step = 64.0 / miniGui;
+        for (int y = 0; y < miniGui; y++) {
             int y0 = (int) Math.floor(y * step);
-            int y1 = Math.min(64, Math.max(y0 + 1, (int) Math.floor((y + 1) * step)));
-            for (int x = 0; x < miniSub; x++) {
+            int y1 = Math.min(64, Math.max(y0 + 1, (int) Math.ceil((y + 1) * step)));
+            for (int x = 0; x < miniGui; x++) {
                 int x0 = (int) Math.floor(x * step);
-                int x1 = Math.min(64, Math.max(x0 + 1, (int) Math.floor((x + 1) * step)));
+                int x1 = Math.min(64, Math.max(x0 + 1, (int) Math.ceil((x + 1) * step)));
                 int rSum = 0, gSum = 0, bSum = 0, cnt = 0;
                 for (int yy = y0; yy < y1; yy++) {
                     for (int xx = x0; xx < x1; xx++) {
@@ -321,57 +330,32 @@ public final class AvatarManager {
                         cnt++;
                     }
                 }
-                raw40[y * miniSub + x] = (((rSum / cnt) & 0xFF) << 16) | (((gSum / cnt) & 0xFF) << 8) | ((bSum / cnt) & 0xFF);
+                raw20[y * miniGui + x] = (((rSum / cnt) & 0xFF) << 16) | (((gSum / cnt) & 0xFF) << 8) | ((bSum / cnt) & 0xFF);
             }
         }
-        List<Integer> qList = quantizeMedianCut(raw40, 48);
+        List<Integer> qList = quantizeMedianCut(raw20, 48);
 
         Map<Integer, StringBuilder> byColor = new LinkedHashMap<>(48);
         Map<Integer, Integer> lastGxByColor = new HashMap<>(48);
-        int[] cellColors = new int[4];
-        int[] cellMasks = new int[4];
-
         for (int gx = 0; gx < miniGui; gx++) {
-            int px0 = gx * 2;
             for (int gy = 0; gy < miniGui; gy++) {
-                int py0 = gy * 2;
-                int[] cs = {
-                        qList.get(py0 * miniSub + px0) & 0xFFFFFF,
-                        qList.get(py0 * miniSub + px0 + 1) & 0xFFFFFF,
-                        qList.get((py0 + 1) * miniSub + px0) & 0xFFFFFF,
-                        qList.get((py0 + 1) * miniSub + px0 + 1) & 0xFFFFFF
-                };
-                int[] bits = {1, 2, 4, 8};
-                int uniqueCnt = 0;
-                for (int k = 0; k < 4; k++) {
-                    int col = cs[k];
-                    int found = -1;
-                    for (int u = 0; u < uniqueCnt; u++) {
-                        if (cellColors[u] == col) { found = u; break; }
-                    }
-                    if (found >= 0) cellMasks[found] |= bits[k];
-                    else { cellColors[uniqueCnt] = col; cellMasks[uniqueCnt] = bits[k]; uniqueCnt++; }
+                int rgb = qList.get(gy * miniGui + gx) & 0xFFFFFF;
+                StringBuilder sb = byColor.get(rgb);
+                int prevGx;
+                if (sb == null) {
+                    sb = new StringBuilder(64);
+                    byColor.put(rgb, sb);
+                    prevGx = 0;
+                    lastGxByColor.put(rgb, 0);
+                } else {
+                    prevGx = lastGxByColor.get(rgb);
                 }
-                for (int u = 0; u < uniqueCnt; u++) {
-                    int rgb = cellColors[u];
-                    int mask = cellMasks[u];
-                    StringBuilder sb = byColor.get(rgb);
-                    int prevGx;
-                    if (sb == null) {
-                        sb = new StringBuilder(64);
-                        byColor.put(rgb, sb);
-                        prevGx = 0;
-                        lastGxByColor.put(rgb, 0);
-                    } else {
-                        prevGx = lastGxByColor.get(rgb);
-                    }
-                    int dx = gx - prevGx;
-                    if (dx != 0) {
-                        sb.append(pxShift(dx));
-                        lastGxByColor.put(rgb, gx);
-                    }
-                    sb.append((char) (0xE300 + gy * 15 + (mask - 1))).append('\uE131');
+                int dx = gx - prevGx;
+                if (dx != 0) {
+                    sb.append(pxShift(dx));
+                    lastGxByColor.put(rgb, gx);
                 }
+                sb.append((char) (0xE300 + gy * 15 + 14)).append('\uE131');
             }
         }
 

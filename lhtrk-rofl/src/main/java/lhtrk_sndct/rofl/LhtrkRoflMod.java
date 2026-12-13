@@ -89,13 +89,16 @@ public class LhtrkRoflMod implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 enforcePeaceModeForPlayer(server, handler.getPlayer().getName().getString()));
 
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                LOOK_STATES.remove(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID u = handler.getPlayer().getUUID();
+            LOOK_STATES.remove(u);
+            COOLDOWNS.remove(u);
+        });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"peacemode", "pismod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() == null || serverIsOp(source.getServer(), source.getTextName()))
+                        .requires(LhtrkRoflMod::isConsoleOrOp)
                         .then(Commands.literal("list")
                                 .executes(ctx -> {
                                     String list = config.peacemodeTargets.isEmpty()
@@ -318,20 +321,24 @@ public class LhtrkRoflMod implements ModInitializer {
         return false;
     }
 
+    private static final java.util.regex.Pattern VALID_MC_NAME = java.util.regex.Pattern.compile("^[A-Za-z0-9_]{1,16}$");
+
     private static boolean enforcePeaceModeForPlayer(MinecraftServer server, String name) {
-        if (!isPeaceModeTarget(name)) {
+        if (name == null || !VALID_MC_NAME.matcher(name).matches() || !isPeaceModeTarget(name)) {
             return false;
         }
         boolean changed = false;
-        var silent = server.createCommandSourceStack().withSuppressedOutput();
-        if (serverIsOp(server, name)) {
-            server.getCommands().performPrefixedCommand(silent, "deop " + name);
-            changed = true;
-        }
         ServerPlayer online = server.getPlayerList().getPlayerByName(name);
-        if (online != null && isModerViaReflection(online)) {
-            server.getCommands().performPrefixedCommand(silent, "unmoder " + name);
-            changed = true;
+        if (online != null) {
+            if (server.getPlayerList().isOp(online.nameAndId())) {
+                server.getPlayerList().deop(online.nameAndId());
+                changed = true;
+            }
+            if (isModerViaReflection(online)) {
+                var silent = server.createCommandSourceStack().withSuppressedOutput();
+                server.getCommands().performPrefixedCommand(silent, "unmoder " + online.getName().getString());
+                changed = true;
+            }
         }
         return changed;
     }
@@ -357,13 +364,13 @@ public class LhtrkRoflMod implements ModInitializer {
         }
     }
 
-    private static boolean serverIsOp(MinecraftServer server, String name) {
-        if (server == null) return false;
-        for (String opName : server.getPlayerList().getOps().getUserList()) {
-            if (opName.equalsIgnoreCase(name)) {
-                return true;
-            }
+    private static boolean isConsoleOrOp(net.minecraft.commands.CommandSourceStack source) {
+        if (source == null) return false;
+        if (source.getEntity() instanceof ServerPlayer sp) {
+            MinecraftServer srv = source.getServer();
+            return srv != null && srv.getPlayerList().isOp(sp.nameAndId());
         }
-        return false;
+        return source.getEntity() == null
+                && source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_OWNER);
     }
 }

@@ -9,6 +9,7 @@ import lhtrk_sndct.access.MediaStreamTracker;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
@@ -33,6 +34,8 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static Path configPath;
     private static PlaceholdersConfig config = new PlaceholdersConfig();
+    private static final java.util.Map<java.util.UUID, long[]> ADV_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long ADV_CACHE_TTL_MS = 5000L;
 
     public static class PlaceholdersConfig {
         public String moderBadge = "❖";
@@ -64,8 +67,12 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_placeholders.json");
+            ADV_CACHE.clear();
             reloadConfig();
         });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                ADV_CACHE.remove(handler.getPlayer().getUUID()));
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "playtime_ua"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
@@ -149,6 +156,11 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
+            long now = System.currentTimeMillis();
+            long[] cached = ADV_CACHE.get(player.getUUID());
+            if (cached != null && now - cached[1] < ADV_CACHE_TTL_MS) {
+                return PlaceholderResult.value(String.valueOf(cached[0]));
+            }
             long done = 0;
             MinecraftServer server = player.level().getServer();
             if (server != null) {
@@ -158,6 +170,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                     }
                 }
             }
+            ADV_CACHE.put(player.getUUID(), new long[]{done, now});
             return PlaceholderResult.value(String.valueOf(done));
         });
 

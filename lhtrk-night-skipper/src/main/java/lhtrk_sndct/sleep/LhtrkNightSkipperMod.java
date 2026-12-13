@@ -69,6 +69,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
     private static long targetMayakTotalTicks = 0L;
     private static double fractionalAccumulator = 0.0;
     private static boolean wasSleepOverlayActive = false;
+    private static int lastActionBarSleeping = -1;
+    private static int lastActionBarRequired = -1;
     private static final Map<UUID, Long> RECENTLY_DISCONNECTED = new HashMap<>();
 
     @Override
@@ -182,6 +184,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                         p.sendSystemMessage(Component.empty(), true);
                     }
                     wasSleepOverlayActive = false;
+                    lastActionBarSleeping = -1;
+                    lastActionBarRequired = -1;
                 }
                 return;
             }
@@ -194,22 +198,27 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 failedAttemptPending = true;
                 attemptSleepTicks++;
 
-                String peopleWord = switch (neededMore) {
-                    case 1 -> "1 гравець";
-                    case 2, 3, 4 -> neededMore + " гравці";
-                    default -> neededMore + " гравців";
-                };
+                boolean changed = (sleepingCount != lastActionBarSleeping || requiredCount != lastActionBarRequired);
+                if (changed || server.getTickCount() % 10 == 0) {
+                    lastActionBarSleeping = sleepingCount;
+                    lastActionBarRequired = requiredCount;
+                    String peopleWord = switch (neededMore) {
+                        case 1 -> "1 гравець";
+                        case 2, 3, 4 -> neededMore + " гравці";
+                        default -> neededMore + " гравців";
+                    };
 
-                Component actionBar = Component.literal(config.msgSleepingPrefix)
-                        .withColor(0x00F5D4)
-                        .append(Component.literal(sleepingCount + "/" + requiredCount).withColor(0xFEE440))
-                        .append(Component.literal(config.msgSleepingNeeded).withColor(0xAAAAAA))
-                        .append(Component.literal(peopleWord).withColor(0xFF2A85));
+                    Component actionBar = Component.literal(config.msgSleepingPrefix)
+                            .withColor(0x00F5D4)
+                            .append(Component.literal(sleepingCount + "/" + requiredCount).withColor(0xFEE440))
+                            .append(Component.literal(config.msgSleepingNeeded).withColor(0xAAAAAA))
+                            .append(Component.literal(peopleWord).withColor(0xFF2A85));
 
-                for (ServerPlayer p : eligiblePlayers) {
-                    p.sendSystemMessage(actionBar, true);
+                    for (ServerPlayer p : eligiblePlayers) {
+                        p.sendSystemMessage(actionBar, true);
+                    }
+                    wasSleepOverlayActive = true;
                 }
-                wasSleepOverlayActive = true;
                 return;
             }
 
