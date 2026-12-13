@@ -145,11 +145,30 @@ public final class ProfileDialog {
     }
 
     private static final Map<UUID, ActiveDmView> ACTIVE_DM_VIEWERS = new ConcurrentHashMap<>();
+    private static final long DIALOG_AVATAR_COOLDOWN_MS = 15_000L;
+    private static final long DM_SEND_COOLDOWN_MS = 1_500L;
+    private static final long FRIEND_ADD_COOLDOWN_MS = 3_000L;
+    private static final Map<UUID, Long> DIALOG_AVATAR_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> DM_SEND_COOLDOWNS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> FRIEND_ADD_COOLDOWNS = new ConcurrentHashMap<>();
 
     public static void clearActiveDmViewer(UUID viewerUuid) {
         if (viewerUuid != null) {
             ACTIVE_DM_VIEWERS.remove(viewerUuid);
+            DIALOG_AVATAR_COOLDOWNS.remove(viewerUuid);
+            DM_SEND_COOLDOWNS.remove(viewerUuid);
+            FRIEND_ADD_COOLDOWNS.remove(viewerUuid);
         }
+    }
+
+    private static boolean isOnCooldown(Map<UUID, Long> map, UUID uuid, long cooldownMs) {
+        long now = System.currentTimeMillis();
+        Long last = map.get(uuid);
+        if (last != null && now - last < cooldownMs) {
+            return true;
+        }
+        map.put(uuid, now);
+        return false;
     }
 
     public static void playPrivateChime(ServerPlayer sp, float volume, float pitch) {
@@ -619,7 +638,7 @@ public final class ProfileDialog {
                     for (int i = 0; i < target.wall.size(); i++) {
                         ProfileStorage.WallComment c = target.wall.get(i);
                         if (c.timestampMs == ts && (authUuid.isEmpty() || authUuid.equals(c.authorUuid))) {
-                            if (isOwner || viewer.getUUID().toString().equals(c.authorUuid)) {
+                            if (isOwner || isStaff || viewer.getUUID().toString().equals(c.authorUuid)) {
                                 target.wall.remove(i);
                                 ProfileStorage.save(target);
                             }
@@ -641,8 +660,10 @@ public final class ProfileDialog {
                 ProfileStorage.save(target);
 
                 String oldUrl = target.avatarUrl != null ? target.avatarUrl : "";
+                boolean wantsClear = newAvatarUrl.isEmpty()
+                        || newAvatarUrl.equalsIgnoreCase("clear") || newAvatarUrl.equalsIgnoreCase("reset");
                 if (!newAvatarUrl.equals(oldUrl)) {
-                    if (newAvatarUrl.isEmpty()) {
+                    if (wantsClear) {
                         AvatarManager.setCustomAvatarFromUrlAsync(target, "clear", () -> {
                             AvatarManager.ensureSkinAvatarAsync(target, viewer);
                             server.execute(() -> {
@@ -651,6 +672,10 @@ public final class ProfileDialog {
                             });
                         }, err -> server.execute(() -> viewer.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555))));
                         return;
+                    } else if (!LhtrkAccessMod.isFullPlayer(viewer)) {
+                        viewer.sendSystemMessage(Component.literal("◇ Змінювати аватарку можуть лише гравці з доступом Гравця.").withColor(0xFF5555));
+                    } else if (isOnCooldown(DIALOG_AVATAR_COOLDOWNS, viewer.getUUID(), DIALOG_AVATAR_COOLDOWN_MS)) {
+                        viewer.sendSystemMessage(Component.literal("◇ Зачекай кілька секунд перед наступним завантаженням аватарки.").withColor(0xFF5555));
                     } else {
                         viewer.sendSystemMessage(Component.literal("⏳ Завантажую картинку аватарки (256×256)...").withColor(0x94A3B8));
                         AvatarManager.setCustomAvatarFromUrlAsync(target, newAvatarUrl,
@@ -732,11 +757,22 @@ public final class ProfileDialog {
                 ProfileStorage.ProfileData me = ProfileStorage.getOrCreate(viewer.getUUID(), viewer.getName().getString());
                 String friendUuidStr = tag.getStringOr("friend", target.uuid);
                 ProfileStorage.ProfileData friendProf = resolveByUuid(server, friendUuidStr);
+                if (isOnCooldown(FRIEND_ADD_COOLDOWNS, viewer.getUUID(), FRIEND_ADD_COOLDOWN_MS)) {
+                    viewer.sendSystemMessage(Component.literal("◇ Зачекай кілька секунд.").withColor(0xFF5555));
+                    String backTo = tag.getStringOr("from", "friends");
+                    if ("profile".equals(backTo) && friendProf != null) {
+                        openProfile(viewer, friendProf);
+                    } else {
+                        openFriendsDialog(viewer, me, Math.max(0, tag.getIntOr("page", 0)), tag.getBooleanOr("only_friends", false));
+                    }
+                    return;
+                }
                 if (friendProf != null && !me.uuid.equals(friendProf.uuid)) {
                     boolean wasAdded = ProfileStorage.addFriend(me, friendProf.uuid);
                     boolean nowMutual = ProfileStorage.hasFriend(friendProf, me.uuid);
                     if (wasAdded) {
-                        ServerPlayer onlineFriend = server.getPlayerList().getPlayer(UUID.fromString(friendProf.uuid));
+                        UUID friendUuid = parseUuidOrNull(friendProf.uuid);
+                        ServerPlayer onlineFriend = friendUuid != null ? server.getPlayerList().getPlayer(friendUuid) : null;
                         if (nowMutual) {
                             viewer.sendSystemMessage(Component.literal("✦ Ви з " + friendProf.name + " тепер друзі! Доступні приватні повідомлення (ПП).").withColor(0x4ADE80));
                             if (onlineFriend != null) {
@@ -799,7 +835,8 @@ public final class ProfileDialog {
                 String partnerUuidStr = tag.getStringOr("partner", target.uuid);
                 ProfileStorage.ProfileData partner = resolveByUuid(server, partnerUuidStr);
                 if (partner == null) return;
-                if (!ProfileStorage.isMutualFriend(viewer.getUUID(), UUID.fromString(partner.uuid))) {
+                UUID partnerUuid = parseUuidOrNull(partner.uuid);
+                if (partnerUuid == null || !ProfileStorage.isMutualFriend(viewer.getUUID(), partnerUuid)) {
                     viewer.sendSystemMessage(Component.literal("◇ Писати в ПП можна лише якщо ви взаємно додали одне одного в друзі.").withColor(0xFF5555));
                     openDmChatDialog(viewer, partner, 0);
                     return;
@@ -830,7 +867,8 @@ public final class ProfileDialog {
 
     public static void openProfile(ServerPlayer viewer, ProfileStorage.ProfileData data) {
         MinecraftServer server = viewer.level().getServer();
-        ServerPlayer targetOnline = server != null ? server.getPlayerList().getPlayer(UUID.fromString(data.uuid)) : null;
+        UUID targetUuid = parseUuidOrNull(data.uuid);
+        ServerPlayer targetOnline = (server != null && targetUuid != null) ? server.getPlayerList().getPlayer(targetUuid) : null;
         if (targetOnline != null) {
             ProfileStorage.updateSnapshot(targetOnline);
         }
@@ -945,10 +983,11 @@ public final class ProfileDialog {
             leftStatus.append(iconPrefix(worldIcon(dimId)))
                     .append(styledText(" " + trimToPixels(wLbl, 74, false), theme, theme.secondaryText(), false, false));
         } else {
-            leftStatus.append(styledText("○ Офлайн", theme, theme.mutedText(), false, false));
+            String offline = "○ Офлайн";
             if (data.lastSeenMs > 0) {
-                leftStatus.append(styledText(" • " + DATE_TIME.format(Instant.ofEpochMilli(data.lastSeenMs)), theme, theme.mutedText(), false, false));
+                offline += " • " + DATE_TIME.format(Instant.ofEpochMilli(data.lastSeenMs));
             }
+            leftStatus.append(styledText(trimToPixels(offline, 136, false), theme, theme.mutedText(), false, false));
         }
         rows[17] = twoColLine(LEFT_PAD, leftStatus, RIGHT_HDR_X, null);
 
@@ -1087,7 +1126,8 @@ public final class ProfileDialog {
             fTag.putString("from", "profile");
 
             if (iAdded && theyAdded) {
-                int unreadFrom = ProfileStorage.getUnreadDmCountFrom(viewer.getUUID(), UUID.fromString(data.uuid));
+                UUID dataUuid = parseUuidOrNull(data.uuid);
+                int unreadFrom = dataUuid != null ? ProfileStorage.getUnreadDmCountFrom(viewer.getUUID(), dataUuid) : 0;
                 CompoundTag dmTag = targetTag(data.uuid);
                 dmTag.putString("partner", data.uuid);
                 String dmLbl = unreadFrom > 0 ? ("Написати в ПП (" + unreadFrom + ")") : "Написати в ПП";
@@ -1933,6 +1973,7 @@ public final class ProfileDialog {
         String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
         int rawAccent = primaryAccentRgb(accSpec);
         boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
+        boolean isStaff = LhtrkAccessMod.hasStaffAccess(viewer.createCommandSourceStack());
 
         int total = data.wall.size();
         int totalPages = Math.max(1, (total + WALL_PER_PAGE - 1) / WALL_PER_PAGE);
@@ -1964,7 +2005,7 @@ public final class ProfileDialog {
                 );
                 rows[rBase + 2] = subTextColLine(bubbleText(k, "«" + trimToPixels(c.text, 316, false) + "»", theme, theme.primaryText(), false, false));
 
-                if (isOwner || viewer.getUUID().toString().equals(c.authorUuid)) {
+                if (isOwner || isStaff || viewer.getUUID().toString().equals(c.authorUuid)) {
                     CompoundTag delTag = targetTag(data.uuid);
                     delTag.putLong("ts", c.timestampMs);
                     delTag.putString("author", c.authorUuid != null ? c.authorUuid : "");
@@ -2588,7 +2629,8 @@ public final class ProfileDialog {
         String accSpec = me.accentColor != null ? me.accentColor : "#EF7FAA";
         int rawAccent = primaryAccentRgb(accSpec);
         UUID myUuid = viewer.getUUID();
-        UUID partnerUuid = UUID.fromString(partner.uuid);
+        UUID partnerUuid = parseUuidOrNull(partner.uuid);
+        if (partnerUuid == null) return;
         boolean mutual = ProfileStorage.isMutualFriend(myUuid, partnerUuid);
 
         int marked = ProfileStorage.markDmsRead(myUuid, partnerUuid);
@@ -2752,6 +2794,10 @@ public final class ProfileDialog {
         }
         String text = sanitizeText(rawText, 180);
         if (text.isEmpty()) return false;
+        if (isOnCooldown(DM_SEND_COOLDOWNS, senderUuid, DM_SEND_COOLDOWN_MS)) {
+            sender.sendSystemMessage(Component.literal("◇ Не пиши так швидко.").withColor(0xFF5555));
+            return false;
+        }
 
         ProfileStorage.DmMessage saved = ProfileStorage.sendDm(sender, partner, text);
         if (saved == null) return false;
@@ -3141,6 +3187,15 @@ public final class ProfileDialog {
         CompoundTag tag = new CompoundTag();
         tag.putString("target", uuid);
         return tag;
+    }
+
+    private static UUID parseUuidOrNull(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return UUID.fromString(raw.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static ProfileStorage.ProfileData resolveByUuid(MinecraftServer server, String uuidStr) {

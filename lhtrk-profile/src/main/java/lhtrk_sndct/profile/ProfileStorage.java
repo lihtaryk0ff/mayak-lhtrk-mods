@@ -2,6 +2,7 @@ package lhtrk_sndct.profile;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.minecraft.advancements.AdvancementHolder;
@@ -20,8 +21,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -31,6 +34,7 @@ import java.util.UUID;
 
 public final class ProfileStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final Gson GSON_COMPACT = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_WALL_COMMENTS = 21;
     private static final int MAX_DM_MESSAGES = 60;
     public static final int SHOWCASE_SLOTS = 5;
@@ -178,7 +182,8 @@ public final class ProfileStorage {
             if (file != null && Files.exists(file)) {
                 try (Reader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
                     data = GSON.fromJson(r, ProfileData.class);
-                } catch (IOException ignored) {
+                } catch (IOException | JsonParseException e) {
+                    LhtrkProfileMod.LOGGER.error("Помилка читання профілю " + uuid, e);
                 }
             }
             if (data == null) {
@@ -314,7 +319,6 @@ public final class ProfileStorage {
         long placed = 0L;
         for (Block block : BuiltInRegistries.BLOCK) {
             broken += sc.getValue(Stats.BLOCK_MINED.get(block));
-            placed += sc.getValue(Stats.ITEM_USED.get(block.asItem()));
         }
         s.blocksBroken = broken;
         s.blocksPlaced = placed;
@@ -341,6 +345,9 @@ public final class ProfileStorage {
         long crafted = 0L;
         for (var item : BuiltInRegistries.ITEM) {
             crafted += sc.getValue(Stats.ITEM_CRAFTED.get(item));
+            if (item instanceof net.minecraft.world.item.BlockItem) {
+                placed += sc.getValue(Stats.ITEM_USED.get(item));
+            }
         }
         s.itemsCrafted = crafted;
         s.damageTaken = sc.getValue(Stats.CUSTOM.get(Stats.DAMAGE_TAKEN)) / 10L;
@@ -368,16 +375,9 @@ public final class ProfileStorage {
 
     public static synchronized void save(ProfileData data) {
         if (profilesDir == null || data.uuid == null || data.uuid.isEmpty()) return;
-        Path dir = profilesDir;
-        Path file = dir.resolve(data.uuid + ".json");
-        String json = GSON.toJson(data);
-        IO_EXECUTOR.submit(() -> {
-            try {
-                Files.createDirectories(dir);
-                Files.writeString(file, json, StandardCharsets.UTF_8);
-            } catch (IOException ignored) {
-            }
-        });
+        Path file = profilesDir.resolve(data.uuid + ".json");
+        String json = GSON_COMPACT.toJson(data);
+        IO_EXECUTOR.submit(() -> writeStringAtomic(file, json, "профілю " + data.uuid));
     }
 
     public static synchronized long getRemainingWallCooldownMs(ProfileData target, UUID authorUuid) {
@@ -623,7 +623,8 @@ public final class ProfileStorage {
                     if (thread.messages == null) thread.messages = new ArrayList<>();
                     return thread;
                 }
-            } catch (IOException ignored) {
+            } catch (IOException | JsonParseException e) {
+                LhtrkProfileMod.LOGGER.error("Помилка читання ПП " + file.getFileName(), e);
             }
         }
         DmThread empty = new DmThread();
@@ -639,13 +640,7 @@ public final class ProfileStorage {
     private static synchronized void saveDmThread(UUID a, UUID b, DmThread thread) {
         Path file = dmThreadFile(a, b);
         if (file == null || thread == null) return;
-        try {
-            Files.createDirectories(dmsDir);
-            try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                GSON.toJson(thread, w);
-            }
-        } catch (IOException ignored) {
-        }
+        writeJsonAtomic(file, thread, "ПП " + file.getFileName());
     }
 
     public static synchronized DmMessage sendDm(ServerPlayer sender, ProfileData recipient, String text) {
@@ -735,10 +730,12 @@ public final class ProfileStorage {
                             }
                         }
                     }
-                } catch (IOException ignored) {
+                } catch (IOException | JsonParseException e) {
+                    LhtrkProfileMod.LOGGER.error("Помилка читання ПП " + p.getFileName(), e);
                 }
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            LhtrkProfileMod.LOGGER.error("Помилка читання папки ПП", e);
         }
         return result;
     }
@@ -764,7 +761,8 @@ public final class ProfileStorage {
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            LhtrkProfileMod.LOGGER.error("Помилка читання папки профілів", e);
         }
     }
 
@@ -784,27 +782,20 @@ public final class ProfileStorage {
                     }
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             logger.error("Помилка читання lhtrk_profiles/index.json", e);
         }
     }
 
     private static void saveIndex() {
         if (indexPath == null) return;
-        Path dir = profilesDir;
         Path file = indexPath;
         Map<String, String> out = new LinkedHashMap<>();
         for (var e : NAME_INDEX.entrySet()) {
             out.put(e.getKey(), e.getValue().toString());
         }
         String json = GSON.toJson(out);
-        IO_EXECUTOR.submit(() -> {
-            try {
-                Files.createDirectories(dir);
-                Files.writeString(file, json, StandardCharsets.UTF_8);
-            } catch (IOException ignored) {
-            }
-        });
+        IO_EXECUTOR.submit(() -> writeStringAtomic(file, json, "lhtrk_profiles/index.json"));
     }
 
     private static void loadBadges(Logger logger) {
@@ -819,7 +810,7 @@ public final class ProfileStorage {
                         }
                     }
                 }
-            } catch (IOException e) {
+            } catch (IOException | JsonParseException e) {
                 logger.error("Помилка читання config/lhtrk_profile_badges.json", e);
             }
         }
@@ -849,13 +840,48 @@ public final class ProfileStorage {
 
     private static void saveBadges(Logger logger) {
         if (badgesPath == null) return;
+        writeJsonAtomic(badgesPath, new ArrayList<>(BADGES.values()), "config/lhtrk_profile_badges.json");
+    }
+
+    private static void writeJsonAtomic(Path file, Object data, String label) {
+        writeJsonAtomic(file, data, label, GSON);
+    }
+
+    private static void writeStringAtomic(Path file, String content, String label) {
         try {
-            Files.createDirectories(badgesPath.getParent());
-            try (Writer w = Files.newBufferedWriter(badgesPath, StandardCharsets.UTF_8)) {
-                GSON.toJson(new ArrayList<>(BADGES.values()), w);
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            Files.writeString(tmp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
-            logger.error("Помилка запису config/lhtrk_profile_badges.json", e);
+            LhtrkProfileMod.LOGGER.error("Помилка запису " + label, e);
+        }
+    }
+
+    private static void writeJsonAtomic(Path file, Object data, String label, Gson gson) {
+        try {
+            Path parent = file.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            try (Writer w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                gson.toJson(data, w);
+            }
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            LhtrkProfileMod.LOGGER.error("Помилка запису " + label, e);
         }
     }
 }

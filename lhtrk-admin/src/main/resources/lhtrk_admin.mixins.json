@@ -5,7 +5,8 @@
   "mixins": [
     "PlayerAdvancementsMixin",
     "DistanceManagerMixin",
-    "WitherSkullBlockMixin"
+    "WitherSkullBlockMixin",
+    "ServerPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -121,7 +121,8 @@ public final class MediaStreamTracker {
         String uuid = player.getUUID().toString();
         String name = player.getName().getString();
         for (LhtrkAccessMod.SubscriberEntry e : list) {
-            if ((!e.uuid.isEmpty() && uuid.equalsIgnoreCase(e.uuid)) || name.equalsIgnoreCase(e.name)) {
+            if ((e.uuid != null && !e.uuid.isEmpty() && uuid.equalsIgnoreCase(e.uuid))
+                    || ((e.uuid == null || e.uuid.isEmpty()) && name.equalsIgnoreCase(e.name))) {
                 return e;
             }
         }

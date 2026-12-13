@@ -31,6 +31,8 @@ public class LhtrkProfileMod implements ModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     private static final Map<UUID, Long> BIO_COOLDOWNS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long BIO_COOLDOWN_MS = 5000L;
+    private static final Map<UUID, Long> AVATAR_COOLDOWNS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long AVATAR_COOLDOWN_MS = 15_000L;
 
     @Override
     public void onInitialize() {
@@ -77,6 +79,7 @@ public class LhtrkProfileMod implements ModInitializer {
             ServerPlayer sp = handler.getPlayer();
             ProfileDialog.clearActiveDmViewer(sp.getUUID());
             BIO_COOLDOWNS.remove(sp.getUUID());
+            AVATAR_COOLDOWNS.remove(sp.getUUID());
             ProfileStorage.updateSnapshot(sp, true);
             ProfileStorage.onDisconnect(sp.getUUID());
         });
@@ -139,23 +142,50 @@ public class LhtrkProfileMod implements ModInitializer {
                 avNode.then(Commands.literal(clrLit)
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            MinecraftServer server = ctx.getSource().getServer();
                             ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                             AvatarManager.setCustomAvatarFromUrlAsync(data, "clear", () -> {
                                 AvatarManager.ensureSkinAvatarAsync(data, player);
-                                player.sendSystemMessage(Component.literal("✦ Кастомну аватарку скинуто до твого скіна.").withColor(0x00F5D4));
-                            }, err -> player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555)));
+                                server.execute(() -> {
+                                    if (player.hasDisconnected()) return;
+                                    player.sendSystemMessage(Component.literal("✦ Кастомну аватарку скинуто до твого скіна.").withColor(0x00F5D4));
+                                });
+                            }, err -> server.execute(() -> {
+                                if (player.hasDisconnected()) return;
+                                player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555));
+                            }));
                             return 1;
                         }));
             }
             avNode.then(Commands.argument("url", StringArgumentType.greedyString())
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
+                        MinecraftServer server = ctx.getSource().getServer();
+                        if (!LhtrkAccessMod.isFullPlayer(player)) {
+                            ctx.getSource().sendFailure(Component.literal("◇ Змінювати аватарку можуть лише гравці з доступом Гравця."));
+                            return 0;
+                        }
+                        long now = System.currentTimeMillis();
+                        long last = AVATAR_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+                        if (now - last < AVATAR_COOLDOWN_MS) {
+                            long left = (AVATAR_COOLDOWN_MS - (now - last)) / 1000L + 1;
+                            ctx.getSource().sendFailure(Component.literal("◇ Зачекай ще " + left + " сек перед наступним завантаженням аватарки."));
+                            return 0;
+                        }
+                        AVATAR_COOLDOWNS.put(player.getUUID(), now);
+
                         String url = StringArgumentType.getString(ctx, "url").trim();
                         ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                         player.sendSystemMessage(Component.literal("⏳ Завантажую картинку аватарки...").withColor(0x94A3B8));
                         AvatarManager.setCustomAvatarFromUrlAsync(data, url,
-                                () -> player.sendSystemMessage(Component.literal("✦ Аватарку профілю оновлено! Відкрий /профіль").withColor(0xEF7FAA)),
-                                err -> player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555)));
+                                () -> server.execute(() -> {
+                                    if (player.hasDisconnected()) return;
+                                    player.sendSystemMessage(Component.literal("✦ Аватарку профілю оновлено! Відкрий /профіль").withColor(0xEF7FAA));
+                                }),
+                                err -> server.execute(() -> {
+                                    if (player.hasDisconnected()) return;
+                                    player.sendSystemMessage(Component.literal("◇ " + err).withColor(0xFF5555));
+                                }));
                         return 1;
                     }));
             root.then(avNode);
@@ -301,7 +331,7 @@ public class LhtrkProfileMod implements ModInitializer {
                             .then(Commands.argument("text", StringArgumentType.greedyString())
                                     .executes(ctx -> {
                                         String targetName = StringArgumentType.getString(ctx, "target");
-                                        String text = StringArgumentType.getString(ctx, "text").trim();
+                                        String text = ProfileDialog.sanitizePua(StringArgumentType.getString(ctx, "text")).trim();
                                         ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                         if (target == null) {
                                             ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));

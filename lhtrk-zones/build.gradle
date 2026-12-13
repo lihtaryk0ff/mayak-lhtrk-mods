@@ -5,5 +5,6 @@ repositories {
 dependencies {
     implementation project(':lhtrk-access')
     implementation fileTree(dir: '../libs', include: ['*.jar'])
+    implementation 'eu.pb4:sgui:2.2.1+26.3'
     compileOnly 'de.bluecolored:bluemap-api:2.7.4'
 }

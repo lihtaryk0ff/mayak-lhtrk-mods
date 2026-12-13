@@ -2,6 +2,7 @@ package lhtrk_sndct.milestones;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
@@ -23,8 +24,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -164,21 +167,13 @@ public class LhtrkMilestonesMod implements ModInitializer {
             if (loaded != null) {
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_milestones.json", e);
         }
     }
 
     private static void saveConfig() {
-        if (configPath == null) return;
-        try {
-            Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
-                GSON.toJson(config, writer);
-            }
-        } catch (IOException e) {
-            LOGGER.error("Помилка запису config/lhtrk_milestones.json", e);
-        }
+        writeJsonAtomic(configPath, config, "config/lhtrk_milestones.json");
     }
 
     private static void loadState() {
@@ -194,24 +189,35 @@ public class LhtrkMilestonesMod implements ModInitializer {
                     }
                 }
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_milestones_state.json", e);
         }
     }
 
     private static void saveState() {
         if (statePath == null) return;
+        Map<String, Integer> out = new HashMap<>();
+        for (var entry : ANNOUNCED_TIER.entrySet()) {
+            out.put(entry.getKey().toString(), entry.getValue());
+        }
+        writeJsonAtomic(statePath, out, "config/lhtrk_milestones_state.json");
+    }
+
+    private static void writeJsonAtomic(Path path, Object data, String label) {
+        if (path == null) return;
         try {
-            Files.createDirectories(statePath.getParent());
-            Map<String, Integer> out = new HashMap<>();
-            for (var entry : ANNOUNCED_TIER.entrySet()) {
-                out.put(entry.getKey().toString(), entry.getValue());
+            Files.createDirectories(path.getParent());
+            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                GSON.toJson(data, writer);
             }
-            try (Writer writer = Files.newBufferedWriter(statePath, StandardCharsets.UTF_8)) {
-                GSON.toJson(out, writer);
+            try {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
-            LOGGER.error("Помилка запису config/lhtrk_milestones_state.json", e);
+            LOGGER.error("Помилка запису " + label, e);
         }
     }
 

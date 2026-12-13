@@ -228,6 +228,9 @@ public final class AvatarManager {
         }
 
         List<Component> immutable = List.copyOf(layers);
+        if (LAYER_CACHE.size() > 256) {
+            LAYER_CACHE.clear();
+        }
         LAYER_CACHE.put(cacheKey, new CachedLayers(hash, immutable));
         return immutable;
     }
@@ -367,6 +370,9 @@ public final class AvatarManager {
             layers.add(Component.literal(sb.toString()).setStyle(Style.EMPTY.withColor(e.getKey()).withoutShadow()));
         }
         List<Component> immutable = List.copyOf(layers);
+        if (MINI_LAYER_CACHE.size() > 512) {
+            MINI_LAYER_CACHE.clear();
+        }
         MINI_LAYER_CACHE.put(key, new CachedLayers(hash, immutable));
         return immutable;
     }
@@ -623,32 +629,79 @@ public final class AvatarManager {
     }
 
     private static BufferedImage downloadImageSafe(String urlStr) throws Exception {
-        URI uri = URI.create(urlStr);
-        String scheme = uri.getScheme();
-        if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
-            return null;
-        }
-        String host = uri.getHost();
-        if (host == null) return null;
-        if (scheme.equalsIgnoreCase("http") && !host.equalsIgnoreCase("textures.minecraft.net")) {
-            return null;
-        }
-        InetAddress addr = InetAddress.getByName(host);
-        if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
-            return null;
+        if (urlStr == null) return null;
+        String candidate = urlStr.trim();
+        if (candidate.isEmpty()) return null;
+        for (int i = 0; i < candidate.length(); i++) {
+            char c = candidate.charAt(i);
+            if (Character.isWhitespace(c) || Character.isISOControl(c)) {
+                return null;
+            }
         }
 
-        HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
-        conn.setInstanceFollowRedirects(true);
-        conn.setConnectTimeout(5000);
-        conn.setReadTimeout(5000);
-        conn.setRequestProperty("User-Agent", "MayakProfileAvatar/2.0");
-        try (InputStream in = conn.getInputStream()) {
-            byte[] bytes = in.readNBytes(MAX_DOWNLOAD_BYTES + 1);
-            if (bytes.length > MAX_DOWNLOAD_BYTES) return null;
-            return ImageIO.read(new ByteArrayInputStream(bytes));
-        } finally {
-            conn.disconnect();
+        int redirects = 0;
+        while (true) {
+            URI uri;
+            try {
+                uri = URI.create(candidate);
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+
+            String scheme = uri.getScheme();
+            String host = uri.getHost();
+            if (scheme == null || host == null || host.isBlank()) return null;
+            boolean https = scheme.equalsIgnoreCase("https");
+            boolean allowedHttp = scheme.equalsIgnoreCase("http") && host.equalsIgnoreCase("textures.minecraft.net");
+            if (!https && !allowedHttp) return null;
+
+            InetAddress[] addrs = InetAddress.getAllByName(host);
+            if (addrs.length == 0) return null;
+            for (InetAddress addr : addrs) {
+                if (!isSafeRemoteAddress(addr)) return null;
+            }
+
+            HttpURLConnection conn = (HttpURLConnection) uri.toURL().openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestProperty("User-Agent", "MayakProfileAvatar/2.0");
+            try {
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.isBlank()) return null;
+                    if (++redirects > 3) return null;
+                    candidate = uri.resolve(location.trim()).toString();
+                    if (candidate.chars().anyMatch(ch -> Character.isWhitespace(ch) || Character.isISOControl(ch))) {
+                        return null;
+                    }
+                    continue;
+                }
+                if (code != 200) return null;
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] bytes = in.readNBytes(MAX_DOWNLOAD_BYTES + 1);
+                    if (bytes.length > MAX_DOWNLOAD_BYTES) return null;
+                    return ImageIO.read(new ByteArrayInputStream(bytes));
+                }
+            } finally {
+                conn.disconnect();
+            }
         }
+    }
+
+    private static boolean isSafeRemoteAddress(InetAddress addr) {
+        if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+            return false;
+        }
+        byte[] b = addr.getAddress();
+        if (b.length == 16 && (b[0] & 0xFE) == 0xFC) {
+            return false; // IPv6 ULA fc00::/7
+        }
+        if (b.length == 4 && (b[0] & 0xFF) == 100 && (b[1] & 0xC0) == 64) {
+            return false; // IPv4 CGNAT 100.64.0.0/10
+        }
+        return true;
     }
 }

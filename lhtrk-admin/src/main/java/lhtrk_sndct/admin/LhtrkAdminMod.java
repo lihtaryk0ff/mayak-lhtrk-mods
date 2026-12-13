@@ -2,6 +2,7 @@ package lhtrk_sndct.admin;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
@@ -36,8 +37,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
@@ -338,7 +341,7 @@ public class LhtrkAdminMod implements ModInitializer {
             if (loaded != null) {
                 adminConfig = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_admin.json", e);
         }
     }
@@ -347,8 +350,14 @@ public class LhtrkAdminMod implements ModInitializer {
         if (adminConfigPath == null) return;
         try {
             Files.createDirectories(adminConfigPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(adminConfigPath, StandardCharsets.UTF_8)) {
+            Path tmp = adminConfigPath.resolveSibling(adminConfigPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(adminConfig, writer);
+            }
+            try {
+                Files.move(tmp, adminConfigPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, adminConfigPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_admin.json", e);
@@ -370,13 +379,4 @@ public class LhtrkAdminMod implements ModInitializer {
         return false;
     }
 
-    private static boolean serverIsOp(MinecraftServer server, String name) {
-        if (server == null) return false;
-        for (String opName : server.getPlayerList().getOps().getUserList()) {
-            if (opName.equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
 }

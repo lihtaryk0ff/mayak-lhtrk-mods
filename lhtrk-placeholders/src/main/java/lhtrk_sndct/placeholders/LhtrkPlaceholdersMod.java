@@ -2,6 +2,7 @@ package lhtrk_sndct.placeholders;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import eu.pb4.placeholders.api.PlaceholderResult;
 import eu.pb4.placeholders.api.Placeholders;
 import lhtrk_sndct.access.LhtrkAccessMod;
@@ -24,8 +25,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 public class LhtrkPlaceholdersMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_placeholders";
@@ -196,7 +199,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
-            if (LhtrkAfkMod.isAfk(player)) {
+            if (LhtrkAfkMod.getConfig().grayTabName && LhtrkAfkMod.isAfk(player)) {
                 return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.GRAY));
             }
             if (isInTestMode(player)) {
@@ -230,7 +233,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (loaded != null) {
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_placeholders.json", e);
         }
     }
@@ -239,8 +242,14 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_placeholders.json", e);

@@ -2,6 +2,7 @@ package lhtrk_sndct.sleep;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import net.fabricmc.api.ModInitializer;
@@ -24,8 +25,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -327,7 +330,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             if (loaded != null) {
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_night_skipper.json", e);
         }
     }
@@ -336,8 +339,14 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_night_skipper.json", e);

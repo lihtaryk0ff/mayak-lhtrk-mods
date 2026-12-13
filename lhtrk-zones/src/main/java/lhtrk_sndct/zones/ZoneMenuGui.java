@@ -99,7 +99,7 @@ public final class ZoneMenuGui {
                         .addLoreLine(Component.literal("Назва: " + zoneName).withColor(0xFFFFFF))
                         .addLoreLine(Component.literal("Стиль: " + selectedStyle[0].displayName).withColor(selectedStyle[0].colorRgb))
                         .addLoreLine(Component.literal("Тип: " + doorLabel).withColor(doorColor))
-                        .addLoreLine(Component.literal("Тривалість: 14 днів (постійна — через Discord)").withColor(0xAAAAAA))
+                        .addLoreLine(Component.literal("Тривалість: " + LhtrkZonesMod.getTempDurationDays() + " днів (постійна — через Discord)").withColor(0xAAAAAA))
                         .setCallback(() -> {
                             gui.close();
                             LhtrkZonesMod.createZoneFromGui(player, zoneName, selectedStyle[0], baseType);

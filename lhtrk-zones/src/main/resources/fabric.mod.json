@@ -7,7 +7,7 @@
   "authors": [
     "lihtaryk"
   ],
-  "environment": "*",
+  "environment": "server",
   "entrypoints": {
     "main": [
       "lhtrk_sndct.zones.LhtrkZonesMod"
@@ -18,6 +18,7 @@
     "minecraft": "~26.3",
     "java": ">=21",
     "fabric-api": "*",
-    "lhtrk_access": "*"
+    "lhtrk_access": "*",
+    "sgui": "*"
   }
 }

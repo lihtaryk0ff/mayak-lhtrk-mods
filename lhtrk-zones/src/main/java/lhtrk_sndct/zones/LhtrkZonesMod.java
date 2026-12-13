@@ -2,6 +2,7 @@ package lhtrk_sndct.zones;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -30,8 +31,10 @@ import java.io.Reader;
 import java.io.Writer;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -385,7 +388,7 @@ public class LhtrkZonesMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String root : new String[]{"zone", "zn"}) {
                 dispatcher.register(Commands.literal(root)
-                        .requires(src -> src.getEntity() == null
+                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
                                 || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -483,7 +486,21 @@ public class LhtrkZonesMod implements ModInitializer {
         });
     }
 
+    public static String sanitizeZoneName(String raw) {
+        if (raw == null) return "";
+        StringBuilder out = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c >= '\uE000' && c <= '\uF8FF') || Character.isISOControl(c)) {
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString().trim();
+    }
+
     private static boolean validateCreatePreconditions(ServerPlayer player, String name) {
+        name = sanitizeZoneName(name);
         if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
             player.sendSystemMessage(Component.literal("◇ Зони забудови можна створювати лише у світі Маяк!").withColor(0xFF5555));
             return false;
@@ -509,6 +526,7 @@ public class LhtrkZonesMod implements ModInitializer {
     }
 
     public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType) {
+        name = sanitizeZoneName(name);
         if (!validateCreatePreconditions(player, name)) return;
 
         long now = System.currentTimeMillis();
@@ -592,6 +610,7 @@ public class LhtrkZonesMod implements ModInitializer {
     }
 
     private static int renameOwnZone(ServerPlayer player, String newName) {
+        newName = sanitizeZoneName(newName);
         ZoneEntry zone = findByOwner(player.getUUID());
         if (zone == null) {
             player.sendSystemMessage(Component.literal("◇ У тебе ще немає зони.").withColor(0xFF5555));
@@ -1136,12 +1155,7 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private static boolean isOp(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
-        if (server == null) return false;
-        String name = player.getName().getString();
-        for (String op : server.getPlayerList().getOps().getUserList()) {
-            if (op.equalsIgnoreCase(name)) return true;
-        }
-        return false;
+        return server != null && server.getPlayerList().isOp(player.nameAndId());
     }
 
     private static boolean checkEditCooldown(ServerPlayer player, ZoneEntry zone) {
@@ -1505,6 +1519,10 @@ public class LhtrkZonesMod implements ModInitializer {
         return config.infraPois != null ? List.copyOf(config.infraPois) : List.of();
     }
 
+    public static int getTempDurationDays() {
+        return Math.max(1, config.tempDurationDays);
+    }
+
     private static void syncBlueMap() {
         if (!blueMapAvailable) return;
         try {
@@ -1527,7 +1545,7 @@ public class LhtrkZonesMod implements ModInitializer {
                 if (loaded.infraPois == null) loaded.infraPois = new ArrayList<>();
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_zones.json", e);
         }
     }
@@ -1536,8 +1554,14 @@ public class LhtrkZonesMod implements ModInitializer {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_zones.json", e);

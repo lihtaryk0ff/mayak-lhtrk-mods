@@ -2,6 +2,7 @@ package lhtrk_sndct.admin;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
@@ -22,8 +23,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -114,6 +117,9 @@ public final class RestartScheduler {
     }
 
     public static boolean cancelRestart(MinecraftServer server) {
+        if (restartTriggered) {
+            return false;
+        }
         if (!techRestartActive && !warned15s && !warned1m && !warned15m) {
             return false;
         }
@@ -226,28 +232,33 @@ public final class RestartScheduler {
     }
 
     private static void triggerPelicanRestartAsync(MinecraftServer server) {
-        String url = config.pelicanApiUrl.replaceAll("/+$", "")
-                + "/api/client/servers/" + config.pelicanServerId + "/power";
-        HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .build();
-        HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(8))
-                .header("Authorization", "Bearer " + config.pelicanApiToken.trim())
-                .header("Content-Type", "application/json")
-                .header("Accept", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString("{\"signal\":\"restart\"}"))
-                .build();
+        try {
+            String url = config.pelicanApiUrl.replaceAll("/+$", "")
+                    + "/api/client/servers/" + config.pelicanServerId + "/power";
+            HttpClient client = HttpClient.newBuilder()
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .build();
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + config.pelicanApiToken.trim())
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"signal\":\"restart\"}"))
+                    .build();
 
-        client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
-                .whenComplete((resp, err) -> {
-                    if (err != null || resp.statusCode() >= 400) {
-                        LhtrkAdminMod.LOGGER.warn("Pelican restart API не відповів ({}), виконуємо server.halt(false)",
-                                err != null ? err.getMessage() : resp.statusCode());
-                        server.execute(() -> server.halt(false));
-                    }
-                });
+            client.sendAsync(req, HttpResponse.BodyHandlers.ofString())
+                    .whenComplete((resp, err) -> {
+                        if (err != null || resp.statusCode() >= 400) {
+                            LhtrkAdminMod.LOGGER.warn("Pelican restart API не відповів ({}), виконуємо server.halt(false)",
+                                    err != null ? err.getMessage() : resp.statusCode());
+                            server.execute(() -> server.halt(false));
+                        }
+                    });
+        } catch (Exception e) {
+            LhtrkAdminMod.LOGGER.warn("Помилка виклику Pelican restart API ({}), виконуємо server.halt(false)", e.getMessage());
+            server.execute(() -> server.halt(false));
+        }
     }
 
     private static void scheduleNextDailyRestart() {
@@ -319,7 +330,7 @@ public final class RestartScheduler {
             if (loaded != null) {
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             logger.error("Помилка читання config/lhtrk_restart.json", e);
         }
     }
@@ -328,8 +339,14 @@ public final class RestartScheduler {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             logger.error("Помилка запису config/lhtrk_restart.json", e);

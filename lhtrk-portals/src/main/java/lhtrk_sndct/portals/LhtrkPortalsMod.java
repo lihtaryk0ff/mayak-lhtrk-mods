@@ -2,6 +2,7 @@ package lhtrk_sndct.portals;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -70,8 +71,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -896,7 +899,8 @@ public class LhtrkPortalsMod implements ModInitializer {
     }
 
     private static boolean isProtectedFrom(ServerPlayer player, BlockPos pos) {
-        if (serverIsOp(player.level().getServer(), player.getName().getString()) || LhtrkAccessMod.isModer(player)) {
+        MinecraftServer server = player.level().getServer();
+        if ((server != null && server.getPlayerList().isOp(player.nameAndId())) || LhtrkAccessMod.isModer(player)) {
             return false;
         }
         return isProtectedBlock(player.level(), pos);
@@ -1202,16 +1206,6 @@ public class LhtrkPortalsMod implements ModInitializer {
         }
     }
 
-    private static boolean serverIsOp(MinecraftServer server, String name) {
-        if (server == null) return false;
-        for (String opName : server.getPlayerList().getOps().getUserList()) {
-            if (opName.equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     public static synchronized void reloadConfig() {
         if (configPath == null) return;
         if (!Files.exists(configPath)) {
@@ -1225,7 +1219,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                 config = loaded;
                 SYNCED_VISUAL_PORTALS.clear();
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_portals.json", e);
         }
     }
@@ -1234,8 +1228,14 @@ public class LhtrkPortalsMod implements ModInitializer {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_portals.json", e);

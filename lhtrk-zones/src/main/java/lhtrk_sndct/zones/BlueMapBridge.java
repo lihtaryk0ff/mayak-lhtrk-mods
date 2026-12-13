@@ -12,6 +12,8 @@ import de.bluecolored.bluemap.api.math.Shape;
 import java.awt.geom.Area;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -405,6 +407,7 @@ public final class BlueMapBridge {
     private static String buildDetailHtml(LhtrkZonesMod.ZoneEntry z, ZoneStyle style, String hex, long now) {
         String safeName = escapeHtml(z.name);
         String safeOwner = escapeHtml(z.ownerName);
+        String encodedOwner = URLEncoder.encode(z.ownerName == null ? "" : z.ownerName, StandardCharsets.UTF_8);
         String badgeText = (z.customBadge != null && !z.customBadge.isBlank()) ? z.customBadge : style.displayName;
         String safeStyle = escapeHtml(badgeText);
 
@@ -442,7 +445,7 @@ public final class BlueMapBridge {
         boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
         String avatarHtml = isSystem
                 ? "<div style='width:28px;height:28px;border-radius:4px;background:" + hex + "26;border:1px solid " + hex + "88;display:flex;align-items:center;justify-content:center;color:" + hex + ";font-weight:700;font-size:15px;'>✦</div>"
-                : "<img src='https://mc-heads.net/avatar/" + safeOwner + "/28' width='28' height='28' style='border-radius:4px;'/>";
+                : "<img src='https://mc-heads.net/avatar/" + encodedOwner + "/28' width='28' height='28' style='border-radius:4px;'/>";
 
         int sb = z.resolvedSizeBlocks();
         String sizeHtml = (z.polygon != null && z.polygon.size() >= 3)

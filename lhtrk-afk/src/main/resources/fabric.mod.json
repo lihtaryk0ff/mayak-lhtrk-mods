@@ -7,7 +7,7 @@
   "authors": [
     "lihtaryk"
   ],
-  "environment": "*",
+  "environment": "server",
   "entrypoints": {
     "main": [
       "lhtrk_sndct.afk.LhtrkAfkMod"
@@ -20,6 +20,7 @@
     "fabricloader": ">=0.16.0",
     "minecraft": "~26.3",
     "java": ">=21",
-    "fabric-api": "*"
+    "fabric-api": "*",
+    "lhtrk_access": "*"
   }
 }

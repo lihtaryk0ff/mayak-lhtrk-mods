@@ -2,6 +2,7 @@ package lhtrk_sndct.access;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ModInitializer;
@@ -62,8 +63,10 @@ import java.io.Writer;
 import java.lang.reflect.Type;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -87,6 +90,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
     private static final String DISCORD_URL = "https://discord.gg/gxEgpubfqa";
     private static final Map<UUID, Long> MESSAGE_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> ELYTRA_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> EFFECT_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> STUCK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> OUTSIDE_MAYAK_TICKS = new HashMap<>();
@@ -219,7 +223,9 @@ public class LhtrkAccessMod implements ModInitializer {
             UUID u = handler.getPlayer().getUUID();
             MediaStreamTracker.onDisconnect(u);
             MESSAGE_COOLDOWNS.remove(u);
+            ELYTRA_COOLDOWNS.remove(u);
             EFFECT_COOLDOWNS.remove(u);
+            STUCK_COOLDOWNS.remove(u);
             OUTSIDE_MAYAK_TICKS.remove(u);
             FORCE_KILL_BYPASS.remove(u);
         });
@@ -228,7 +234,7 @@ public class LhtrkAccessMod implements ModInitializer {
             if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
                 spawnBlockDenyEffect(serverPlayer, pos);
                 sendGuestWarning(serverPlayer);
-                return InteractionResult.PASS;
+                return InteractionResult.FAIL;
             }
             return InteractionResult.PASS;
         });
@@ -729,11 +735,14 @@ public class LhtrkAccessMod implements ModInitializer {
                             .executes(ctx -> {
                                 ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
                                 FORCE_KILL_BYPASS.add(target.getUUID());
-                                target.getAbilities().invulnerable = false;
-                                target.onUpdateAbilities();
-                                target.setHealth(0.0F);
-                                target.kill(target.level());
-                                FORCE_KILL_BYPASS.remove(target.getUUID());
+                                try {
+                                    target.getAbilities().invulnerable = false;
+                                    target.onUpdateAbilities();
+                                    target.setHealth(0.0F);
+                                    target.kill(target.level());
+                                } finally {
+                                    FORCE_KILL_BYPASS.remove(target.getUUID());
+                                }
                                 ctx.getSource().sendSuccess(() -> Component.literal("☠ ")
                                         .append(Component.literal(target.getName().getString()).withColor(0xFF2A85))
                                         .append(" було вбито."), true);
@@ -942,19 +951,14 @@ public class LhtrkAccessMod implements ModInitializer {
             if (loaded != null) {
                 PLAYERS_WHITELIST.addAll(loaded);
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання subscribers.json", e);
         }
         rebuildRoleIndex();
     }
 
     private static synchronized void saveSubscribers() {
-        if (subscribersFilePath == null) return;
-        try (Writer writer = Files.newBufferedWriter(subscribersFilePath, StandardCharsets.UTF_8)) {
-            GSON.toJson(PLAYERS_WHITELIST, writer);
-        } catch (IOException e) {
-            LOGGER.error("Помилка запису subscribers.json", e);
-        }
+        writeJsonAtomic(subscribersFilePath, PLAYERS_WHITELIST, "subscribers.json");
     }
 
     private static synchronized boolean addPlayerEntry(String uuid, String name, String source) {
@@ -1165,18 +1169,13 @@ public class LhtrkAccessMod implements ModInitializer {
             if (loaded != null) {
                 target.addAll(loaded);
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання " + label, e);
         }
     }
 
     private static void saveWhitelist(Path path, List<SubscriberEntry> list, String label) {
-        if (path == null) return;
-        try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
-            GSON.toJson(list, writer);
-        } catch (IOException e) {
-            LOGGER.error("Помилка запису " + label, e);
-        }
+        writeJsonAtomic(path, list, label);
     }
 
     private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
@@ -1233,40 +1232,22 @@ public class LhtrkAccessMod implements ModInitializer {
             if (loaded != null) {
                 mayakSpawnConfig = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_mayak.json", e);
         }
     }
 
     private static synchronized void saveMayakSpawn() {
-        if (mayakSpawnConfigPath == null) return;
-        try {
-            Files.createDirectories(mayakSpawnConfigPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(mayakSpawnConfigPath, StandardCharsets.UTF_8)) {
-                GSON.toJson(mayakSpawnConfig, writer);
-            }
-        } catch (IOException e) {
-            LOGGER.error("Помилка запису config/lhtrk_mayak.json", e);
-        }
-    }
-
-    private static boolean serverIsOp(MinecraftServer server, String name) {
-        if (server == null) return false;
-        for (String opName : server.getPlayerList().getOps().getUserList()) {
-            if (opName.equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
+        writeJsonAtomic(mayakSpawnConfigPath, mayakSpawnConfig, "config/lhtrk_mayak.json");
     }
 
     public static void sendElytraWarning(ServerPlayer player) {
         long now = System.currentTimeMillis();
-        long lastSent = MESSAGE_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        long lastSent = ELYTRA_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
         if (now - lastSent < 2000L) {
             return;
         }
-        MESSAGE_COOLDOWNS.put(player.getUUID(), now);
+        ELYTRA_COOLDOWNS.put(player.getUUID(), now);
         player.sendSystemMessage(Component.literal(accessConfig.msgElytraDenied).withColor(0xFF2A85), true);
         player.connection.send(new ClientboundSoundPacket(
                 SoundEvents.NOTE_BLOCK_BASS,
@@ -1319,20 +1300,32 @@ public class LhtrkAccessMod implements ModInitializer {
             if (loaded != null) {
                 accessConfig = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_access.json", e);
         }
     }
 
     private static synchronized void saveAccessConfig() {
-        if (accessConfigPath == null) return;
+        writeJsonAtomic(accessConfigPath, accessConfig, "config/lhtrk_access.json");
+    }
+
+    private static void writeJsonAtomic(Path path, Object data, String label) {
+        if (path == null) return;
         try {
-            Files.createDirectories(accessConfigPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(accessConfigPath, StandardCharsets.UTF_8)) {
-                GSON.toJson(accessConfig, writer);
+            if (path.getParent() != null) {
+                Files.createDirectories(path.getParent());
+            }
+            Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+                GSON.toJson(data, writer);
+            }
+            try {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
-            LOGGER.error("Помилка запису config/lhtrk_access.json", e);
+            LOGGER.error("Помилка запису " + label, e);
         }
     }
 }

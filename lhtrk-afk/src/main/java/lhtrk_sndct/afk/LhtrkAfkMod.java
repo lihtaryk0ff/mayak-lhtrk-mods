@@ -2,6 +2,7 @@ package lhtrk_sndct.afk;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -33,8 +34,10 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -46,7 +49,6 @@ public class LhtrkAfkMod implements ModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
-    private static final double MOVE_THRESHOLD_SQ = 0.0025; // > 0.05 блока по горизонталі
     private static final DustParticleOptions AFK_ORBIT_DUST = new DustParticleOptions(0x9EA7B3, 0.8F);
 
     private static Path configPath;
@@ -174,7 +176,7 @@ public class LhtrkAfkMod implements ModInitializer {
             if (loaded != null) {
                 config = loaded;
             }
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_afk.json", e);
         }
     }
@@ -183,8 +185,14 @@ public class LhtrkAfkMod implements ModInitializer {
         if (configPath == null) return;
         try {
             Files.createDirectories(configPath.getParent());
-            try (Writer writer = Files.newBufferedWriter(configPath, StandardCharsets.UTF_8)) {
+            Path tmp = configPath.resolveSibling(configPath.getFileName() + ".tmp");
+            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
                 GSON.toJson(config, writer);
+            }
+            try {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, configPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             LOGGER.error("Помилка запису config/lhtrk_afk.json", e);
@@ -293,15 +301,5 @@ public class LhtrkAfkMod implements ModInitializer {
     private static boolean hasClientInput(ServerPlayer player) {
         Input input = player.getLastClientInput();
         return input.forward() || input.backward() || input.left() || input.right() || input.jump() || input.shift();
-    }
-
-    private static boolean serverIsOp(MinecraftServer server, String name) {
-        if (server == null) return false;
-        for (String opName : server.getPlayerList().getOps().getUserList()) {
-            if (opName.equalsIgnoreCase(name)) {
-                return true;
-            }
-        }
-        return false;
     }
 }
