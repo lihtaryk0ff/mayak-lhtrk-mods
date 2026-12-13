@@ -46,6 +46,11 @@ public final class ProfileStorage {
     private static final Map<String, BadgeDef> BADGES = new LinkedHashMap<>();
     private static final Map<UUID, Long> LAST_SNAPSHOT_MS = new LinkedHashMap<>();
     private static final long SNAPSHOT_DEBOUNCE_MS = 10_000L;
+    private static final java.util.concurrent.ExecutorService IO_EXECUTOR = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "lhtrk-profile-io");
+        t.setDaemon(true);
+        return t;
+    });
 
     private ProfileStorage() {
     }
@@ -363,14 +368,16 @@ public final class ProfileStorage {
 
     public static synchronized void save(ProfileData data) {
         if (profilesDir == null || data.uuid == null || data.uuid.isEmpty()) return;
-        try {
-            Files.createDirectories(profilesDir);
-            Path file = profilesDir.resolve(data.uuid + ".json");
-            try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-                GSON.toJson(data, w);
+        Path dir = profilesDir;
+        Path file = dir.resolve(data.uuid + ".json");
+        String json = GSON.toJson(data);
+        IO_EXECUTOR.submit(() -> {
+            try {
+                Files.createDirectories(dir);
+                Files.writeString(file, json, StandardCharsets.UTF_8);
+            } catch (IOException ignored) {
             }
-        } catch (IOException ignored) {
-        }
+        });
     }
 
     public static synchronized long getRemainingWallCooldownMs(ProfileData target, UUID authorUuid) {
@@ -784,17 +791,20 @@ public final class ProfileStorage {
 
     private static void saveIndex() {
         if (indexPath == null) return;
-        try {
-            Files.createDirectories(profilesDir);
-            Map<String, String> out = new LinkedHashMap<>();
-            for (var e : NAME_INDEX.entrySet()) {
-                out.put(e.getKey(), e.getValue().toString());
-            }
-            try (Writer w = Files.newBufferedWriter(indexPath, StandardCharsets.UTF_8)) {
-                GSON.toJson(out, w);
-            }
-        } catch (IOException ignored) {
+        Path dir = profilesDir;
+        Path file = indexPath;
+        Map<String, String> out = new LinkedHashMap<>();
+        for (var e : NAME_INDEX.entrySet()) {
+            out.put(e.getKey(), e.getValue().toString());
         }
+        String json = GSON.toJson(out);
+        IO_EXECUTOR.submit(() -> {
+            try {
+                Files.createDirectories(dir);
+                Files.writeString(file, json, StandardCharsets.UTF_8);
+            } catch (IOException ignored) {
+            }
+        });
     }
 
     private static void loadBadges(Logger logger) {
