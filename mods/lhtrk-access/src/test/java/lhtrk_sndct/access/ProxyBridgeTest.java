@@ -86,6 +86,20 @@ class ProxyBridgeTest {
         assertEquals("creative", clean.server);
     }
 
+    @Test
+    void recordTabSnapshotCachesAdvancementsAcrossServers() {
+        UUID u = UUID.randomUUID();
+        ProxyBridge.RemotePlayerInfo rp = new ProxyBridge.RemotePlayerInfo();
+        rp.uuid = u.toString();
+        rp.name = "AnarchByte";
+        rp.server = "mayak";
+        rp.dim = "minecraft:overworld";
+        rp.advancements = 208;
+
+        ProxyBridge.recordTabSnapshot("mayak", java.util.List.of(rp));
+        assertEquals(208, ProxyBridge.getRemoteAdvancements(null, u));
+    }
+
     private static ProxyBridge.ChatSyncPayload validChatPayload() {
         ProxyBridge.ChatSyncPayload p = new ProxyBridge.ChatSyncPayload();
         p.server = "creative";
