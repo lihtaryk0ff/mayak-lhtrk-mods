@@ -3,6 +3,11 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.3.2] - 2026-12-14
+
+### Fixed
+- **Кроссерверні досягнення `[★ N]` у TAB (`CrossServerTabManager`)**: пакет правої колонки `■SPL_OBJ` (`ClientboundSetScorePacket`) тепер оновлюється на кожному 2-секундному циклі для всіх кроссерверних гравців (не пропускається хеш-кешем), щоб він не губився, коли `StyledPlayerList` створює `■SPL_OBJ` після `JOIN`.
+
 ## [1.3.1] - 2026-12-14
 
 ### Changed
