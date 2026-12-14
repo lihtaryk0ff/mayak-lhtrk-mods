@@ -100,6 +100,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="$RELEASE_TAG"
+          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
           RP_SHA1=$(cat build/release/mayak-resourcepack.zip.sha1)
           MODS_SIZE=$(du -h build/release/LHTRK-Mods-all.zip | awk '{print $1}')
           RP_SIZE=$(du -h build/release/mayak-resourcepack.zip | awk '{print $1}')
@@ -107,17 +108,26 @@ jobs:
           {
             echo "## LHTRK-Mods \`${TAG}\`"
             echo ""
-            echo "### Вміст релізу"
-            echo "- **Усі моди разом:** \`LHTRK-Mods-all.zip\` (${MODS_SIZE}, max Deflate)"
-            echo "- **Окремі моди (\`.jar\`):**"
+            echo "Завантажте готовий архів з усіма модами для сервера та ресурс-пак або оберіть потрібні модулі окремо. Деталі налаштування — у [README](https://github.com/${{ github.repository }}#readme)."
+            echo ""
+            echo "### Швидке завантаження"
+            echo "- **Усі моди разом (\`LHTRK-Mods-all.zip\`, ${MODS_SIZE}, max Deflate):** [Download](${BASE}/LHTRK-Mods-all.zip)"
+            echo "- **Ресурс-пак (\`mayak-resourcepack.zip\`, ${RP_SIZE}, max Deflate):** [Download](${BASE}/mayak-resourcepack.zip) · [SHA-1](${BASE}/mayak-resourcepack.zip.sha1)"
+            echo ""
+            echo "<details>"
+            echo "<summary>Окремі моди (.jar)</summary>"
+            echo ""
             for jar in build/release/*.jar; do
-              echo "  - \`$(basename "$jar")\` ($(du -h "$jar" | awk '{print $1}'))"
+              JAR_NAME=$(basename "$jar")
+              JAR_SIZE=$(du -h "$jar" | awk '{print $1}')
+              echo "- **\`${JAR_NAME}\`** (${JAR_SIZE}): [Download](${BASE}/${JAR_NAME})"
             done
-            echo "- **Ресурс-пак:** \`mayak-resourcepack.zip\` (${RP_SIZE}, max Deflate) + \`mayak-resourcepack.zip.sha1\`"
+            echo ""
+            echo "</details>"
             echo ""
             echo "### Для \`server.properties\`"
             echo '```properties'
-            echo "resource-pack=https://github.com/${{ github.repository }}/releases/download/${TAG}/mayak-resourcepack.zip"
+            echo "resource-pack=${BASE}/mayak-resourcepack.zip"
             echo "resource-pack-sha1=${RP_SHA1}"
             echo '```'
           } > build/release_notes.md
