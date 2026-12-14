@@ -196,6 +196,8 @@ public final class ProfileDialog {
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "wall_header"));
     private static final FontDescription FONT_WALL_HEADER_BOOK =
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "wall_book_header"));
+    public static final Identifier PROFILE_UI_FONT = Identifier.fromNamespaceAndPath("mayak", "profile_ui");
+    private static final FontDescription FONT_PROFILE_UI = new FontDescription.Resource(PROFILE_UI_FONT);
 
     private static final String DEFAULT_RP_BIO =
             "Останнє, що лишилося в пам'яті — глухий шум хвиль і холодне світло десь високо над горизонтом. " +
@@ -3131,6 +3133,9 @@ public final class ProfileDialog {
         if (exitButton != null) {
             fullActions.add(exitButton);
         }
+        fullActions = fullActions.stream().map(ProfileDialog::withProfileBaseFont).toList();
+        title = withProfileBaseFont(title);
+        body = withProfileBaseFont(body);
         CommonDialogData common = new CommonDialogData(
                 title,
                 Optional.empty(),
@@ -3170,6 +3175,10 @@ public final class ProfileDialog {
                 safeActions.add(styledCloseBtn(THEME_DARK));
             }
         }
+        safeActions = safeActions.stream().map(ProfileDialog::withProfileBaseFont).toList();
+        safeExit = safeExit.map(ProfileDialog::withProfileBaseFont);
+        title = withProfileBaseFont(title);
+        body = withProfileBaseFont(body);
         CommonDialogData common = new CommonDialogData(
                 title,
                 Optional.empty(),
@@ -3182,6 +3191,36 @@ public final class ProfileDialog {
         Dialog dialog = new MultiActionDialog(common, safeActions, safeExit, columns);
         ACTIVE_DM_VIEWERS.remove(player.getUUID());
         player.openDialog(Holder.direct(dialog));
+    }
+
+    static Component withProfileBaseFont(Component component) {
+        if (component == null) return null;
+        // Style.getFont() never returns null: unset font is FontDescription.DEFAULT.
+        if (!FontDescription.DEFAULT.equals(component.getStyle().getFont())) return component;
+        return component.copy().withStyle(style -> style.withFont(FONT_PROFILE_UI));
+    }
+
+    private static ActionButton withProfileBaseFont(ActionButton button) {
+        if (button == null) return null;
+        CommonButtonData data = button.button();
+        CommonButtonData updated = new CommonButtonData(
+                withProfileBaseFont(data.label()),
+                data.tooltip().map(ProfileDialog::withProfileBaseFont),
+                data.width());
+        return new ActionButton(updated, button.action());
+    }
+
+    private static List<DialogBody> withProfileBaseFont(List<DialogBody> body) {
+        if (body == null) return List.of();
+        List<DialogBody> out = new ArrayList<>(body.size());
+        for (DialogBody entry : body) {
+            if (entry instanceof PlainMessage pm) {
+                out.add(new PlainMessage(withProfileBaseFont(pm.contents()), pm.width()));
+            } else {
+                out.add(entry);
+            }
+        }
+        return out;
     }
 
     private static CompoundTag targetTag(String uuid) {
