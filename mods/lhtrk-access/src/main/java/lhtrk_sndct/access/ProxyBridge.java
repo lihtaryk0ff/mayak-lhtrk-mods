@@ -2,6 +2,8 @@ package lhtrk_sndct.access;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import lhtrk_sndct.core.LhtrkText;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
@@ -17,6 +19,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -26,16 +29,28 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 public final class ProxyBridge {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SUB_TAB_SYNC = "lhtrk:tab_sync";
     private static final String SUB_ACL_SYNC = "lhtrk:acl_sync";
+    public static final String SUB_CHAT_SYNC = "lhtrk:chat_sync";
     private static final long SNAPSHOT_TTL_MS = 7000L;
+    static final int MAX_RAW_BYTES = 40_000;
+    static final int MAX_BODY_BYTES = 32_768;
+    static final int MAX_REMOTE_PLAYERS = 256;
+    static final int MAX_ACL_ENTRIES = 4096;
+    static final int MAX_CHAT_LENGTH = 256;
+    private static final Pattern SAFE_NAME = Pattern.compile("^[A-Za-z0-9_]{3,16}$");
+    private static final Pattern SAFE_SERVER = Pattern.compile("^[A-Za-z0-9_\\-]{1,32}$");
 
     private static volatile boolean initialized = false;
+    private static volatile String proxySecret = "";
+    private static volatile long lastBadSecretWarnMs = 0L;
     private static final Map<String, ServerSnapshot> REMOTE_SERVERS = new ConcurrentHashMap<>();
     private static volatile Consumer<AclSyncPayload> aclSyncListener;
+    private static volatile Consumer<ChatSyncPayload> chatSyncListener;
 
     public record BungeePayload(byte[] data) implements CustomPacketPayload {
         public static final Type<BungeePayload> TYPE =
@@ -79,13 +94,25 @@ public final class ProxyBridge {
 
     public static class TabSyncPayload {
         public String server;
+        public String secret;
         public List<RemotePlayerInfo> players = new ArrayList<>();
     }
 
     public static class AclSyncPayload {
+        public String secret;
         public List<LhtrkAccessMod.SubscriberEntry> subscribers = new ArrayList<>();
         public List<LhtrkAccessMod.SubscriberEntry> media = new ArrayList<>();
         public List<LhtrkAccessMod.SubscriberEntry> moders = new ArrayList<>();
+    }
+
+    public static class ChatSyncPayload {
+        public String server;
+        public String senderUuid;
+        public String senderName;
+        public int role;
+        public String dim;
+        public String message;
+        public String secret;
     }
 
     private static class ServerSnapshot {
@@ -116,37 +143,202 @@ public final class ProxyBridge {
 
         ServerPlayNetworking.registerGlobalReceiver(BungeePayload.TYPE, (payload, context) -> {
             byte[] raw = payload.data();
-            if (raw == null || raw.length < 4) return;
+            if (raw == null || raw.length < 4 || raw.length > MAX_RAW_BYTES) return;
             MinecraftServer server = context.server();
+            // Heavy JSON parsing/sanitization happens on the server thread, never on Netty IO.
             server.execute(() -> handleIncoming(raw));
         });
+    }
+
+    public static void setChatSyncListener(Consumer<ChatSyncPayload> listener) {
+        chatSyncListener = listener;
+    }
+
+    public static void setProxySecret(String secret) {
+        proxySecret = secret != null ? secret : "";
+    }
+
+    static boolean secretMatches(String provided) {
+        String expected = proxySecret;
+        if (expected == null || expected.isEmpty()) return true;
+        if (provided == null) return false;
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                provided.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void warnBadSecret(String subChannel) {
+        long now = System.currentTimeMillis();
+        if (now - lastBadSecretWarnMs < 10_000L) return;
+        lastBadSecretWarnMs = now;
+        LhtrkAccessMod.LOGGER.warn("ProxyBridge: відхилено {} із невірним proxySyncSecret", subChannel);
+    }
+
+    static boolean isOwnServerMessage(String payloadServer, String currentServer) {
+        return payloadServer == null || currentServer == null
+                || payloadServer.equalsIgnoreCase(currentServer);
+    }
+
+    static String sanitizeChatMessage(String raw) {
+        if (raw == null) return "";
+        String cleaned = LhtrkText.stripPua(raw);
+        StringBuilder out = new StringBuilder(cleaned.length());
+        for (int i = 0; i < cleaned.length(); i++) {
+            char c = cleaned.charAt(i);
+            if (c == '\n' || c == '\r' || c == '\t' || Character.isISOControl(c)) {
+                out.append(' ');
+            } else {
+                out.append(c);
+            }
+        }
+        String trimmed = out.toString().trim();
+        return trimmed.length() > MAX_CHAT_LENGTH ? trimmed.substring(0, MAX_CHAT_LENGTH) : trimmed;
+    }
+
+    static ChatSyncPayload sanitizeChatPayload(ChatSyncPayload in, String currentServer) {
+        if (in == null) return null;
+        if (isOwnServerMessage(in.server, currentServer)) return null;
+        if (in.server == null || !SAFE_SERVER.matcher(in.server.trim()).matches()) return null;
+        if (in.senderName == null || !SAFE_NAME.matcher(in.senderName.trim()).matches()) return null;
+        try {
+            UUID.fromString(in.senderUuid == null ? "" : in.senderUuid.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        String message = sanitizeChatMessage(in.message);
+        if (message.isEmpty()) return null;
+        ChatSyncPayload out = new ChatSyncPayload();
+        out.server = in.server.trim();
+        out.senderUuid = in.senderUuid.trim();
+        out.senderName = in.senderName.trim();
+        out.role = Math.max(0, Math.min(4, in.role));
+        out.dim = truncate(LhtrkText.stripPua(in.dim), 64);
+        out.message = message;
+        return out;
+    }
+
+    static RemotePlayerInfo sanitizeRemotePlayer(RemotePlayerInfo in) {
+        if (in == null) return null;
+        if (in.parsedUuid() == null) return null;
+        String name = in.name != null ? LhtrkText.stripPua(in.name).trim() : "";
+        if (!SAFE_NAME.matcher(name).matches()) return null;
+        in.name = name;
+        in.server = in.server != null && SAFE_SERVER.matcher(in.server.trim()).matches() ? in.server.trim() : "";
+        in.dim = truncate(LhtrkText.stripPua(in.dim), 64);
+        in.role = Math.max(0, Math.min(4, in.role));
+        in.ping = Math.max(0, Math.min(10_000, in.ping));
+        in.advancements = Math.max(0, Math.min(100_000, in.advancements));
+        if (in.skinValue != null && in.skinValue.length() > 8192) {
+            in.skinValue = null;
+            in.skinSignature = null;
+        }
+        if (in.skinSignature != null && in.skinSignature.length() > 8192) {
+            in.skinValue = null;
+            in.skinSignature = null;
+        }
+        return in;
+    }
+
+    static List<RemotePlayerInfo> sanitizeRemotePlayers(List<RemotePlayerInfo> in) {
+        List<RemotePlayerInfo> out = new ArrayList<>();
+        if (in == null) return out;
+        for (RemotePlayerInfo rp : in) {
+            if (out.size() >= MAX_REMOTE_PLAYERS) break;
+            RemotePlayerInfo clean = sanitizeRemotePlayer(rp);
+            if (clean != null) out.add(clean);
+        }
+        return out;
+    }
+
+    static List<LhtrkAccessMod.SubscriberEntry> sanitizeAclEntries(List<LhtrkAccessMod.SubscriberEntry> in) {
+        List<LhtrkAccessMod.SubscriberEntry> out = new ArrayList<>();
+        if (in == null) return out;
+        for (LhtrkAccessMod.SubscriberEntry e : in) {
+            if (out.size() >= MAX_ACL_ENTRIES || e == null) continue;
+            String name = truncate(LhtrkText.stripPua(e.name).trim(), 32);
+            if (name.isEmpty()) continue;
+            String uuid = e.uuid != null ? e.uuid.trim() : "";
+            if (!uuid.isEmpty()) {
+                try {
+                    UUID.fromString(uuid);
+                } catch (IllegalArgumentException ex) {
+                    uuid = "";
+                }
+            }
+            LhtrkAccessMod.SubscriberEntry clean = new LhtrkAccessMod.SubscriberEntry(
+                    uuid,
+                    name,
+                    truncate(LhtrkText.stripPua(e.created), 64),
+                    truncate(LhtrkText.stripPua(e.source), 64));
+            clean.twitch = truncate(LhtrkText.stripPua(e.twitch), 128);
+            clean.youtube = truncate(LhtrkText.stripPua(e.youtube), 128);
+            out.add(clean);
+        }
+        return out;
+    }
+
+    private static String truncate(String s, int max) {
+        if (s == null) return "";
+        return s.length() > max ? s.substring(0, max) : s;
     }
 
     private static void handleIncoming(byte[] raw) {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
             String subChannel = in.readUTF();
-            if (SUB_TAB_SYNC.equals(subChannel)) {
-                int len = in.readUnsignedShort();
-                byte[] body = new byte[len];
-                in.readFully(body);
-                String json = new String(body, StandardCharsets.UTF_8);
+            boolean isTab = SUB_TAB_SYNC.equals(subChannel);
+            boolean isAcl = SUB_ACL_SYNC.equals(subChannel);
+            boolean isChat = SUB_CHAT_SYNC.equals(subChannel);
+            if (!isTab && !isAcl && !isChat) return;
+
+            int len = in.readUnsignedShort();
+            if (len <= 0 || len > MAX_BODY_BYTES) {
+                LhtrkAccessMod.LOGGER.debug("ProxyBridge: відхилено {} із некоректною довжиною {}", subChannel, len);
+                return;
+            }
+            byte[] body = new byte[len];
+            in.readFully(body);
+            String json = new String(body, StandardCharsets.UTF_8);
+
+            if (isTab) {
                 TabSyncPayload msg = GSON.fromJson(json, TabSyncPayload.class);
-                if (msg != null && msg.server != null && !msg.server.equalsIgnoreCase(LhtrkAccessMod.getProxyServerName())) {
-                    List<RemotePlayerInfo> list = msg.players != null ? msg.players : List.of();
-                    REMOTE_SERVERS.put(msg.server.toLowerCase(), new ServerSnapshot(System.currentTimeMillis(), list));
+                if (msg == null) return;
+                if (!secretMatches(msg.secret)) {
+                    warnBadSecret(SUB_TAB_SYNC);
+                    return;
                 }
-            } else if (SUB_ACL_SYNC.equals(subChannel)) {
-                int len = in.readUnsignedShort();
-                byte[] body = new byte[len];
-                in.readFully(body);
-                String json = new String(body, StandardCharsets.UTF_8);
+                if (msg.server != null && !msg.server.equalsIgnoreCase(LhtrkAccessMod.getProxyServerName())) {
+                    REMOTE_SERVERS.put(msg.server.toLowerCase(),
+                            new ServerSnapshot(System.currentTimeMillis(), sanitizeRemotePlayers(msg.players)));
+                }
+            } else if (isAcl) {
                 AclSyncPayload msg = GSON.fromJson(json, AclSyncPayload.class);
+                if (msg == null) return;
+                if (!secretMatches(msg.secret)) {
+                    warnBadSecret(SUB_ACL_SYNC);
+                    return;
+                }
                 Consumer<AclSyncPayload> listener = aclSyncListener;
-                if (msg != null && listener != null) {
-                    listener.accept(msg);
+                if (listener != null) {
+                    AclSyncPayload clean = new AclSyncPayload();
+                    clean.subscribers = sanitizeAclEntries(msg.subscribers);
+                    clean.media = sanitizeAclEntries(msg.media);
+                    clean.moders = sanitizeAclEntries(msg.moders);
+                    listener.accept(clean);
+                }
+            } else {
+                ChatSyncPayload msg = GSON.fromJson(json, ChatSyncPayload.class);
+                if (msg == null) return;
+                if (!secretMatches(msg.secret)) {
+                    warnBadSecret(SUB_CHAT_SYNC);
+                    return;
+                }
+                ChatSyncPayload clean = sanitizeChatPayload(msg, LhtrkAccessMod.getProxyServerName());
+                Consumer<ChatSyncPayload> listener = chatSyncListener;
+                if (clean != null && listener != null) {
+                    listener.accept(clean);
                 }
             }
-        } catch (Exception e) {
+        } catch (IOException | JsonParseException e) {
             LhtrkAccessMod.LOGGER.debug("ProxyBridge incoming parse error: {}", e.getMessage());
         }
     }
@@ -174,6 +366,7 @@ public final class ProxyBridge {
 
         TabSyncPayload payload = new TabSyncPayload();
         payload.server = selfServerName;
+        payload.secret = proxySecret;
         payload.players = localPlayers;
         byte[] jsonBytes = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (jsonBytes.length > 32000) {
@@ -209,12 +402,30 @@ public final class ProxyBridge {
         if (carrier == null) return;
 
         AclSyncPayload payload = new AclSyncPayload();
+        payload.secret = proxySecret;
         payload.subscribers = new ArrayList<>(subs);
         payload.media = new ArrayList<>(media);
         payload.moders = new ArrayList<>(moders);
         byte[] jsonBytes = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
         if (jsonBytes.length > 32000) return;
         sendForwardAll(carrier, SUB_ACL_SYNC, jsonBytes);
+    }
+
+    public static boolean sendChatSync(MinecraftServer server, ChatSyncPayload payload) {
+        if (server == null || payload == null) return false;
+        String message = sanitizeChatMessage(payload.message);
+        if (message.isEmpty()) return false;
+        payload.message = message;
+        payload.secret = proxySecret;
+        ServerPlayer carrier = firstOnlinePlayer(server);
+        if (carrier == null) {
+            LhtrkAccessMod.LOGGER.debug("ProxyBridge: chat sync пропущено — немає онлайн-гравця-носія на сервері {}", payload.server);
+            return false;
+        }
+        byte[] jsonBytes = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        if (jsonBytes.length > 32000) return false;
+        sendForwardAll(carrier, SUB_CHAT_SYNC, jsonBytes);
+        return true;
     }
 
     private static void sendForwardAll(ServerPlayer carrier, String subChannel, byte[] body) {
@@ -264,6 +475,16 @@ public final class ProxyBridge {
             }
         }
         return result;
+    }
+
+    public static Integer getRemoteAdvancements(MinecraftServer localServer, UUID uuid) {
+        if (localServer == null || uuid == null) return null;
+        for (RemotePlayerInfo info : getRemotePlayers(localServer)) {
+            if (uuid.equals(info.parsedUuid())) {
+                return info.advancements;
+            }
+        }
+        return null;
     }
 
     public static int getTotalOnlineCount(MinecraftServer localServer) {

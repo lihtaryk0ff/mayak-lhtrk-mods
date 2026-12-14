@@ -3,6 +3,20 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.2.1] - 2026-12-14
+
+### Added
+- **Кроссерверний чат Основа ↔ Креатив (`lhtrk-access`)**: двостороння синхронізація глобального чату через `bungeecord:main` (`lhtrk:chat_sync`) з анти-луп/анти-дубль захистом, санітизацією тексту, іконкою світу/ролі, градієнтом для Креативу та hover-підказкою сервера (`crossServerChat: true`).
+- **Безпека `ProxyBridge`**: спільний секрет `proxySyncSecret` у `config/lhtrk_access.json` (`MessageDigest.isEqual`), обмеження розміру пакетів (≤ 40 000 B), сувора валідація `RemotePlayerInfo` та ACL-записів.
+- **Плейсхолдер `%lhtrk:tab_advancements%` (`lhtrk-placeholders`)**: безпечна заміна scoreboard-objective у TAB (повертає `[★ N]` на Основі та синхронізоване значення або `""` на Креативі без `[Invalid objective!]`).
+
+### Changed
+- `CrossServerTabManager`: хеш-кеш стану ghost-гравців (пакети оновлення шлються лише при реальних змінах) та відображення `[★ N]` у кроссерверному TAB.
+- `LhtrkPlaceholdersMod`: прибрано дубльований `ADV_CACHE`, використано спільний кеш `LhtrkAccessMod.getDoneAdvancementsCount()`.
+
+### Fixed
+- `LhtrkAccessMod`: комбат-тег 60 с перед `/креатив` тепер вішається лише від ворожого урону (без падінь, голоду, вогню/лави).
+
 ## [1.2.0] - 2026-12-14
 
 ### Added

@@ -42,6 +42,7 @@ public final class CrossServerTabManager {
 
     private static final Map<UUID, Integer> LAST_LOCAL_ORDER = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> VIEWER_GHOSTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Map<UUID, Integer>> VIEWER_GHOST_HASHES = new ConcurrentHashMap<>();
 
     private static final EnumSet<ClientboundPlayerInfoUpdatePacket.Action> GHOST_ADD_ACTIONS = EnumSet.of(
             ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
@@ -64,6 +65,7 @@ public final class CrossServerTabManager {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LAST_LOCAL_ORDER.clear();
             VIEWER_GHOSTS.clear();
+            VIEWER_GHOST_HASHES.clear();
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -74,6 +76,8 @@ public final class CrossServerTabManager {
             for (ServerPlayer viewer : server.getPlayerList().getPlayers()) {
                 Set<UUID> ghosts = VIEWER_GHOSTS.get(viewer.getUUID());
                 if (ghosts != null && ghosts.remove(joinedId)) {
+                    Map<UUID, Integer> hashes = VIEWER_GHOST_HASHES.get(viewer.getUUID());
+                    if (hashes != null) hashes.remove(joinedId);
                     viewer.connection.send(new ClientboundPlayerInfoRemovePacket(List.of(joinedId)));
                 }
             }
@@ -102,6 +106,7 @@ public final class CrossServerTabManager {
             UUID id = handler.getPlayer().getUUID();
             LAST_LOCAL_ORDER.remove(id);
             VIEWER_GHOSTS.remove(id);
+            VIEWER_GHOST_HASHES.remove(id);
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -216,8 +221,16 @@ public final class CrossServerTabManager {
         return list;
     }
 
+    static int ghostStateHash(ProxyBridge.RemotePlayerInfo rp) {
+        if (rp == null) return 0;
+        // Ping bucketed to 50ms steps: latency jitter alone must not resend UPDATE packets every sync.
+        return java.util.Objects.hash(rp.name, rp.dim, rp.server, rp.role, rp.afk, rp.testMode,
+                rp.advancements, Math.max(0, rp.ping) / 50);
+    }
+
     private static void syncGhostsToViewer(ServerPlayer viewer, List<ProxyBridge.RemotePlayerInfo> remotePlayers) {
         Set<UUID> shown = VIEWER_GHOSTS.computeIfAbsent(viewer.getUUID(), k -> ConcurrentHashMap.newKeySet());
+        Map<UUID, Integer> hashes = VIEWER_GHOST_HASHES.computeIfAbsent(viewer.getUUID(), k -> new ConcurrentHashMap<>());
 
         Map<UUID, ProxyBridge.RemotePlayerInfo> currentMap = new HashMap<>();
         for (ProxyBridge.RemotePlayerInfo rp : remotePlayers) {
@@ -236,6 +249,7 @@ public final class CrossServerTabManager {
         }
         if (!toRemove.isEmpty()) {
             shown.removeAll(toRemove);
+            toRemove.forEach(hashes::remove);
             viewer.connection.send(new ClientboundPlayerInfoRemovePacket(toRemove));
         }
 
@@ -247,7 +261,13 @@ public final class CrossServerTabManager {
         for (Map.Entry<UUID, ProxyBridge.RemotePlayerInfo> e : currentMap.entrySet()) {
             UUID u = e.getKey();
             ProxyBridge.RemotePlayerInfo rp = e.getValue();
+            int hash = ghostStateHash(rp);
+            Integer previousHash = hashes.get(u);
+            if (shown.contains(u) && previousHash != null && previousHash == hash) {
+                continue; // Нічого не змінилось — пакет не надсилаємо.
+            }
             ClientboundPlayerInfoUpdatePacket.Entry entry = buildGhostEntry(u, rp);
+            hashes.put(u, hash);
             if (shown.add(u)) {
                 newEntries.add(entry);
             } else {
@@ -318,6 +338,9 @@ public final class CrossServerTabManager {
             display.append(formatCreativeNick(safeName));
         } else {
             display.append(Component.literal(safeName).withColor(0xFFFFFF));
+        }
+        if (rp.advancements > 0) {
+            display.append(Component.literal(" [\u2605 " + rp.advancements + "]").withColor(0xFEE440));
         }
 
         int listOrder = isCreative ? ORDER_CREATIVE : computeListOrderByDim(rp.dim);

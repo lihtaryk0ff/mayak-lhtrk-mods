@@ -12,9 +12,7 @@ import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.core.LhtrkJson;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
-import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
@@ -25,12 +23,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.Reader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 
 public class LhtrkPlaceholdersMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_placeholders";
@@ -39,8 +34,6 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static Path configPath;
     private static PlaceholdersConfig config = new PlaceholdersConfig();
-    private static final java.util.Map<java.util.UUID, long[]> ADV_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long ADV_CACHE_TTL_MS = 5000L;
 
     public static class PlaceholdersConfig {
         public String moderBadge = "❖";
@@ -74,12 +67,8 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_placeholders.json");
-            ADV_CACHE.clear();
             reloadConfig();
         });
-
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                ADV_CACHE.remove(handler.getPlayer().getUUID()));
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "playtime_ua"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
@@ -169,21 +158,8 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
-            long now = System.currentTimeMillis();
-            long[] cached = ADV_CACHE.get(player.getUUID());
-            if (cached != null && now - cached[1] < ADV_CACHE_TTL_MS) {
-                return PlaceholderResult.value(String.valueOf(cached[0]));
-            }
-            long done = 0;
-            MinecraftServer server = player.level().getServer();
-            if (server != null) {
-                for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
-                    if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
-                        done++;
-                    }
-                }
-            }
-            ADV_CACHE.put(player.getUUID(), new long[]{done, now});
+            // Спільний кеш LhtrkAccessMod; scoreboard objective тут не використовується.
+            long done = getCachedAdvancements(player);
             return PlaceholderResult.value(String.valueOf(done));
         });
 
@@ -219,6 +195,21 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                 return PlaceholderResult.value(CrossServerTabManager.formatCreativeNick(player.getDisplayName().getString()));
             }
             return PlaceholderResult.value(player.getDisplayName());
+        });
+
+        // Безпечна заміна scoreboard-objective у TAB: на Креативі без синхронізованої кількості — порожньо, без "[Invalid objective!]".
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "tab_advancements"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            return PlaceholderResult.value(tabAdvancements(player));
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "advancements_badge"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            return PlaceholderResult.value(tabAdvancements(player));
         });
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "total_online"), (ctx, arg) -> {
@@ -272,10 +263,25 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         return config;
     }
 
+    static Component tabAdvancementsComponent(boolean creative, Integer syncedAdvancements, int localAdvancements) {
+        int n = creative ? (syncedAdvancements != null ? syncedAdvancements : 0) : localAdvancements;
+        return n > 0
+                ? Component.literal("[\u2605 " + n + "]").withColor(0xFEE440)
+                : Component.empty();
+    }
+
+    private static Component tabAdvancements(ServerPlayer player) {
+        boolean creative = LhtrkAccessMod.isCreativeServerMode();
+        MinecraftServer server = player.level().getServer();
+        Integer synced = creative ? ProxyBridge.getRemoteAdvancements(server, player.getUUID()) : null;
+        int local = creative ? 0 : (server != null ? LhtrkAccessMod.getDoneAdvancementsCount(server, player) : 0);
+        return tabAdvancementsComponent(creative, synced, local);
+    }
+
     public static long getCachedAdvancements(ServerPlayer player) {
         if (player == null) return 0;
-        long[] cached = ADV_CACHE.get(player.getUUID());
-        return cached != null ? cached[0] : 0;
+        MinecraftServer server = player.level().getServer();
+        return server != null ? LhtrkAccessMod.getDoneAdvancementsCount(server, player) : 0;
     }
 
     public static boolean isInTestModePublic(ServerPlayer player) {
