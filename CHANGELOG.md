@@ -3,6 +3,11 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.3.4] - 2026-12-14
+
+### Changed
+- **Ресурс-пак (`default.json`)**: збільшено масштаб логотипу `logo.png` у TAB (`height: 86 → 108`, `ascent: 7 → 14`) для широкої компоновки по всій шапці TAB.
+
 ## [1.3.3] - 2026-12-14
 
 ### Changed
