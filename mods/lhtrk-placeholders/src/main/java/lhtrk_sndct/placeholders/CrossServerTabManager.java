@@ -235,7 +235,9 @@ public final class CrossServerTabManager {
                 Integer syncedAdv = ProxyBridge.getRemoteAdvancements(sp.level().getServer(), sp.getUUID());
                 info.advancements = syncedAdv != null ? syncedAdv : 0;
             } else {
-                info.advancements = (int) LhtrkPlaceholdersMod.getCachedAdvancements(sp);
+                int adv = (int) LhtrkPlaceholdersMod.getCachedAdvancements(sp);
+                ProxyBridge.recordLocalAdvancements(sp.getUUID(), adv);
+                info.advancements = adv;
             }
 
             Collection<Property> textures = sp.getGameProfile().properties().get("textures");
@@ -311,10 +313,28 @@ public final class CrossServerTabManager {
             } else {
                 updateEntries.add(entry);
             }
+            // Resolve advancements with fallback to Main's cache / bac_advancements scoreboard so Creative players always show [★ N]
+            int effectiveAdv = rp.advancements;
+            if (effectiveAdv <= 0) {
+                Integer cachedAdv = ProxyBridge.getRemoteAdvancements(viewer.level().getServer(), u);
+                if (cachedAdv != null && cachedAdv > 0) {
+                    effectiveAdv = cachedAdv;
+                } else if (!LhtrkAccessMod.isCreativeServerMode() && viewer.level().getServer() != null) {
+                    var sb = viewer.level().getServer().getScoreboard();
+                    var obj = sb.getObjective("bac_advancements");
+                    if (obj != null) {
+                        var score = sb.getPlayerScoreInfo(net.minecraft.world.scores.ScoreHolder.forNameOnly(safeName), obj);
+                        if (score != null && score.value() > 0) {
+                            effectiveAdv = score.value();
+                            ProxyBridge.recordLocalAdvancements(u, effectiveAdv);
+                        }
+                    }
+                }
+            }
             // Right-align [★ N] via StyledPlayerList's native scoreboard column (■SPL_OBJ)
-            Component rightText = rp.advancements > 0
+            Component rightText = effectiveAdv > 0
                     ? Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY)
-                            .append(Component.literal("\u2605 " + rp.advancements).withColor(0xFEE440))
+                            .append(Component.literal("\u2605 " + effectiveAdv).withColor(0xFEE440))
                             .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY))
                     : Component.empty();
             scorePackets.add(new ClientboundSetScorePacket(

@@ -379,6 +379,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             if (tickCount % 600 == 300) {
                 ProxyBridge.saveSyncCacheIfDirty();
+                ProxyBridge.broadcastMetaSync(server, accessConfig.creativeServerMode);
             }
 
             if (!accessConfig.creativeServerMode && tickCount % 1200 == 200) {
@@ -480,13 +481,17 @@ public class LhtrkAccessMod implements ModInitializer {
                                     return 0;
                                 }
                             }
+                            // Flush player's latest survival stats & advancements to Creative before switching
+                            ProxyBridge.recordLocalAdvancements(player.getUUID(), (int) getDoneAdvancementsCount(ctx.getSource().getServer(), player));
+                            ProxyBridge.recordLocalPlaytime(player.getUUID(), player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.PLAY_TIME)), false);
+                            ProxyBridge.broadcastMetaSync(ctx.getSource().getServer(), false);
                             player.sendSystemMessage(Component.literal(accessConfig.msgCreativeTeleport).withColor(0xFFD166));
                             ProxyBridge.sendConnect(player, accessConfig.creativeTargetServer);
                             return 1;
                         }));
             }
 
-            for (String svCmd : new String[]{"survival", "основа", "сервер", "hub", "виживання", "назад"}) {
+            for (String svCmd : new String[]{"survival", "основа", "маяк", "hub", "виживання", "назад"}) {
                 dispatcher.register(Commands.literal(svCmd)
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -496,6 +501,8 @@ public class LhtrkAccessMod implements ModInitializer {
                                         .append(Component.literal("/креатив").withColor(0xFFD166)));
                                 return 1;
                             }
+                            ProxyBridge.recordLocalPlaytime(player.getUUID(), player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.PLAY_TIME)), true);
+                            ProxyBridge.broadcastMetaSync(ctx.getSource().getServer(), true);
                             player.sendSystemMessage(Component.literal(accessConfig.msgSurvivalTeleport).withColor(0x00F5D4));
                             ProxyBridge.sendConnect(player, accessConfig.survivalTargetServer);
                             return 1;

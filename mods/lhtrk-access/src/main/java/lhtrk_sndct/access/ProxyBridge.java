@@ -39,6 +39,7 @@ public final class ProxyBridge {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SUB_TAB_SYNC = "lhtrk:tab_sync";
     private static final String SUB_ACL_SYNC = "lhtrk:acl_sync";
+    private static final String SUB_META_SYNC = "lhtrk:meta_sync";
     public static final String SUB_CHAT_SYNC = "lhtrk:chat_sync";
     private static final long SNAPSHOT_TTL_MS = 7000L;
     static final int MAX_RAW_BYTES = 40_000;
@@ -301,7 +302,8 @@ public final class ProxyBridge {
             boolean isTab = SUB_TAB_SYNC.equals(subChannel);
             boolean isAcl = SUB_ACL_SYNC.equals(subChannel);
             boolean isChat = SUB_CHAT_SYNC.equals(subChannel);
-            if (!isTab && !isAcl && !isChat) return;
+            boolean isMeta = SUB_META_SYNC.equals(subChannel);
+            if (!isTab && !isAcl && !isChat && !isMeta) return;
 
             int len = in.readUnsignedShort();
             if (len <= 0 || len > MAX_BODY_BYTES) {
@@ -348,6 +350,16 @@ public final class ProxyBridge {
                 Consumer<ChatSyncPayload> listener = chatSyncListener;
                 if (clean != null && listener != null) {
                     listener.accept(clean);
+                }
+            } else if (isMeta) {
+                MetaSyncPayload msg = GSON.fromJson(json, MetaSyncPayload.class);
+                if (msg == null) return;
+                if (!secretMatches(msg.secret)) {
+                    warnBadSecret(SUB_META_SYNC);
+                    return;
+                }
+                if (msg.server != null && !msg.server.equalsIgnoreCase(LhtrkAccessMod.getProxyServerName())) {
+                    applyMetaSync(msg);
                 }
             }
         } catch (IOException | JsonParseException e) {
@@ -524,6 +536,92 @@ public final class ProxyBridge {
         public Map<String, Long> survivalPlaytimeTicks = new java.util.HashMap<>();
         public Map<String, Long> creativePlaytimeTicks = new java.util.HashMap<>();
         public Map<String, Boolean> customBio = new java.util.HashMap<>();
+    }
+
+    public static class MetaSyncPayload {
+        public String server;
+        public String secret;
+        public Map<String, Integer> advancements = new java.util.HashMap<>();
+        public Map<String, Long> survivalPlaytimeTicks = new java.util.HashMap<>();
+        public Map<String, Long> creativePlaytimeTicks = new java.util.HashMap<>();
+        public Map<String, Boolean> customBio = new java.util.HashMap<>();
+    }
+
+    public static void broadcastMetaSync(MinecraftServer server, boolean fromCreative) {
+        if (server == null) return;
+        ServerPlayer carrier = firstOnlinePlayer(server);
+        if (carrier == null) return;
+
+        MetaSyncPayload payload = new MetaSyncPayload();
+        payload.server = LhtrkAccessMod.getProxyServerName();
+        payload.secret = proxySecret;
+        if (fromCreative) {
+            CREATIVE_PLAYTIME_TICKS.forEach((k, v) -> payload.creativePlaytimeTicks.put(k.toString(), v));
+        } else {
+            KNOWN_ADVANCEMENTS.forEach((k, v) -> payload.advancements.put(k.toString(), v));
+            SURVIVAL_PLAYTIME_TICKS.forEach((k, v) -> payload.survivalPlaytimeTicks.put(k.toString(), v));
+            KNOWN_CUSTOM_BIO.forEach((k, v) -> payload.customBio.put(k.toString(), v));
+        }
+        byte[] jsonBytes = GSON.toJson(payload).getBytes(StandardCharsets.UTF_8);
+        if (jsonBytes.length > 32000) return;
+        sendForwardAll(carrier, SUB_META_SYNC, jsonBytes);
+    }
+
+    private static void applyMetaSync(MetaSyncPayload msg) {
+        boolean fromCreative = "creative".equalsIgnoreCase(msg.server);
+        if (fromCreative) {
+            if (msg.creativePlaytimeTicks != null) {
+                msg.creativePlaytimeTicks.forEach((k, v) -> {
+                    try {
+                        if (v != null && v > 0L) {
+                            UUID u = UUID.fromString(k);
+                            Long prev = CREATIVE_PLAYTIME_TICKS.put(u, v);
+                            if (prev == null || prev != v) syncCacheDirty = true;
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+        } else {
+            if (msg.advancements != null) {
+                msg.advancements.forEach((k, v) -> {
+                    try {
+                        if (v != null && v >= 0) {
+                            UUID u = UUID.fromString(k);
+                            Integer prev = KNOWN_ADVANCEMENTS.put(u, v);
+                            if (prev == null || prev != v) syncCacheDirty = true;
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+            if (msg.survivalPlaytimeTicks != null) {
+                msg.survivalPlaytimeTicks.forEach((k, v) -> {
+                    try {
+                        if (v != null && v > 0L) {
+                            UUID u = UUID.fromString(k);
+                            Long prev = SURVIVAL_PLAYTIME_TICKS.put(u, v);
+                            if (prev == null || prev != v) syncCacheDirty = true;
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+            if (msg.customBio != null) {
+                msg.customBio.forEach((k, v) -> {
+                    try {
+                        if (v != null) {
+                            UUID u = UUID.fromString(k);
+                            Boolean prev = KNOWN_CUSTOM_BIO.put(u, v);
+                            if (prev == null || prev != v) syncCacheDirty = true;
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    public static void recordLocalAdvancements(UUID uuid, int count) {
+        if (uuid == null || count < 0) return;
+        Integer prev = KNOWN_ADVANCEMENTS.put(uuid, count);
+        if (prev == null || prev != count) syncCacheDirty = true;
     }
 
     public static synchronized void loadSyncCache(Path path) {
