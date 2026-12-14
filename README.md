@@ -118,7 +118,7 @@
 ```
 
 Усі зібрані файли з'являться в `build/mods/`:
-* **10 серверних `.jar`** (`lhtrk-<name>-1.1.2.jar`), кожен із вшитим `lhtrk-core`;
+* **10 серверних `.jar`** (`lhtrk-<name>-1.2.0.jar`), кожен із вшитим `lhtrk-core`;
 * **`mayak-resourcepack.zip`** та **`mayak-resourcepack.zip.sha1`** (генеруються автоматично таскою `packageResourcePack`).
 
 > [!NOTE]

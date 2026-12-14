@@ -96,6 +96,7 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final Map<UUID, Long> EFFECT_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Long> STUCK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> OUTSIDE_MAYAK_TICKS = new HashMap<>();
+    private static final Map<UUID, Long> LAST_DAMAGE_MS = new java.util.concurrent.ConcurrentHashMap<>();
     private static final Set<UUID> FORCE_KILL_BYPASS = new HashSet<>();
 
     private static final DustParticleOptions DENY_DUST = new DustParticleOptions(0xFF2A85, 1.3F);
@@ -148,6 +149,16 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgStreamLivePrefix = "🔴 [LIVE] ";
         public String msgStreamLiveBody = "{player} зараз стрімить на {platform}! ";
         public String msgStreamOpenLabel = "[Дивитись стрім]";
+        public boolean creativeServerMode = false;
+        public String proxyServerName = "mayak";
+        public String creativeTargetServer = "creative";
+        public String survivalTargetServer = "mayak";
+        public int creativeDamageCooldownSeconds = 60;
+        public String msgCreativeNoAccess = "◇ Креатив доступний лише гравцям із доступом Гравця! Отримати доступ: ";
+        public String msgCreativeCombatWait = "◇ Ти нещодавно отримав урон! Зачекай ще {sec} сек. перед телепортацією на Креатив.";
+        public String msgCreativeTeleport = "✎ Телепортація на Креатив...";
+        public String msgSurvivalTeleport = "☀ Повернення на Маяк (основа)...";
+        public String msgCreativeKickGuest = "◇ Креатив доступний лише гравцям із доступом Гравця!\nОтримати доступ: https://discord.gg/gxEgpubfqa";
     }
 
     public static class MayakSpawnConfig {
@@ -180,17 +191,30 @@ public class LhtrkAccessMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        ProxyBridge.init(LhtrkAccessMod::applyRemoteAclSync);
+
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             subscribersFilePath = server.getServerDirectory().resolve("subscribers.json");
             mediaFilePath = server.getServerDirectory().resolve("media.json");
             moderFilePath = server.getServerDirectory().resolve("moder.json");
             mayakSpawnConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_mayak.json");
             accessConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_access.json");
+            LAST_DAMAGE_MS.clear();
+            ProxyBridge.clearRemote();
             reloadConfig();
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
+            if (accessConfig.creativeServerMode) {
+                if (!isFullPlayer(player)) {
+                    player.connection.disconnect(Component.literal(accessConfig.msgCreativeKickGuest).withColor(0xFF5555));
+                    return;
+                }
+                updateUuidAndNameOnJoin(player);
+                player.removeEffect(MobEffects.MINING_FATIGUE);
+                return;
+            }
             if (isFullPlayer(player)) {
                 updateUuidAndNameOnJoin(player);
                 player.removeEffect(MobEffects.MINING_FATIGUE);
@@ -208,6 +232,7 @@ public class LhtrkAccessMod implements ModInitializer {
         });
 
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            if (accessConfig.creativeServerMode) return;
             if (!alive && !isFullPlayer(newPlayer)) {
                 applyGuestFatigue(newPlayer);
                 if (!newPlayer.level().dimension().equals(MAYAK_DIM)) {
@@ -230,6 +255,7 @@ public class LhtrkAccessMod implements ModInitializer {
             STUCK_COOLDOWNS.remove(u);
             OUTSIDE_MAYAK_TICKS.remove(u);
             FORCE_KILL_BYPASS.remove(u);
+            LAST_DAMAGE_MS.remove(u);
         });
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
@@ -289,10 +315,16 @@ public class LhtrkAccessMod implements ModInitializer {
         });
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
-            if (entity instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+            if (entity instanceof ServerPlayer serverPlayer && !accessConfig.creativeServerMode && !isFullPlayer(serverPlayer)) {
                 return FORCE_KILL_BYPASS.contains(serverPlayer.getUUID()) || source.is(DamageTypes.GENERIC_KILL);
             }
             return true;
+        });
+
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
+            if (entity instanceof ServerPlayer sp && damageTaken > 0.0f && !sp.isCreative() && !sp.isSpectator()) {
+                LAST_DAMAGE_MS.put(sp.getUUID(), System.currentTimeMillis());
+            }
         });
 
         UseItemCallback.EVENT.register((player, world, hand) -> {
@@ -311,6 +343,14 @@ public class LhtrkAccessMod implements ModInitializer {
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             int tickCount = server.getTickCount();
+
+            if (!accessConfig.creativeServerMode && tickCount % 1200 == 200) {
+                broadcastAclSnapshot(server);
+            }
+
+            if (accessConfig.creativeServerMode) {
+                return;
+            }
 
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (player.level().dimension().equals(MAYAK_DIM)
@@ -369,6 +409,62 @@ public class LhtrkAccessMod implements ModInitializer {
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            for (String crCmd : new String[]{"creative", "креатив", "cr"}) {
+                dispatcher.register(Commands.literal(crCmd)
+                        .executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            if (accessConfig.creativeServerMode) {
+                                player.sendSystemMessage(Component.literal("✎ Ти вже на Креативі! Повернутись на основу: ")
+                                        .withColor(0xFFD166)
+                                        .append(Component.literal("/основа").withColor(0x00F5D4)));
+                                return 1;
+                            }
+                            if (!isFullPlayer(player)) {
+                                Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
+                                        .setStyle(Style.EMPTY
+                                                .withColor(0x00F5D4)
+                                                .withUnderlined(true)
+                                                .withClickEvent(new ClickEvent.OpenUrl(URI.create(accessConfig.discordUrl)))
+                                                .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))
+                                        );
+                                player.sendSystemMessage(Component.literal(accessConfig.msgCreativeNoAccess)
+                                        .withColor(0xFF2A85)
+                                        .append(discordLink));
+                                return 0;
+                            }
+                            long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
+                            if (cooldownMs > 0) {
+                                long lastDmg = LAST_DAMAGE_MS.getOrDefault(player.getUUID(), 0L);
+                                long elapsed = System.currentTimeMillis() - lastDmg;
+                                if (lastDmg > 0L && elapsed < cooldownMs) {
+                                    long remainSec = (cooldownMs - elapsed + 999L) / 1000L;
+                                    String msg = accessConfig.msgCreativeCombatWait.replace("{sec}", String.valueOf(remainSec));
+                                    player.sendSystemMessage(Component.literal(msg).withColor(0xFF5555));
+                                    return 0;
+                                }
+                            }
+                            player.sendSystemMessage(Component.literal(accessConfig.msgCreativeTeleport).withColor(0xFFD166));
+                            ProxyBridge.sendConnect(player, accessConfig.creativeTargetServer);
+                            return 1;
+                        }));
+            }
+
+            for (String svCmd : new String[]{"survival", "основа", "сервер", "hub", "виживання", "назад"}) {
+                dispatcher.register(Commands.literal(svCmd)
+                        .executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            if (!accessConfig.creativeServerMode) {
+                                player.sendSystemMessage(Component.literal("☀ Ти вже на основному сервері! Перейти на Креатив: ")
+                                        .withColor(0x00F5D4)
+                                        .append(Component.literal("/креатив").withColor(0xFFD166)));
+                                return 1;
+                            }
+                            player.sendSystemMessage(Component.literal(accessConfig.msgSurvivalTeleport).withColor(0x00F5D4));
+                            ProxyBridge.sendConnect(player, accessConfig.survivalTargetServer);
+                            return 1;
+                        }));
+            }
+
             dispatcher.register(Commands.literal("sub")
                     .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("player", StringArgumentType.word())
@@ -396,6 +492,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                     ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
                                             .append(Component.literal(exactName).withColor(0x00F5D4))
                                             .append(" отримав доступ Гравця (додано у subscribers.json)."), true);
+                                    broadcastAclSnapshot(server);
                                 } else {
                                     ctx.getSource().sendFailure(Component.literal(exactName + " вже має доступ Гравця."));
                                 }
@@ -440,6 +537,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                     ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
                                             .append(Component.literal(targetName).withColor(0xFF2A85))
                                             .append(" переведено на доступ Гостя (видалено зі subscribers.json/media.json)."), true);
+                                    broadcastAclSnapshot(server);
                                 } else {
                                     ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Гравців чи Медіа."));
                                 }
@@ -1279,6 +1377,41 @@ public class LhtrkAccessMod implements ModInitializer {
                 .append(discordLink);
 
         player.sendSystemMessage(fullMessage);
+    }
+
+    public static boolean isCreativeServerMode() {
+        return accessConfig.creativeServerMode;
+    }
+
+    public static String getProxyServerName() {
+        return accessConfig.proxyServerName != null && !accessConfig.proxyServerName.isBlank()
+                ? accessConfig.proxyServerName
+                : (accessConfig.creativeServerMode ? "creative" : "mayak");
+    }
+
+    public static synchronized void broadcastAclSnapshot(MinecraftServer server) {
+        if (accessConfig.creativeServerMode || server == null) return;
+        ProxyBridge.broadcastAclSync(server, PLAYERS_WHITELIST, MEDIA_WHITELIST, MODER_WHITELIST);
+    }
+
+    private static synchronized void applyRemoteAclSync(ProxyBridge.AclSyncPayload msg) {
+        if (!accessConfig.creativeServerMode || msg == null) return;
+        if (msg.subscribers != null) {
+            PLAYERS_WHITELIST.clear();
+            PLAYERS_WHITELIST.addAll(msg.subscribers);
+            saveSubscribers();
+        }
+        if (msg.media != null) {
+            MEDIA_WHITELIST.clear();
+            MEDIA_WHITELIST.addAll(msg.media);
+            saveMedia();
+        }
+        if (msg.moders != null) {
+            MODER_WHITELIST.clear();
+            MODER_WHITELIST.addAll(msg.moders);
+            saveModer();
+        }
+        rebuildRoleIndex();
     }
 
     public static synchronized void reloadConfig() {

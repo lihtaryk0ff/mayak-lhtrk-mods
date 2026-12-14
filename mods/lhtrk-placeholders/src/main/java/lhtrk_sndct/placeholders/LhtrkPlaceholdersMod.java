@@ -7,6 +7,7 @@ import eu.pb4.placeholders.api.PlaceholderResult;
 import eu.pb4.placeholders.api.Placeholders;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.access.MediaStreamTracker;
+import lhtrk_sndct.access.ProxyBridge;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.core.LhtrkJson;
 import net.fabricmc.api.ModInitializer;
@@ -58,10 +59,12 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         public String worldOverworld = "Великі Землі";
         public String worldNether = "Незер";
         public String worldEnd = "Енд";
+        public String worldCreative = "Креатив";
         public String worldIconMayak = "☀";
         public String worldIconOverworld = "☘";
         public String worldIconNether = "♨";
         public String worldIconEnd = "✧";
+        public String worldIconCreative = "\u270E";
         public String worldIconOther = "•";
         public String hourLabel = "год";
         public String minuteLabel = "хв";
@@ -132,6 +135,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
+            if (LhtrkAccessMod.isCreativeServerMode()) {
+                return PlaceholderResult.value(Component.literal(config.worldCreative).withColor(0xFFD166));
+            }
             String dim = player.level().dimension().identifier().toString();
             return switch (dim) {
                 case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldMayak).withColor(0x00F5D4));
@@ -145,6 +151,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "world_icon"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAccessMod.isCreativeServerMode()) {
+                return PlaceholderResult.value(Component.literal(config.worldIconCreative).withColor(0xFFFFFF));
             }
             String dim = player.level().dimension().identifier().toString();
             return switch (dim) {
@@ -206,7 +215,18 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (isInTestMode(player)) {
                 return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.RED));
             }
+            if (LhtrkAccessMod.isCreativeServerMode()) {
+                return PlaceholderResult.value(CrossServerTabManager.formatCreativeNick(player.getDisplayName().getString()));
+            }
             return PlaceholderResult.value(player.getDisplayName());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "total_online"), (ctx, arg) -> {
+            MinecraftServer server = ctx.server();
+            if (server == null) {
+                return PlaceholderResult.value("0");
+            }
+            return PlaceholderResult.value(String.valueOf(ProxyBridge.getTotalOnlineCount(server)));
         });
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "online_players"), (ctx, arg) -> {
@@ -219,6 +239,8 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                     .count();
             return PlaceholderResult.value(String.valueOf(count));
         });
+
+        CrossServerTabManager.init();
 
         LOGGER.info("Модуль LHTRK sndct Placeholders завантажено!");
     }
@@ -245,6 +267,20 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
 
     private static volatile java.lang.reflect.Method testModeMethod;
     private static volatile boolean testModeLookupDone;
+
+    public static PlaceholdersConfig getConfig() {
+        return config;
+    }
+
+    public static long getCachedAdvancements(ServerPlayer player) {
+        if (player == null) return 0;
+        long[] cached = ADV_CACHE.get(player.getUUID());
+        return cached != null ? cached[0] : 0;
+    }
+
+    public static boolean isInTestModePublic(ServerPlayer player) {
+        return isInTestMode(player);
+    }
 
     private static boolean isInTestMode(ServerPlayer player) {
         if (!testModeLookupDone) {
