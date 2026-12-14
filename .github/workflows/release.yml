@@ -23,54 +23,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v6
-
-      - name: Setup JDK 21
-        uses: actions/setup-java@v5
-        with:
-          java-version: '21'
-          distribution: 'microsoft'
-
-      - name: Ensure 7z is installed
-        run: command -v 7z >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y p7zip-full)
-
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
-
-      - name: Build all mods
-        run: ./gradlew clean build
-
-      - name: Package release assets (individual jars, LHTRK-Mods-all.zip, mayak-resourcepack.zip)
-        run: |
-          rm -rf build/release
-          mkdir -p build/release
-
-          # 1. Individual mod JARs
-          cp build/mods/*.jar build/release/
-
-          # 2. All mods bundled together with max Deflate compression
-          (cd build/mods && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 ../release/LHTRK-Mods-all.zip *.jar)
-
-          # 3. Resource pack with max Deflate compression (pack.mcmeta at archive root)
-          (cd resourcepack && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 ../build/release/mayak-resourcepack.zip pack.mcmeta pack.png assets)
-
-          # 4. Verify archive integrity and structure
-          unzip -t build/release/LHTRK-Mods-all.zip
-          unzip -t build/release/mayak-resourcepack.zip
-          unzip -Z1 build/release/mayak-resourcepack.zip | grep -qx 'pack.mcmeta'
-
-          # 5. Generate lowercase SHA-1 for server.properties
-          sha1sum build/release/mayak-resourcepack.zip | awk '{print tolower($1)}' > build/release/mayak-resourcepack.zip.sha1
-          ls -lh build/release/
-
-      - name: Capture release artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: LHTRK-Mods-Release
-          path: build/release/
-
-      - name: Create or update GitHub Release
+      - name: Resolve tag and create initial GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.tag }}
@@ -84,7 +37,69 @@ jobs:
           else
             TAG="${{ github.ref_name }}"
           fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
 
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --notes "⏳ Збірка релізу \`$TAG\` триває... Файли додаються автоматично по мірі готовності."
+          fi
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Setup JDK 25
+        uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+
+      - name: Ensure 7z is installed
+        run: command -v 7z >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y p7zip-full)
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build and upload resource pack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf build/release
+          mkdir -p build/release
+          ./gradlew clean packageResourcePack
+
+          unzip -t build/mods/mayak-resourcepack.zip
+          unzip -Z1 build/mods/mayak-resourcepack.zip | grep -qx 'pack.mcmeta'
+          cp build/mods/mayak-resourcepack.zip build/mods/mayak-resourcepack.zip.sha1 build/release/
+
+          gh release upload "$RELEASE_TAG" build/release/mayak-resourcepack.zip build/release/mayak-resourcepack.zip.sha1 --clobber
+
+      - name: Build and upload individual mod JARs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ./gradlew build
+          cp build/mods/*.jar build/release/
+          gh release upload "$RELEASE_TAG" build/release/*.jar --clobber
+
+      - name: Bundle LHTRK-Mods-all.zip and verify
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd build/mods && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 ../release/LHTRK-Mods-all.zip *.jar)
+          unzip -t build/release/LHTRK-Mods-all.zip
+          ls -lh build/release/
+          gh release upload "$RELEASE_TAG" build/release/LHTRK-Mods-all.zip --clobber
+
+      - name: Capture release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: LHTRK-Mods-Release
+          path: build/release/
+
+      - name: Update GitHub Release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="$RELEASE_TAG"
           RP_SHA1=$(cat build/release/mayak-resourcepack.zip.sha1)
           MODS_SIZE=$(du -h build/release/LHTRK-Mods-all.zip | awk '{print $1}')
           RP_SIZE=$(du -h build/release/mayak-resourcepack.zip | awk '{print $1}')
@@ -107,9 +122,4 @@ jobs:
             echo '```'
           } > build/release_notes.md
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --notes-file build/release_notes.md
-            gh release upload "$TAG" build/release/* --clobber
-          else
-            gh release create "$TAG" build/release/* --title "$TAG" --notes-file build/release_notes.md
-          fi
+          gh release edit "$TAG" --notes-file build/release_notes.md

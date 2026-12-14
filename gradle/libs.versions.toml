@@ -1,0 +1,19 @@
+[versions]
+minecraft = "26.3"
+fabric-loader = "0.20.1"
+fabric-api = "0.169.4+26.3"
+fabric-loom = "1.20.2"
+placeholder-api = "3.2.0+26.3"
+sgui = "2.2.1+26.3"
+bluemap-api = "2.8.4"
+
+[libraries]
+minecraft = { module = "com.mojang:minecraft", version.ref = "minecraft" }
+fabric-loader = { module = "net.fabricmc:fabric-loader", version.ref = "fabric-loader" }
+fabric-api = { module = "net.fabricmc.fabric-api:fabric-api", version.ref = "fabric-api" }
+placeholder-api = { module = "eu.pb4:placeholder-api", version.ref = "placeholder-api" }
+sgui = { module = "eu.pb4:sgui", version.ref = "sgui" }
+bluemap-api = { module = "de.bluecolored:bluemap-api", version.ref = "bluemap-api" }
+
+[plugins]
+fabric-loom = { id = "net.fabricmc.fabric-loom", version.ref = "fabric-loom" }

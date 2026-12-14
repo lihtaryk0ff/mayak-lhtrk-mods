@@ -1,0 +1,11 @@
+repositories {
+    maven { url 'https://repo.bluecolored.de/releases' }
+}
+
+dependencies {
+    implementation project(':lhtrk-core')
+    include project(':lhtrk-core')
+    implementation project(':lhtrk-access')
+    implementation libs.sgui
+    compileOnly libs.bluemap.api
+}

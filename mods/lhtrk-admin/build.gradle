@@ -1,0 +1,11 @@
+dependencies {
+    implementation project(':lhtrk-core')
+    include project(':lhtrk-core')
+    implementation project(':lhtrk-access')
+    implementation project(':lhtrk-afk')
+    implementation project(':lhtrk-night-skipper')
+    implementation project(':lhtrk-placeholders')
+    implementation project(':lhtrk-portals')
+    implementation project(':lhtrk-milestones')
+    implementation project(':lhtrk-rofl')
+}

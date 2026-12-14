@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "lhtrk_sndct.portals.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ServerExplosionMixin",
+    "PistonStructureResolverMixin",
+    "FlowingFluidMixin",
+    "DispenserBlockMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

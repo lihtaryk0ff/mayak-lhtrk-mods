@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "lhtrk_core",
+  "version": "${version}",
+  "name": "LHTRK sndct Core",
+  "description": "Спільні утиліти LHTRK: JSON, текст і права.",
+  "authors": [
+    "lihtaryk"
+  ],
+  "environment": "server",
+  "custom": {
+    "fabric-loom:generated": false
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

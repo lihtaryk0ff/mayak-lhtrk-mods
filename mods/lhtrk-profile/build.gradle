@@ -1,0 +1,6 @@
+dependencies {
+    implementation project(':lhtrk-core')
+    include project(':lhtrk-core')
+    implementation project(':lhtrk-access')
+    implementation project(':lhtrk-afk')
+}

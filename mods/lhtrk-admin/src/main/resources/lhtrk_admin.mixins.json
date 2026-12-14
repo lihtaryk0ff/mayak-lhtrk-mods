@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "lhtrk_sndct.admin.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "PlayerAdvancementsMixin",
+    "DistanceManagerMixin",
+    "WitherSkullBlockMixin",
+    "ServerPlayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,266 @@
+package lhtrk_sndct.placeholders;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import eu.pb4.placeholders.api.PlaceholderResult;
+import eu.pb4.placeholders.api.Placeholders;
+import lhtrk_sndct.access.LhtrkAccessMod;
+import lhtrk_sndct.access.MediaStreamTracker;
+import lhtrk_sndct.afk.LhtrkAfkMod;
+import lhtrk_sndct.core.LhtrkJson;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.ChatFormatting;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+public class LhtrkPlaceholdersMod implements ModInitializer {
+    public static final String MOD_ID = "lhtrk_placeholders";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static Path configPath;
+    private static PlaceholdersConfig config = new PlaceholdersConfig();
+    private static final java.util.Map<java.util.UUID, long[]> ADV_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long ADV_CACHE_TTL_MS = 5000L;
+
+    public static class PlaceholdersConfig {
+        public String moderBadge = "❖";
+        public String playerBadge = "✦";
+        public String mediaBadge = "▶";
+        public String mediaLiveBadge = "\u25C9";
+        public String guestBadge = "◇";
+        public String moderRoleText = "❖ Модер";
+        public String playerRoleText = "✦ Гравець";
+        public String mediaRoleText = "▶ Медіа";
+        public String mediaLiveRoleText = "\u25C9 Медіа • LIVE";
+        public String guestRoleText = "◇ Гість";
+        public String afkBadgeText = "\u263E";
+        public String testBadgeText = "\u26A0";
+        public String worldMayak = "Маяк";
+        public String worldOverworld = "Великі Землі";
+        public String worldNether = "Незер";
+        public String worldEnd = "Енд";
+        public String worldIconMayak = "☀";
+        public String worldIconOverworld = "☘";
+        public String worldIconNether = "♨";
+        public String worldIconEnd = "✧";
+        public String worldIconOther = "•";
+        public String hourLabel = "год";
+        public String minuteLabel = "хв";
+    }
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_placeholders.json");
+            ADV_CACHE.clear();
+            reloadConfig();
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                ADV_CACHE.remove(handler.getPlayer().getUUID()));
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "playtime_ua"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            int ticks = player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
+            long totalMinutes = ticks / 1200L;
+            long hours = totalMinutes / 60L;
+            long minutes = totalMinutes % 60L;
+            String formatted = hours > 0
+                    ? (hours + " " + config.hourLabel + " " + minutes + " " + config.minuteLabel)
+                    : (minutes + " " + config.minuteLabel);
+            return PlaceholderResult.value(formatted);
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "sub_badge"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAccessMod.isModer(player)) {
+                return PlaceholderResult.value(Component.literal(config.moderBadge).withColor(0xFFFFFF));
+            }
+            if (LhtrkAccessMod.isMedia(player)) {
+                String badge = MediaStreamTracker.isStreaming(player.getUUID())
+                        ? config.mediaLiveBadge
+                        : config.mediaBadge;
+                return PlaceholderResult.value(Component.literal(badge).withColor(0xFFFFFF));
+            }
+            return LhtrkAccessMod.isFullPlayer(player)
+                    ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0xFFFFFF))
+                    : PlaceholderResult.value(Component.literal(config.guestBadge).withColor(0x888888));
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "role_hover"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAccessMod.isModer(player)) {
+                return PlaceholderResult.value(Component.literal(config.moderRoleText).withColor(0xFF5555));
+            }
+            if (LhtrkAccessMod.isMedia(player)) {
+                if (MediaStreamTracker.isStreaming(player.getUUID())) {
+                    return PlaceholderResult.value(Component.literal(config.mediaLiveRoleText).withColor(0xFF4D6D));
+                }
+                return PlaceholderResult.value(Component.literal(config.mediaRoleText).withColor(0xC77DFF));
+            }
+            return LhtrkAccessMod.isFullPlayer(player)
+                    ? PlaceholderResult.value(Component.literal(config.playerRoleText).withColor(0x00F5D4))
+                    : PlaceholderResult.value(Component.literal(config.guestRoleText).withColor(0xAAAAAA));
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "world_ua"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            String dim = player.level().dimension().identifier().toString();
+            return switch (dim) {
+                case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldMayak).withColor(0x00F5D4));
+                case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldOverworld).withColor(0x55FF55));
+                case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldNether).withColor(0xFF5555));
+                case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldEnd).withColor(0xAA00AA));
+                default -> PlaceholderResult.value(dim);
+            };
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "world_icon"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            String dim = player.level().dimension().identifier().toString();
+            return switch (dim) {
+                case "mayak:mayak" -> PlaceholderResult.value(Component.literal(config.worldIconMayak).withColor(0xFFFFFF));
+                case "minecraft:overworld" -> PlaceholderResult.value(Component.literal(config.worldIconOverworld).withColor(0xFFFFFF));
+                case "minecraft:the_nether" -> PlaceholderResult.value(Component.literal(config.worldIconNether).withColor(0xFFFFFF));
+                case "minecraft:the_end" -> PlaceholderResult.value(Component.literal(config.worldIconEnd).withColor(0xFFFFFF));
+                default -> PlaceholderResult.value(Component.literal(config.worldIconOther).withColor(0xAAAAAA));
+            };
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "advancements"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            long now = System.currentTimeMillis();
+            long[] cached = ADV_CACHE.get(player.getUUID());
+            if (cached != null && now - cached[1] < ADV_CACHE_TTL_MS) {
+                return PlaceholderResult.value(String.valueOf(cached[0]));
+            }
+            long done = 0;
+            MinecraftServer server = player.level().getServer();
+            if (server != null) {
+                for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+                    if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                        done++;
+                    }
+                }
+            }
+            ADV_CACHE.put(player.getUUID(), new long[]{done, now});
+            return PlaceholderResult.value(String.valueOf(done));
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "afk_badge"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            return LhtrkAfkMod.isAfk(player)
+                    ? PlaceholderResult.value(Component.literal(config.afkBadgeText).withColor(0xFFFFFF))
+                    : PlaceholderResult.value(Component.empty());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "test_badge"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            return isInTestMode(player)
+                    ? PlaceholderResult.value(Component.literal(config.testBadgeText).withColor(0xFFFFFF))
+                    : PlaceholderResult.value(Component.empty());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "tab_name"), (ctx, arg) -> {
+            if (!(ctx.player() instanceof ServerPlayer player)) {
+                return PlaceholderResult.invalid("No player");
+            }
+            if (LhtrkAfkMod.getConfig().grayTabName && LhtrkAfkMod.isAfk(player)) {
+                return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.GRAY));
+            }
+            if (isInTestMode(player)) {
+                return PlaceholderResult.value(Component.literal(player.getDisplayName().getString()).withStyle(ChatFormatting.RED));
+            }
+            return PlaceholderResult.value(player.getDisplayName());
+        });
+
+        Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "online_players"), (ctx, arg) -> {
+            MinecraftServer server = ctx.server();
+            if (server == null) {
+                return PlaceholderResult.value("0");
+            }
+            long count = server.getPlayerList().getPlayers().stream()
+                    .filter(LhtrkAccessMod::isFullPlayer)
+                    .count();
+            return PlaceholderResult.value(String.valueOf(count));
+        });
+
+        LOGGER.info("Модуль LHTRK sndct Placeholders завантажено!");
+    }
+
+    public static synchronized void reloadConfig() {
+        if (configPath == null) return;
+        if (!Files.exists(configPath)) {
+            saveConfig();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
+            PlaceholdersConfig loaded = GSON.fromJson(reader, PlaceholdersConfig.class);
+            if (loaded != null) {
+                config = loaded;
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання config/lhtrk_placeholders.json", e);
+        }
+    }
+
+    private static void saveConfig() {
+        LhtrkJson.writeAtomic(configPath, config, GSON, LOGGER, "config/lhtrk_placeholders.json");
+    }
+
+    private static volatile java.lang.reflect.Method testModeMethod;
+    private static volatile boolean testModeLookupDone;
+
+    private static boolean isInTestMode(ServerPlayer player) {
+        if (!testModeLookupDone) {
+            try {
+                Class<?> cls = Class.forName("lhtrk_sndct.admin.TestModeManager");
+                testModeMethod = cls.getMethod("isInTestMode", ServerPlayer.class);
+            } catch (Throwable ignored) {
+                testModeMethod = null;
+            }
+            testModeLookupDone = true;
+        }
+        if (testModeMethod == null) return false;
+        try {
+            return Boolean.TRUE.equals(testModeMethod.invoke(null, player));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+}

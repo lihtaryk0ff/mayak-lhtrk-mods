@@ -11,13 +11,21 @@ pluginManagement {
 
 rootProject.name = 'LHTRK-Mods'
 
-include 'lhtrk-access'
-include 'lhtrk-placeholders'
-include 'lhtrk-night-skipper'
-include 'lhtrk-admin'
-include 'lhtrk-afk'
-include 'lhtrk-portals'
-include 'lhtrk-milestones'
-include 'lhtrk-rofl'
-include 'lhtrk-profile'
-include 'lhtrk-zones'
+def modModules = [
+	'lhtrk-core',
+	'lhtrk-access',
+	'lhtrk-admin',
+	'lhtrk-afk',
+	'lhtrk-milestones',
+	'lhtrk-night-skipper',
+	'lhtrk-placeholders',
+	'lhtrk-portals',
+	'lhtrk-profile',
+	'lhtrk-rofl',
+	'lhtrk-zones'
+]
+
+modModules.each { name ->
+	include name
+	project(":${name}").projectDir = file("mods/${name}")
+}

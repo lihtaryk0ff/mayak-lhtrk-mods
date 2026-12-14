@@ -17,7 +17,7 @@ jobs:
       - name: setup jdk
         uses: actions/setup-java@v5
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'microsoft'
       - name: ensure 7z is installed
         run: command -v 7z >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y p7zip-full)
@@ -30,12 +30,12 @@ jobs:
           rm -rf build/release
           mkdir -p build/release
           cp build/mods/*.jar build/release/
+          cp build/mods/mayak-resourcepack.zip build/mods/mayak-resourcepack.zip.sha1 build/release/
           (cd build/mods && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 ../release/LHTRK-Mods-all.zip *.jar)
-          (cd resourcepack && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 ../build/release/mayak-resourcepack.zip pack.mcmeta pack.png assets)
           unzip -t build/release/LHTRK-Mods-all.zip
           unzip -t build/release/mayak-resourcepack.zip
           unzip -Z1 build/release/mayak-resourcepack.zip | grep -qx 'pack.mcmeta'
-          sha1sum build/release/mayak-resourcepack.zip | awk '{print tolower($1)}' > build/release/mayak-resourcepack.zip.sha1
+          echo "resource-pack-sha1=$(cat build/release/mayak-resourcepack.zip.sha1)"
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:

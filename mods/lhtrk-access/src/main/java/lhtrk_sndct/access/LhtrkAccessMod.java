@@ -1,0 +1,1315 @@
+package lhtrk_sndct.access;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import com.google.gson.reflect.TypeToken;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import lhtrk_sndct.core.LhtrkJson;
+import lhtrk_sndct.core.LhtrkPerms;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.food.FoodData;
+import net.minecraft.world.item.FireworkRocketItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.lang.reflect.Type;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+public class LhtrkAccessMod implements ModInitializer {
+    public static final String MOD_ID = "lhtrk_access";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    public static final ResourceKey<Level> MAYAK_DIM = ResourceKey.create(
+            Registries.DIMENSION, Identifier.fromNamespaceAndPath("mayak", "mayak")
+    );
+    private static final double DEFAULT_MAYAK_SPAWN_X = -37.33;
+    private static final double DEFAULT_MAYAK_SPAWN_Y = 71.0;
+    private static final double DEFAULT_MAYAK_SPAWN_Z = 34.94;
+
+    private static final String DISCORD_URL = "https://discord.gg/gxEgpubfqa";
+    private static final Map<UUID, Long> MESSAGE_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> ELYTRA_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> EFFECT_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Long> STUCK_COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Integer> OUTSIDE_MAYAK_TICKS = new HashMap<>();
+    private static final Set<UUID> FORCE_KILL_BYPASS = new HashSet<>();
+
+    private static final DustParticleOptions DENY_DUST = new DustParticleOptions(0xFF2A85, 1.3F);
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z");
+    private static final List<SubscriberEntry> PLAYERS_WHITELIST = new ArrayList<>();
+    private static final List<SubscriberEntry> MEDIA_WHITELIST = new ArrayList<>();
+    private static final List<SubscriberEntry> MODER_WHITELIST = new ArrayList<>();
+
+    // Lock-free O(1) role lookup snapshots (rebuilt whenever whitelists change)
+    private static volatile Set<UUID> SUB_UUIDS = Set.of();
+    private static volatile Set<String> SUB_UNBOUND_NAMES = Set.of();
+    private static volatile Set<UUID> MEDIA_UUIDS = Set.of();
+    private static volatile Set<String> MEDIA_UNBOUND_NAMES = Set.of();
+    private static volatile Set<UUID> MODER_UUIDS = Set.of();
+    private static volatile Set<String> MODER_UNBOUND_NAMES = Set.of();
+    private static Path subscribersFilePath;
+    private static Path mediaFilePath;
+    private static Path moderFilePath;
+    private static Path mayakSpawnConfigPath;
+    private static Path accessConfigPath;
+    private static AccessConfig accessConfig = new AccessConfig();
+    private static MayakSpawnConfig mayakSpawnConfig = new MayakSpawnConfig(
+            DEFAULT_MAYAK_SPAWN_X, DEFAULT_MAYAK_SPAWN_Y, DEFAULT_MAYAK_SPAWN_Z
+    );
+
+    public static class AccessConfig {
+        public String discordUrl = "https://discord.gg/gxEgpubfqa";
+        public int outsideMayakSeconds = 5;
+        public int stuckCooldownSeconds = 600;
+        public double mobPacifyRadius = 24.0;
+        public double creeperPacifyRadius = 7.0;
+        public String msgGuestWarningPrefix = "◇ У тебе доступ Гостя! Отримати доступ Гравця: ";
+        public String msgDiscordLabel = "[Discord]";
+        public String msgDiscordHover = "Натисни, щоб перейти в Discord та отримати доступ Гравця";
+        public String msgOutsideMayak = "◇ Цей світ доступний лише з доступом Гравця! Повернення на МАЯК через 5 сек...";
+        public String msgStuckSuccess = "✦ Тебе повернуто на точку спавну МАЯКА!";
+        public String msgSubGranted = "✦ Тобі відкрито доступ Гравця! Дозволено будівництво та всі світи.";
+        public String msgUnsubRevoked = "◇ Твій доступ змінено на Гостя. Відкритий лише МАЯК.";
+        public String msgMediaGranted = "★ Тобі надано статус Медіа! Дозволено будівництво та всі світи.";
+        public String msgMediaRevoked = "◇ Твій статус Медіа знято.";
+        public String msgModerGranted = "❖ Тобі надано статус Модера! Доступні команди модерації.";
+        public String msgModerRevoked = "◇ Твій статус Модера знято.";
+        public String msgElytraDenied = "◇ Політ на елітрах на Маяку заборонено!";
+        public boolean streamCheckEnabled = true;
+        public int streamCheckIntervalSeconds = 60;
+        public String twitchClientId = "";
+        public String twitchClientSecret = "";
+        public String msgStreamLivePrefix = "🔴 [LIVE] ";
+        public String msgStreamLiveBody = "{player} зараз стрімить на {platform}! ";
+        public String msgStreamOpenLabel = "[Дивитись стрім]";
+    }
+
+    public static class MayakSpawnConfig {
+        public double x;
+        public double y;
+        public double z;
+
+        public MayakSpawnConfig(double x, double y, double z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+
+    public static class SubscriberEntry {
+        public String uuid;
+        public String name;
+        public String created;
+        public String source;
+        public String twitch = "";
+        public String youtube = "";
+
+        public SubscriberEntry(String uuid, String name, String created, String source) {
+            this.uuid = uuid;
+            this.name = name;
+            this.created = created;
+            this.source = source;
+        }
+    }
+
+    @Override
+    public void onInitialize() {
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            subscribersFilePath = server.getServerDirectory().resolve("subscribers.json");
+            mediaFilePath = server.getServerDirectory().resolve("media.json");
+            moderFilePath = server.getServerDirectory().resolve("moder.json");
+            mayakSpawnConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_mayak.json");
+            accessConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_access.json");
+            reloadConfig();
+        });
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            ServerPlayer player = handler.getPlayer();
+            if (isFullPlayer(player)) {
+                updateUuidAndNameOnJoin(player);
+                player.removeEffect(MobEffects.MINING_FATIGUE);
+                if (isMedia(player)) {
+                    MediaStreamTracker.checkOnJoin(server, player, accessConfig, getMediaEntry(player));
+                }
+            } else {
+                player.removeTag("subscriber");
+                applyGuestFatigue(player);
+                pacifyMobsAroundGuest(player);
+                if (!player.level().dimension().equals(MAYAK_DIM)) {
+                    teleportBackToMayak(player, server);
+                }
+            }
+        });
+
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
+            if (!alive && !isFullPlayer(newPlayer)) {
+                applyGuestFatigue(newPlayer);
+                if (!newPlayer.level().dimension().equals(MAYAK_DIM)) {
+                    teleportBackToMayak(newPlayer, newPlayer.level().getServer());
+                } else {
+                    ServerLevel mayakLevel = newPlayer.level().getServer().getLevel(MAYAK_DIM);
+                    if (mayakLevel != null) {
+                        newPlayer.teleportTo(mayakLevel, getMayakSpawnX(), getMayakSpawnY(), getMayakSpawnZ(), Set.of(), newPlayer.getYRot(), newPlayer.getXRot(), true);
+                    }
+                }
+            }
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            UUID u = handler.getPlayer().getUUID();
+            MediaStreamTracker.onDisconnect(u);
+            MESSAGE_COOLDOWNS.remove(u);
+            ELYTRA_COOLDOWNS.remove(u);
+            EFFECT_COOLDOWNS.remove(u);
+            STUCK_COOLDOWNS.remove(u);
+            OUTSIDE_MAYAK_TICKS.remove(u);
+            FORCE_KILL_BYPASS.remove(u);
+        });
+
+        AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                spawnBlockDenyEffect(serverPlayer, pos);
+                sendGuestWarning(serverPlayer);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                spawnBlockDenyEffect(serverPlayer, pos);
+                sendGuestWarning(serverPlayer);
+                serverPlayer.connection.send(new ClientboundBlockUpdatePacket(pos, state));
+                return false;
+            }
+            return true;
+        });
+
+        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                BlockState state = world.getBlockState(hitResult.getBlockPos());
+                if (state.is(BlockTags.DOORS)) {
+                    return InteractionResult.PASS;
+                }
+                spawnBlockDenyEffect(serverPlayer, hitResult.getBlockPos());
+                sendGuestWarning(serverPlayer);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        UseItemCallback.EVENT.register((player, world, hand) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                sendGuestWarning(serverPlayer);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                sendGuestWarning(serverPlayer);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                sendGuestWarning(serverPlayer);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            if (entity instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
+                return FORCE_KILL_BYPASS.contains(serverPlayer.getUUID()) || source.is(DamageTypes.GENERIC_KILL);
+            }
+            return true;
+        });
+
+        UseItemCallback.EVENT.register((player, world, hand) -> {
+            if (!world.isClientSide() && player instanceof ServerPlayer sp
+                    && sp.level().dimension().equals(MAYAK_DIM)
+                    && !sp.isCreative()
+                    && !sp.isSpectator()
+                    && !sp.onGround()
+                    && sp.getItemInHand(hand).getItem() instanceof FireworkRocketItem
+                    && sp.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+                sendElytraWarning(sp);
+                return InteractionResult.FAIL;
+            }
+            return InteractionResult.PASS;
+        });
+
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            int tickCount = server.getTickCount();
+
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player.level().dimension().equals(MAYAK_DIM)
+                        && player.isFallFlying()
+                        && !player.isCreative()
+                        && !player.isSpectator()) {
+                    player.stopFallFlying();
+                    sendElytraWarning(player);
+                }
+
+                if (isFullPlayer(player)) {
+                    OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
+                    continue;
+                }
+
+                FoodData foodData = player.getFoodData();
+                if (foodData.getFoodLevel() < 20) {
+                    foodData.setFoodLevel(20);
+                }
+                if (foodData.getSaturationLevel() < 5.0F) {
+                    foodData.setSaturation(5.0F);
+                }
+                if (player.getAirSupply() < player.getMaxAirSupply()) {
+                    player.setAirSupply(player.getMaxAirSupply());
+                }
+
+                // Підтримуємо прихований ефект Втоми від копання (без іконки та частинок зілля)
+                if (tickCount % 40 == 0) {
+                    applyGuestFatigue(player);
+                }
+
+                if (tickCount % 10 == 0) {
+                    pacifyMobsAroundGuest(player);
+                }
+
+                if (player.level().dimension().equals(MAYAK_DIM)) {
+                    OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
+                } else {
+                    int ticksOutside = OUTSIDE_MAYAK_TICKS.getOrDefault(player.getUUID(), 0) + 1;
+                    if (ticksOutside == 1) {
+                        player.sendSystemMessage(Component.literal(accessConfig.msgOutsideMayak)
+                                .withColor(0xFF2A85));
+                    }
+                    if (ticksOutside >= Math.max(1, accessConfig.outsideMayakSeconds) * 20) {
+                        OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
+                        teleportBackToMayak(player, server);
+                    } else {
+                        OUTSIDE_MAYAK_TICKS.put(player.getUUID(), ticksOutside);
+                    }
+                }
+            }
+
+            if (tickCount % 20 == 0) {
+                MediaStreamTracker.tick(server, accessConfig, List.copyOf(MEDIA_WHITELIST));
+            }
+        });
+
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            dispatcher.register(Commands.literal("sub")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                    ctx.getSource().getServer().getPlayerNames(), builder))
+                            .executes(ctx -> {
+                                String targetName = StringArgumentType.getString(ctx, "player");
+                                MinecraftServer server = ctx.getSource().getServer();
+                                ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                String uuidStr = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+                                String exactName = onlinePlayer != null ? onlinePlayer.getName().getString() : targetName;
+                                String adminName = ctx.getSource().getTextName();
+
+                                if (addPlayerEntry(uuidStr, exactName, adminName)) {
+                                    if (onlinePlayer != null) {
+                                        onlinePlayer.addTag("subscriber");
+                                        onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                        onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgSubGranted)
+                                                .withColor(0x00F5D4));
+                                        if (countDoneAdvancements(server, onlinePlayer) < 100) {
+                                            teleportToOverworldSpawn(onlinePlayer, server);
+                                        }
+                                    }
+                                    ctx.getSource().sendSuccess(() -> Component.literal("✦ ")
+                                            .append(Component.literal(exactName).withColor(0x00F5D4))
+                                            .append(" отримав доступ Гравця (додано у subscribers.json)."), true);
+                                } else {
+                                    ctx.getSource().sendFailure(Component.literal(exactName + " вже має доступ Гравця."));
+                                }
+                                return 1;
+                            })));
+
+            dispatcher.register(Commands.literal("unsub")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .suggests((ctx, builder) -> {
+                                List<String> names = new ArrayList<>();
+                                PLAYERS_WHITELIST.forEach(s -> names.add(s.name));
+                                MEDIA_WHITELIST.forEach(s -> names.add(s.name));
+                                MODER_WHITELIST.forEach(s -> names.add(s.name));
+                                return SharedSuggestionProvider.suggest(names, builder);
+                            })
+                            .executes(ctx -> {
+                                String targetName = StringArgumentType.getString(ctx, "player");
+                                MinecraftServer server = ctx.getSource().getServer();
+                                ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+                                String uuid = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+
+                                boolean callerIsAdmin = isConsoleOrOp(ctx.getSource());
+                                boolean targetIsModer = isModerByIdOrName(uuid, targetName);
+                                if (targetIsModer && !callerIsAdmin) {
+                                    ctx.getSource().sendFailure(Component.literal("◇ Лише адмін (OP/консоль) може знімати статус Модера."));
+                                    return 0;
+                                }
+
+                                boolean removedSub = removePlayerEntry(targetName, uuid);
+                                boolean removedMedia = removeMediaEntry(targetName, uuid);
+                                boolean removedModer = callerIsAdmin && removeModerEntry(targetName, uuid);
+                                if (removedSub || removedMedia || removedModer) {
+                                    if (onlinePlayer != null) {
+                                        onlinePlayer.removeTag("subscriber");
+                                        applyGuestFatigue(onlinePlayer);
+                                        pacifyMobsAroundGuest(onlinePlayer);
+                                        server.getCommands().sendCommands(onlinePlayer);
+                                        onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgUnsubRevoked)
+                                                .withColor(0xFF2A85));
+                                    }
+                                    ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
+                                            .append(Component.literal(targetName).withColor(0xFF2A85))
+                                            .append(" переведено на доступ Гостя (видалено зі subscribers.json/media.json)."), true);
+                                } else {
+                                    ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Гравців чи Медіа."));
+                                }
+                                return 1;
+                            })));
+
+            var sublistNode = dispatcher.register(Commands.literal("sublist")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(ctx -> {
+                        if (PLAYERS_WHITELIST.isEmpty()) {
+                            ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Гравців (subscribers.json) порожній."), false);
+                        } else {
+                            String names = String.join(", ", PLAYERS_WHITELIST.stream().map(s -> s.name).toList());
+                            ctx.getSource().sendSuccess(() -> Component.literal("✦ Гравці (" + PLAYERS_WHITELIST.size() + "): ")
+                                    .append(Component.literal(names).withColor(0x00F5D4)), false);
+                        }
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("sl")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(sublistNode.getCommand()));
+
+            var subreloadNode = dispatcher.register(Commands.literal("subreload")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(ctx -> {
+                        loadSubscribers();
+                        loadMedia();
+                        loadModer();
+                        for (ServerPlayer online : ctx.getSource().getServer().getPlayerList().getPlayers()) {
+                            if (isFullPlayer(online)) {
+                                online.removeEffect(MobEffects.MINING_FATIGUE);
+                            } else {
+                                applyGuestFatigue(online);
+                            }
+                            ctx.getSource().getServer().getCommands().sendCommands(online);
+                        }
+                        ctx.getSource().sendSuccess(() -> Component.literal("✦ Списки subscribers.json (" + PLAYERS_WHITELIST.size() + ") та media.json (" + MEDIA_WHITELIST.size() + ") перезавантажено."), true);
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("sr")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(subreloadNode.getCommand()));
+
+            for (String cmd : new String[]{"media", "md"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .then(Commands.literal("link")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                        .then(Commands.argument("platform", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .then(Commands.argument("channel", StringArgumentType.greedyString())
+                                                        .executes(ctx -> {
+                                                            String targetName = StringArgumentType.getString(ctx, "player");
+                                                            String platform = StringArgumentType.getString(ctx, "platform");
+                                                            String channel = StringArgumentType.getString(ctx, "channel");
+                                                            return handleMediaLink(ctx.getSource().getServer(), targetName, platform, channel, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                                        })))))
+                        .then(Commands.literal("unlink")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                        .then(Commands.argument("platform", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .executes(ctx -> {
+                                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                                    String platform = StringArgumentType.getString(ctx, "platform");
+                                                    return handleMediaLink(ctx.getSource().getServer(), targetName, platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                                }))))
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    String uuidStr = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+                                    String exactName = onlinePlayer != null ? onlinePlayer.getName().getString() : targetName;
+                                    String adminName = ctx.getSource().getTextName();
+
+                                    if (addMediaEntry(uuidStr, exactName, adminName)) {
+                                        if (onlinePlayer != null) {
+                                            onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaGranted)
+                                                    .withColor(0xC77DFF));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("★ ")
+                                                .append(Component.literal(exactName).withColor(0xC77DFF))
+                                                .append(" отримав статус Медіа (додано у media.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(exactName + " вже має статус Медіа."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            dispatcher.register(Commands.literal("stream")
+                    .requires(source -> source.getEntity() instanceof ServerPlayer sp && isMedia(sp))
+                    .then(Commands.literal("off")
+                            .then(Commands.argument("platform", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                    .executes(ctx -> {
+                                        ServerPlayer self = ctx.getSource().getPlayerOrException();
+                                        String platform = StringArgumentType.getString(ctx, "platform");
+                                        return handleMediaLink(ctx.getSource().getServer(), self.getName().getString(), platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                    })))
+                    .then(Commands.argument("platform", StringArgumentType.word())
+                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                            .then(Commands.argument("channel", StringArgumentType.greedyString())
+                                    .executes(ctx -> {
+                                        ServerPlayer self = ctx.getSource().getPlayerOrException();
+                                        String platform = StringArgumentType.getString(ctx, "platform");
+                                        String channel = StringArgumentType.getString(ctx, "channel");
+                                        return handleMediaLink(ctx.getSource().getServer(), self.getName().getString(), platform, channel, ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
+                                    }))));
+
+            for (String cmd : new String[]{"unmedia", "unmd"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    if (removeMediaEntry(targetName, onlinePlayer != null ? onlinePlayer.getUUID().toString() : "")) {
+                                        if (onlinePlayer != null) {
+                                            if (!isFullPlayer(onlinePlayer)) {
+                                                applyGuestFatigue(onlinePlayer);
+                                                pacifyMobsAroundGuest(onlinePlayer);
+                                            }
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaRevoked)
+                                                    .withColor(0xFF2A85));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
+                                                .append(Component.literal(targetName).withColor(0xFF2A85))
+                                                .append(" втратив статус Медіа (видалено з media.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Медіа."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            var medialistNode = dispatcher.register(Commands.literal("medialist")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(ctx -> {
+                        if (MEDIA_WHITELIST.isEmpty()) {
+                            ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Медіа (media.json) порожній."), false);
+                        } else {
+                            String names = String.join(", ", MEDIA_WHITELIST.stream().map(s -> {
+                                List<String> tags = new ArrayList<>();
+                                if (s.twitch != null && !s.twitch.isEmpty()) tags.add("TTV:" + s.twitch);
+                                if (s.youtube != null && !s.youtube.isEmpty()) tags.add("YT:" + s.youtube);
+                                return tags.isEmpty() ? s.name : (s.name + " [" + String.join(", ", tags) + "]");
+                            }).toList());
+                            ctx.getSource().sendSuccess(() -> Component.literal("★ Медіа (" + MEDIA_WHITELIST.size() + "): ")
+                                    .append(Component.literal(names).withColor(0xC77DFF)), false);
+                        }
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("ml")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .executes(medialistNode.getCommand()));
+
+            dispatcher.register(Commands.literal("stuck")
+                    .executes(ctx -> {
+                        ServerPlayer player = ctx.getSource().getPlayerOrException();
+                        if (isFullPlayer(player)) {
+                            ctx.getSource().sendFailure(Component.literal("◇ Команда /stuck доступна лише Гостям."));
+                            return 0;
+                        }
+
+                        long now = System.currentTimeMillis();
+                        long lastUsed = STUCK_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+                        long cooldownMs = Math.max(0, accessConfig.stuckCooldownSeconds) * 1000L;
+                        if (now - lastUsed < cooldownMs) {
+                            long totalSecLeft = (cooldownMs - (now - lastUsed)) / 1000L + 1;
+                            long minLeft = totalSecLeft / 60;
+                            long secLeft = totalSecLeft % 60;
+                            ctx.getSource().sendFailure(Component.literal("◇ Зачекай ще " + minLeft + " хв " + secLeft + " сек перед повторним використанням /stuck."));
+                            return 0;
+                        }
+                        STUCK_COOLDOWNS.put(player.getUUID(), now);
+
+                        MinecraftServer server = player.level().getServer();
+                        if (server != null) {
+                            ServerLevel mayakLevel = server.getLevel(MAYAK_DIM);
+                            if (mayakLevel != null) {
+                                player.teleportTo(
+                                        mayakLevel,
+                                        getMayakSpawnX(),
+                                        getMayakSpawnY(),
+                                        getMayakSpawnZ(),
+                                        Set.of(),
+                                        player.getYRot(),
+                                        player.getXRot(),
+                                        true
+                                );
+                                player.sendSystemMessage(Component.literal(accessConfig.msgStuckSuccess)
+                                        .withColor(0x00F5D4));
+                            }
+                        }
+                        return 1;
+                    }));
+
+            for (String cmd : new String[]{"moder", "mod"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    String uuidStr = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+                                    String exactName = onlinePlayer != null ? onlinePlayer.getName().getString() : targetName;
+                                    String adminName = ctx.getSource().getTextName();
+
+                                    if (addModerEntry(uuidStr, exactName, adminName)) {
+                                        if (onlinePlayer != null) {
+                                            onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgModerGranted)
+                                                    .withColor(0xFF5555));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("❖ ")
+                                                .append(Component.literal(exactName).withColor(0xFF5555))
+                                                .append(" отримав статус Модера (додано у moder.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(exactName + " вже має статус Модера."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            for (String cmd : new String[]{"unmoder", "unmod"}) {
+                dispatcher.register(Commands.literal(cmd)
+                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                        .then(Commands.argument("player", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        MODER_WHITELIST.stream().map(s -> s.name).toList(), builder))
+                                .executes(ctx -> {
+                                    String targetName = StringArgumentType.getString(ctx, "player");
+                                    MinecraftServer server = ctx.getSource().getServer();
+                                    ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+
+                                    if (removeModerEntry(targetName, onlinePlayer != null ? onlinePlayer.getUUID().toString() : "")) {
+                                        if (onlinePlayer != null) {
+                                            if (!isFullPlayer(onlinePlayer)) {
+                                                applyGuestFatigue(onlinePlayer);
+                                                pacifyMobsAroundGuest(onlinePlayer);
+                                            }
+                                            server.getCommands().sendCommands(onlinePlayer);
+                                            onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgModerRevoked)
+                                                    .withColor(0xFF2A85));
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("◇ ")
+                                                .append(Component.literal(targetName).withColor(0xFF2A85))
+                                                .append(" втратив статус Модера (видалено з moder.json)."), true);
+                                    } else {
+                                        ctx.getSource().sendFailure(Component.literal(targetName + " не знайдено у списку Модерів."));
+                                    }
+                                    return 1;
+                                })));
+            }
+
+            var moderlistNode = dispatcher.register(Commands.literal("moderlist")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .executes(ctx -> {
+                        if (MODER_WHITELIST.isEmpty()) {
+                            ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Модерів (moder.json) порожній."), false);
+                        } else {
+                            String names = String.join(", ", MODER_WHITELIST.stream().map(s -> s.name).toList());
+                            ctx.getSource().sendSuccess(() -> Component.literal("❖ Модери (" + MODER_WHITELIST.size() + "): ")
+                                    .append(Component.literal(names).withColor(0xFF5555)), false);
+                        }
+                        return 1;
+                    }));
+            dispatcher.register(Commands.literal("modlist")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .executes(moderlistNode.getCommand()));
+
+            dispatcher.register(Commands.literal("k")
+                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .then(Commands.argument("target", EntityArgument.player())
+                            .executes(ctx -> {
+                                ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
+                                FORCE_KILL_BYPASS.add(target.getUUID());
+                                try {
+                                    target.getAbilities().invulnerable = false;
+                                    target.onUpdateAbilities();
+                                    target.setHealth(0.0F);
+                                    target.kill(target.level());
+                                } finally {
+                                    FORCE_KILL_BYPASS.remove(target.getUUID());
+                                }
+                                ctx.getSource().sendSuccess(() -> Component.literal("☠ ")
+                                        .append(Component.literal(target.getName().getString()).withColor(0xFF2A85))
+                                        .append(" було вбито."), true);
+                                return 1;
+                            })));
+        });
+
+        LOGGER.info("Модуль LHTRK sndct Access завантажено!");
+    }
+
+    private static void applyGuestFatigue(ServerPlayer player) {
+        player.addEffect(new MobEffectInstance(
+                MobEffects.MINING_FATIGUE,
+                100, // 5 секунд (оновлюється кожні 2 сек, тому ніколи не блимає)
+                4,   // Рівень V — повністю зупиняє анімацію ламання блоків
+                true,  // ambient
+                false, // visible (без бульбашок зілля навколо гравця)
+                false  // showIcon (без іконки в HUD та інвентарі)
+        ));
+    }
+
+    private static void spawnBlockDenyEffect(ServerPlayer player, BlockPos pos) {
+        long now = System.currentTimeMillis();
+        long lastEffect = EFFECT_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastEffect < 350L) {
+            return;
+        }
+        EFFECT_COOLDOWNS.put(player.getUUID(), now);
+
+        ServerLevel level = player.level();
+        double cx = pos.getX() + 0.5;
+        double cy = pos.getY() + 0.5;
+        double cz = pos.getZ() + 0.5;
+
+        level.sendParticles(player, DENY_DUST, true, false, cx, cy, cz, 14, 0.38, 0.38, 0.38, 0.02);
+        level.sendParticles(player, ParticleTypes.SMOKE, true, false, cx, cy, cz, 5, 0.3, 0.3, 0.3, 0.01);
+
+        player.connection.send(new ClientboundSoundPacket(
+                SoundEvents.NOTE_BLOCK_BASS,
+                SoundSource.BLOCKS,
+                cx, cy, cz,
+                0.7F, 0.55F,
+                level.getRandom().nextLong()
+        ));
+    }
+
+    public static boolean isFullPlayer(ServerPlayer player) {
+        return isSubscriber(player) || isMedia(player) || isModer(player);
+    }
+
+    public static boolean isSubscriber(ServerPlayer player) {
+        return matchesFast(SUB_UUIDS, SUB_UNBOUND_NAMES, player);
+    }
+
+    public static boolean isMedia(ServerPlayer player) {
+        return matchesFast(MEDIA_UUIDS, MEDIA_UNBOUND_NAMES, player);
+    }
+
+    public static boolean isModer(ServerPlayer player) {
+        return matchesFast(MODER_UUIDS, MODER_UNBOUND_NAMES, player);
+    }
+
+    private static boolean matchesFast(Set<UUID> uuids, Set<String> unboundNames, ServerPlayer player) {
+        if (player == null) return false;
+        if (uuids.contains(player.getUUID())) return true;
+        return !unboundNames.isEmpty() && unboundNames.contains(player.getName().getString().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    public static boolean isConsoleOrOp(CommandSourceStack source) {
+        return LhtrkPerms.isConsoleOrOp(source);
+    }
+
+    public static boolean isOp(MinecraftServer server, ServerPlayer player) {
+        return LhtrkPerms.isOp(server, player);
+    }
+
+    public static boolean hasStaffAccess(CommandSourceStack source) {
+        if (isConsoleOrOp(source)) return true;
+        return source != null && source.getEntity() instanceof ServerPlayer sp && isModer(sp);
+    }
+
+    private static synchronized boolean isModerByIdOrName(String uuid, String name) {
+        return matchesListById(MODER_WHITELIST, uuid, name);
+    }
+
+    public static synchronized List<String> getAllWhitelistedNames() {
+        Map<String, String> unique = new java.util.LinkedHashMap<>();
+        for (List<SubscriberEntry> list : List.of(PLAYERS_WHITELIST, MEDIA_WHITELIST, MODER_WHITELIST)) {
+            for (SubscriberEntry entry : list) {
+                if (entry != null && entry.name != null && !entry.name.isBlank()) {
+                    unique.putIfAbsent(entry.name.toLowerCase(java.util.Locale.ROOT), entry.name);
+                }
+            }
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    public static synchronized SubscriberEntry findWhitelistedByName(String name) {
+        if (name == null || name.isBlank()) return null;
+        for (List<SubscriberEntry> list : List.of(MODER_WHITELIST, MEDIA_WHITELIST, PLAYERS_WHITELIST)) {
+            for (SubscriberEntry entry : list) {
+                if (entry != null && entry.name != null && entry.name.equalsIgnoreCase(name)) {
+                    return entry;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static synchronized String getRoleForUuidOrName(UUID uuid, String name) {
+        String u = uuid != null ? uuid.toString() : "";
+        if (matchesListById(MODER_WHITELIST, u, name)) return "moder";
+        if (matchesListById(MEDIA_WHITELIST, u, name)) return "media";
+        if (matchesListById(PLAYERS_WHITELIST, u, name)) return "player";
+        return "guest";
+    }
+
+    private static boolean matchesListById(List<SubscriberEntry> list, String uuid, String name) {
+        for (SubscriberEntry entry : list) {
+            if (entry == null) continue;
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if (hasBoundUuid) {
+                if (uuid != null && !uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) {
+                    return true;
+                }
+            } else if (name != null && entry.name != null && name.equalsIgnoreCase(entry.name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static synchronized void rebuildRoleIndex() {
+        Set<UUID> subU = new HashSet<>(), medU = new HashSet<>(), modU = new HashSet<>();
+        Set<String> subN = new HashSet<>(), medN = new HashSet<>(), modN = new HashSet<>();
+        indexList(PLAYERS_WHITELIST, subU, subN);
+        indexList(MEDIA_WHITELIST, medU, medN);
+        indexList(MODER_WHITELIST, modU, modN);
+        SUB_UUIDS = Set.copyOf(subU);
+        SUB_UNBOUND_NAMES = Set.copyOf(subN);
+        MEDIA_UUIDS = Set.copyOf(medU);
+        MEDIA_UNBOUND_NAMES = Set.copyOf(medN);
+        MODER_UUIDS = Set.copyOf(modU);
+        MODER_UNBOUND_NAMES = Set.copyOf(modN);
+    }
+
+    private static void indexList(List<SubscriberEntry> list, Set<UUID> uuids, Set<String> unboundNames) {
+        for (SubscriberEntry e : list) {
+            if (e == null) continue;
+            if (e.uuid != null && !e.uuid.isEmpty()) {
+                try {
+                    uuids.add(UUID.fromString(e.uuid));
+                    continue;
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            if (e.name != null && !e.name.isBlank()) {
+                unboundNames.add(e.name.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+    }
+
+    private static void pacifyMobsAroundGuest(ServerPlayer guest) {
+        double mobRadius = accessConfig.mobPacifyRadius;
+        double creeperDistSq = accessConfig.creeperPacifyRadius * accessConfig.creeperPacifyRadius;
+        for (Mob mob : guest.level().getEntitiesOfClass(Mob.class, guest.getBoundingBox().inflate(mobRadius))) {
+            if (mob.getTarget() == guest || mob.getLastHurtByMob() == guest) {
+                mob.setTarget(null);
+                mob.setLastHurtByMob(null);
+                mob.setLastHurtMob(null);
+                mob.setAggressive(false);
+                mob.getNavigation().stop();
+            }
+
+            var brain = mob.getBrain();
+            if (brain.hasMemoryValue(MemoryModuleType.ATTACK_TARGET)) {
+                var memTarget = brain.getMemory(MemoryModuleType.ATTACK_TARGET);
+                if (memTarget.isPresent() && memTarget.get() == guest) {
+                    brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+                    mob.setAggressive(false);
+                    mob.getNavigation().stop();
+                }
+            }
+
+            if (mob instanceof Creeper creeper && creeper.getSwellDir() > 0 && creeper.distanceToSqr(guest) <= creeperDistSq) {
+                if (creeper.getTarget() == null || creeper.getTarget() == guest) {
+                    creeper.setTarget(null);
+                    creeper.setSwellDir(-1);
+                }
+            }
+        }
+    }
+
+    private static synchronized void loadSubscribers() {
+        if (subscribersFilePath == null) return;
+        PLAYERS_WHITELIST.clear();
+        if (!Files.exists(subscribersFilePath)) {
+            saveSubscribers();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(subscribersFilePath, StandardCharsets.UTF_8)) {
+            Type listType = new TypeToken<List<SubscriberEntry>>() {}.getType();
+            List<SubscriberEntry> loaded = GSON.fromJson(reader, listType);
+            if (loaded != null) {
+                PLAYERS_WHITELIST.addAll(loaded);
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання subscribers.json", e);
+        }
+        rebuildRoleIndex();
+    }
+
+    private static synchronized void saveSubscribers() {
+        writeJsonAtomic(subscribersFilePath, PLAYERS_WHITELIST, "subscribers.json");
+    }
+
+    private static synchronized boolean addPlayerEntry(String uuid, String name, String source) {
+        for (SubscriberEntry entry : PLAYERS_WHITELIST) {
+            if ((!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return false;
+            }
+        }
+        String created = ZonedDateTime.now().format(DATE_FORMAT);
+        PLAYERS_WHITELIST.add(new SubscriberEntry(uuid, name, created, source));
+        saveSubscribers();
+        rebuildRoleIndex();
+        return true;
+    }
+
+    private static synchronized boolean removePlayerEntry(String name, String uuid) {
+        boolean removed = PLAYERS_WHITELIST.removeIf(entry ->
+                entry.name.equalsIgnoreCase(name) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))
+        );
+        if (removed) {
+            saveSubscribers();
+            rebuildRoleIndex();
+        }
+        return removed;
+    }
+
+    private static synchronized void updateUuidAndNameOnJoin(ServerPlayer player) {
+        boolean any = false;
+        if (syncListOnJoin(PLAYERS_WHITELIST, player)) {
+            saveSubscribers();
+            any = true;
+        }
+        if (syncListOnJoin(MEDIA_WHITELIST, player)) {
+            saveMedia();
+            any = true;
+        }
+        if (syncListOnJoin(MODER_WHITELIST, player)) {
+            saveModer();
+            any = true;
+        }
+        if (any) {
+            rebuildRoleIndex();
+        }
+    }
+
+    private static boolean syncListOnJoin(List<SubscriberEntry> list, ServerPlayer player) {
+        String uuid = player.getUUID().toString();
+        String name = player.getName().getString();
+        boolean changed = false;
+        for (SubscriberEntry entry : list) {
+            if (entry == null) continue;
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if (hasBoundUuid) {
+                // Bound entry: match STRICTLY by UUID (never hijack another player's UUID on name change!)
+                if (uuid.equalsIgnoreCase(entry.uuid) && !name.equals(entry.name)) {
+                    entry.name = name;
+                    changed = true;
+                }
+            } else if (entry.name != null && name.equalsIgnoreCase(entry.name)) {
+                // Unbound offline entry: bind UUID once on first join
+                entry.uuid = uuid;
+                entry.name = name;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static synchronized SubscriberEntry getMediaEntry(ServerPlayer player) {
+        String uuid = player.getUUID().toString();
+        String name = player.getName().getString();
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if (entry == null) continue;
+            boolean hasBoundUuid = entry.uuid != null && !entry.uuid.isEmpty();
+            if ((hasBoundUuid && uuid.equalsIgnoreCase(entry.uuid)) || (!hasBoundUuid && name.equalsIgnoreCase(entry.name))) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private static synchronized int handleMediaLink(MinecraftServer server, String targetName, String platform, String rawChannel,
+                                                      java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                                      java.util.function.Consumer<Component> err) {
+        String plat = platform.toLowerCase();
+        if (!plat.equals("twitch") && !plat.equals("youtube")) {
+            err.accept(Component.literal("◇ Платформа має бути twitch або youtube."));
+            return 0;
+        }
+        ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(targetName);
+        String uuid = onlinePlayer != null ? onlinePlayer.getUUID().toString() : "";
+        SubscriberEntry target = null;
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if (entry.name.equalsIgnoreCase(targetName) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))) {
+                target = entry;
+                break;
+            }
+        }
+        if (target == null) {
+            err.accept(Component.literal("◇ Гравця '" + targetName + "' не знайдено у списку Медіа."));
+            return 0;
+        }
+        if (plat.equals("twitch")) {
+            String normalized = MediaStreamTracker.normalizeTwitch(rawChannel);
+            if (!rawChannel.trim().isEmpty() && normalized.isEmpty()) {
+                err.accept(Component.literal("◇ Некоректний Twitch-канал (дозволені латинські літери, цифри та _)."));
+                return 0;
+            }
+            target.twitch = normalized;
+        } else {
+            String normalized = MediaStreamTracker.normalizeYouTube(rawChannel);
+            if (!rawChannel.trim().isEmpty() && normalized.isEmpty()) {
+                err.accept(Component.literal("◇ Некоректний YouTube-канал (формат: @handle або UC...)."));
+                return 0;
+            }
+            target.youtube = normalized;
+        }
+        saveMedia();
+
+        String resolvedName = target.name;
+        String val = plat.equals("twitch") ? target.twitch : target.youtube;
+        String displayPlat = plat.equals("twitch") ? "Twitch" : "YouTube";
+        if (val.isEmpty()) {
+            ok.accept(() -> Component.literal("◇ Прив'язку " + displayPlat + " для " + resolvedName + " знято.").withColor(0xFF2A85), true);
+        } else {
+            ok.accept(() -> Component.literal("★ Для " + resolvedName + " прив'язано " + displayPlat + ": " + val).withColor(0xC77DFF), true);
+            if (onlinePlayer != null) {
+                MediaStreamTracker.checkOnJoin(server, onlinePlayer, accessConfig, target);
+            }
+        }
+        return 1;
+    }
+
+    private static synchronized void loadModer() {
+        loadWhitelist(moderFilePath, MODER_WHITELIST, "moder.json");
+        rebuildRoleIndex();
+    }
+
+    private static synchronized void saveModer() {
+        saveWhitelist(moderFilePath, MODER_WHITELIST, "moder.json");
+    }
+
+    private static synchronized boolean addModerEntry(String uuid, String name, String source) {
+        for (SubscriberEntry entry : MODER_WHITELIST) {
+            if ((!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return false;
+            }
+        }
+        MODER_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
+        saveModer();
+        rebuildRoleIndex();
+        return true;
+    }
+
+    private static synchronized boolean removeModerEntry(String name, String uuid) {
+        boolean removed = MODER_WHITELIST.removeIf(entry ->
+                entry.name.equalsIgnoreCase(name) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))
+        );
+        if (removed) {
+            saveModer();
+            rebuildRoleIndex();
+        }
+        return removed;
+    }
+
+    private static synchronized void loadMedia() {
+        loadWhitelist(mediaFilePath, MEDIA_WHITELIST, "media.json");
+        rebuildRoleIndex();
+    }
+
+    private static synchronized void saveMedia() {
+        saveWhitelist(mediaFilePath, MEDIA_WHITELIST, "media.json");
+    }
+
+    private static synchronized boolean addMediaEntry(String uuid, String name, String source) {
+        for (SubscriberEntry entry : MEDIA_WHITELIST) {
+            if ((!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid)) || name.equalsIgnoreCase(entry.name)) {
+                return false;
+            }
+        }
+        MEDIA_WHITELIST.add(new SubscriberEntry(uuid, name, ZonedDateTime.now().format(DATE_FORMAT), source));
+        saveMedia();
+        rebuildRoleIndex();
+        return true;
+    }
+
+    private static synchronized boolean removeMediaEntry(String name, String uuid) {
+        boolean removed = MEDIA_WHITELIST.removeIf(entry ->
+                entry.name.equalsIgnoreCase(name) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))
+        );
+        if (removed) {
+            saveMedia();
+            rebuildRoleIndex();
+        }
+        return removed;
+    }
+
+    private static void loadWhitelist(Path path, List<SubscriberEntry> target, String label) {
+        if (path == null) return;
+        target.clear();
+        if (!Files.exists(path)) {
+            saveWhitelist(path, target, label);
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            Type listType = new TypeToken<List<SubscriberEntry>>() {}.getType();
+            List<SubscriberEntry> loaded = GSON.fromJson(reader, listType);
+            if (loaded != null) {
+                target.addAll(loaded);
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання " + label, e);
+        }
+    }
+
+    private static void saveWhitelist(Path path, List<SubscriberEntry> list, String label) {
+        writeJsonAtomic(path, list, label);
+    }
+
+    private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
+        int done = 0;
+        for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    private static void teleportToOverworldSpawn(ServerPlayer player, MinecraftServer server) {
+        ServerLevel ow = server.getLevel(Level.OVERWORLD);
+        if (ow != null) {
+            var pos = ow.getLevelData().getRespawnData().pos();
+            player.teleportTo(ow, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, Set.of(), player.getYRot(), player.getXRot(), true);
+        }
+    }
+
+    private static void teleportBackToMayak(ServerPlayer player, MinecraftServer server) {
+        ServerLevel mayakLevel = server.getLevel(MAYAK_DIM);
+        if (mayakLevel != null) {
+            player.teleportTo(mayakLevel, getMayakSpawnX(), getMayakSpawnY(), getMayakSpawnZ(), Set.of(), player.getYRot(), player.getXRot(), true);
+            sendGuestWarning(player);
+        }
+    }
+
+    public static synchronized double getMayakSpawnX() {
+        return mayakSpawnConfig.x;
+    }
+
+    public static synchronized double getMayakSpawnY() {
+        return mayakSpawnConfig.y;
+    }
+
+    public static synchronized double getMayakSpawnZ() {
+        return mayakSpawnConfig.z;
+    }
+
+    public static synchronized void setMayakSpawn(double x, double y, double z) {
+        mayakSpawnConfig = new MayakSpawnConfig(x, y, z);
+        saveMayakSpawn();
+    }
+
+    private static synchronized void loadMayakSpawn() {
+        if (mayakSpawnConfigPath == null) return;
+        if (!Files.exists(mayakSpawnConfigPath)) {
+            saveMayakSpawn();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(mayakSpawnConfigPath, StandardCharsets.UTF_8)) {
+            MayakSpawnConfig loaded = GSON.fromJson(reader, MayakSpawnConfig.class);
+            if (loaded != null) {
+                mayakSpawnConfig = loaded;
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання config/lhtrk_mayak.json", e);
+        }
+    }
+
+    private static synchronized void saveMayakSpawn() {
+        writeJsonAtomic(mayakSpawnConfigPath, mayakSpawnConfig, "config/lhtrk_mayak.json");
+    }
+
+    public static void sendElytraWarning(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        long lastSent = ELYTRA_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastSent < 2000L) {
+            return;
+        }
+        ELYTRA_COOLDOWNS.put(player.getUUID(), now);
+        player.sendSystemMessage(Component.literal(accessConfig.msgElytraDenied).withColor(0xFF2A85), true);
+        player.connection.send(new ClientboundSoundPacket(
+                SoundEvents.NOTE_BLOCK_BASS,
+                SoundSource.BLOCKS,
+                player.getX(), player.getY(), player.getZ(),
+                0.7F, 0.5F,
+                player.level().getRandom().nextLong()
+        ));
+    }
+
+    private static void sendGuestWarning(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        long lastSent = MESSAGE_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+        if (now - lastSent < 2000L) {
+            return;
+        }
+        MESSAGE_COOLDOWNS.put(player.getUUID(), now);
+
+        Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
+                .setStyle(Style.EMPTY
+                        .withColor(0x00F5D4)
+                        .withUnderlined(true)
+                        .withClickEvent(new ClickEvent.OpenUrl(URI.create(accessConfig.discordUrl)))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))
+                );
+
+        Component fullMessage = Component.literal(accessConfig.msgGuestWarningPrefix)
+                .withColor(0xFF2A85)
+                .append(discordLink);
+
+        player.sendSystemMessage(fullMessage);
+    }
+
+    public static synchronized void reloadConfig() {
+        loadSubscribers();
+        loadMedia();
+        loadModer();
+        loadMayakSpawn();
+        loadAccessConfig();
+    }
+
+    private static synchronized void loadAccessConfig() {
+        if (accessConfigPath == null) return;
+        if (!Files.exists(accessConfigPath)) {
+            saveAccessConfig();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(accessConfigPath, StandardCharsets.UTF_8)) {
+            AccessConfig loaded = GSON.fromJson(reader, AccessConfig.class);
+            if (loaded != null) {
+                accessConfig = loaded;
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання config/lhtrk_access.json", e);
+        }
+    }
+
+    private static synchronized void saveAccessConfig() {
+        writeJsonAtomic(accessConfigPath, accessConfig, "config/lhtrk_access.json");
+    }
+
+    private static void writeJsonAtomic(Path path, Object data, String label) {
+        LhtrkJson.writeAtomic(path, data, GSON, LOGGER, label);
+    }
+}

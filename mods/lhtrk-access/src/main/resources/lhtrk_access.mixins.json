@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "lhtrk_sndct.access.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ItemEntityMixin",
+    "ExperienceOrbMixin",
+    "FarmlandBlockMixin",
+    "PlayerTargetMixin",
+    "MobTargetMixin",
+    "PlayerElytraMixin",
+    "GuestAdvancementsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
