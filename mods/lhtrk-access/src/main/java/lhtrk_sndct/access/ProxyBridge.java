@@ -339,7 +339,7 @@ public final class ProxyBridge {
                     clean.moders = sanitizeAclEntries(msg.moders);
                     listener.accept(clean);
                 }
-            } else {
+            } else if (isChat) {
                 ChatSyncPayload msg = GSON.fromJson(json, ChatSyncPayload.class);
                 if (msg == null) return;
                 if (!secretMatches(msg.secret)) {
