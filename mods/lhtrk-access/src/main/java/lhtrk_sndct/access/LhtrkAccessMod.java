@@ -1537,11 +1537,11 @@ public class LhtrkAccessMod implements ModInitializer {
         // Role icons in icons_hud.png are already colored bitmap sprites: white tint keeps their colors pure.
         int roleColor = payload.role == 0 ? 0x888888 : 0xFFFFFF;
         Component namePart;
-        if (creative) {
-            namePart = gradientName(payload.senderName);
+        if (payload.role == 0) {
+            namePart = Component.literal(payload.senderName).withColor(0xAAAAAA);
         } else {
-            int nameColor = payload.role == 0 ? 0xAAAAAA : 0xFFFFFF;
-            namePart = Component.literal(payload.senderName).withColor(nameColor);
+            // Matches styled-chat.json <gradient:#00f5d4:#9b5de5> on both servers
+            namePart = gradientName(payload.senderName, 0x00F5D4, 0x9B5DE5);
         }
         namePart = namePart.copy().withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(hover)));
         return Component.empty()
@@ -1550,8 +1550,8 @@ public class LhtrkAccessMod implements ModInitializer {
                         .setStyle(Style.EMPTY.withColor(roleColor).withHoverEvent(new HoverEvent.ShowText(hover))))
                 .append(Component.literal(" "))
                 .append(namePart)
-                .append(Component.literal(" \u00BB ").withColor(0xAAAAAA))
-                .append(Component.literal(payload.message).withColor(0xE2E8F0));
+                .append(Component.literal(" \u00BB ").withColor(0xFF2A85))
+                .append(Component.literal(payload.message).withColor(0xFFFFFF));
     }
 
     private static String dimLabel(String dim) {
@@ -1566,18 +1566,18 @@ public class LhtrkAccessMod implements ModInitializer {
         };
     }
 
-    private static Component gradientName(String name) {
+    private static Component gradientName(String name, int startRgb, int endRgb) {
         if (name == null || name.isEmpty()) return Component.empty();
-        int r1 = 0xFF, g1 = 0xE6, b1 = 0x6D;
-        int r2 = 0xFF, g2 = 0x9F, b2 = 0x1C;
-        Component out = Component.empty();
+        int r1 = (startRgb >> 16) & 0xFF, g1 = (startRgb >> 8) & 0xFF, b1 = startRgb & 0xFF;
+        int r2 = (endRgb >> 16) & 0xFF, g2 = (endRgb >> 8) & 0xFF, b2 = endRgb & 0xFF;
+        var out = Component.empty();
         int len = name.length();
         for (int i = 0; i < len; i++) {
             float t = len == 1 ? 0f : (float) i / (float) (len - 1);
             int r = Math.round(r1 + (r2 - r1) * t);
             int g = Math.round(g1 + (g2 - g1) * t);
             int b = Math.round(b1 + (b2 - b1) * t);
-            out = out.copy().append(Component.literal(String.valueOf(name.charAt(i))).withColor((r << 16) | (g << 8) | b));
+            out.append(Component.literal(String.valueOf(name.charAt(i))).withColor((r << 16) | (g << 8) | b));
         }
         return out;
     }

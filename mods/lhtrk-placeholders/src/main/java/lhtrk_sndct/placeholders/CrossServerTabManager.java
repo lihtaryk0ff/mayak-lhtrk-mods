@@ -168,10 +168,14 @@ public final class CrossServerTabManager {
     }
 
     public static Component formatCreativeNick(String name) {
-        if (name == null || name.isEmpty()) return Component.empty();
         // Distinct warm gold -> amber gradient (#FFE66D -> #FF9F1C) so Creative players stand out cleanly in TAB
-        int r1 = 0xFF, g1 = 0xE6, b1 = 0x6D;
-        int r2 = 0xFF, g2 = 0x9F, b2 = 0x1C;
+        return formatGradientNick(name, 0xFFE66D, 0xFF9F1C);
+    }
+
+    private static Component formatGradientNick(String name, int startRgb, int endRgb) {
+        if (name == null || name.isEmpty()) return Component.empty();
+        int r1 = (startRgb >> 16) & 0xFF, g1 = (startRgb >> 8) & 0xFF, b1 = startRgb & 0xFF;
+        int r2 = (endRgb >> 16) & 0xFF, g2 = (endRgb >> 8) & 0xFF, b2 = endRgb & 0xFF;
         MutableComponent out = Component.empty();
         int len = name.length();
         for (int i = 0; i < len; i++) {
@@ -336,8 +340,10 @@ public final class CrossServerTabManager {
             display.append(Component.literal(safeName).withStyle(ChatFormatting.RED));
         } else if (isCreative) {
             display.append(formatCreativeNick(safeName));
+        } else if (rp.role == 0) {
+            display.append(Component.literal(safeName).withColor(0xAAAAAA));
         } else {
-            display.append(Component.literal(safeName).withColor(0xFFFFFF));
+            display.append(formatGradientNick(safeName, 0x00F5D4, 0x9B5DE5));
         }
         if (rp.advancements > 0) {
             display.append(Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY))
