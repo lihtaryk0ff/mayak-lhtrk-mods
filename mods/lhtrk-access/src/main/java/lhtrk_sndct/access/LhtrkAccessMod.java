@@ -225,8 +225,11 @@ public class LhtrkAccessMod implements ModInitializer {
             accessConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_access.json");
             LAST_DAMAGE_MS.clear();
             ProxyBridge.clearRemote();
+            ProxyBridge.loadSyncCache(server.getServerDirectory().resolve("config").resolve("lhtrk_sync_cache.json"));
             reloadConfig();
         });
+
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> ProxyBridge.saveSyncCacheIfDirty());
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             if (proxyServer == server) proxyServer = null;
@@ -373,6 +376,10 @@ public class LhtrkAccessMod implements ModInitializer {
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             int tickCount = server.getTickCount();
+
+            if (tickCount % 600 == 300) {
+                ProxyBridge.saveSyncCacheIfDirty();
+            }
 
             if (!accessConfig.creativeServerMode && tickCount % 1200 == 200) {
                 broadcastAclSnapshot(server);

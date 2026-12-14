@@ -15,10 +15,14 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.numbers.FixedFormat;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundResetScorePacket;
+import net.minecraft.network.protocol.game.ClientboundSetScorePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.level.GameType;
 
 import java.util.ArrayList;
@@ -43,6 +47,8 @@ public final class CrossServerTabManager {
     private static final Map<UUID, Integer> LAST_LOCAL_ORDER = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> VIEWER_GHOSTS = new ConcurrentHashMap<>();
     private static final Map<UUID, Map<UUID, Integer>> VIEWER_GHOST_HASHES = new ConcurrentHashMap<>();
+    private static final Map<UUID, Map<UUID, String>> VIEWER_GHOST_NAMES = new ConcurrentHashMap<>();
+    private static final String SPL_OBJECTIVE_NAME = "\u25A0SPL_OBJ";
 
     private static final EnumSet<ClientboundPlayerInfoUpdatePacket.Action> GHOST_ADD_ACTIONS = EnumSet.of(
             ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
@@ -66,6 +72,7 @@ public final class CrossServerTabManager {
             LAST_LOCAL_ORDER.clear();
             VIEWER_GHOSTS.clear();
             VIEWER_GHOST_HASHES.clear();
+            VIEWER_GHOST_NAMES.clear();
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -78,6 +85,13 @@ public final class CrossServerTabManager {
                 if (ghosts != null && ghosts.remove(joinedId)) {
                     Map<UUID, Integer> hashes = VIEWER_GHOST_HASHES.get(viewer.getUUID());
                     if (hashes != null) hashes.remove(joinedId);
+                    Map<UUID, String> names = VIEWER_GHOST_NAMES.get(viewer.getUUID());
+                    if (names != null) {
+                        String oldName = names.remove(joinedId);
+                        if (oldName != null) {
+                            viewer.connection.send(new ClientboundResetScorePacket(oldName, SPL_OBJECTIVE_NAME));
+                        }
+                    }
                     viewer.connection.send(new ClientboundPlayerInfoRemovePacket(List.of(joinedId)));
                 }
             }
@@ -107,6 +121,7 @@ public final class CrossServerTabManager {
             LAST_LOCAL_ORDER.remove(id);
             VIEWER_GHOSTS.remove(id);
             VIEWER_GHOST_HASHES.remove(id);
+            VIEWER_GHOST_NAMES.remove(id);
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -212,7 +227,16 @@ public final class CrossServerTabManager {
             info.afk = LhtrkAfkMod.isAfk(sp);
             info.testMode = LhtrkPlaceholdersMod.isInTestModePublic(sp);
             info.ping = sp.connection.latency();
-            info.advancements = (int) LhtrkPlaceholdersMod.getCachedAdvancements(sp);
+            long localTicks = sp.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
+            ProxyBridge.recordLocalPlaytime(sp.getUUID(), localTicks, isCreative);
+            info.playtimeTicks = localTicks;
+            info.hasCustomBio = ProxyBridge.hasCustomBio(sp.getUUID());
+            if (isCreative) {
+                Integer syncedAdv = ProxyBridge.getRemoteAdvancements(sp.level().getServer(), sp.getUUID());
+                info.advancements = syncedAdv != null ? syncedAdv : 0;
+            } else {
+                info.advancements = (int) LhtrkPlaceholdersMod.getCachedAdvancements(sp);
+            }
 
             Collection<Property> textures = sp.getGameProfile().properties().get("textures");
             if (textures != null && !textures.isEmpty()) {
@@ -229,12 +253,13 @@ public final class CrossServerTabManager {
         if (rp == null) return 0;
         // Ping bucketed to 50ms steps: latency jitter alone must not resend UPDATE packets every sync.
         return java.util.Objects.hash(rp.name, rp.dim, rp.server, rp.role, rp.afk, rp.testMode,
-                rp.advancements, Math.max(0, rp.ping) / 50);
+                rp.advancements, rp.hasCustomBio, Math.max(0, rp.ping) / 50);
     }
 
     private static void syncGhostsToViewer(ServerPlayer viewer, List<ProxyBridge.RemotePlayerInfo> remotePlayers) {
         Set<UUID> shown = VIEWER_GHOSTS.computeIfAbsent(viewer.getUUID(), k -> ConcurrentHashMap.newKeySet());
         Map<UUID, Integer> hashes = VIEWER_GHOST_HASHES.computeIfAbsent(viewer.getUUID(), k -> new ConcurrentHashMap<>());
+        Map<UUID, String> names = VIEWER_GHOST_NAMES.computeIfAbsent(viewer.getUUID(), k -> new ConcurrentHashMap<>());
 
         Map<UUID, ProxyBridge.RemotePlayerInfo> currentMap = new HashMap<>();
         for (ProxyBridge.RemotePlayerInfo rp : remotePlayers) {
@@ -253,7 +278,13 @@ public final class CrossServerTabManager {
         }
         if (!toRemove.isEmpty()) {
             shown.removeAll(toRemove);
-            toRemove.forEach(hashes::remove);
+            for (UUID remId : toRemove) {
+                hashes.remove(remId);
+                String oldName = names.remove(remId);
+                if (oldName != null) {
+                    viewer.connection.send(new ClientboundResetScorePacket(oldName, SPL_OBJECTIVE_NAME));
+                }
+            }
             viewer.connection.send(new ClientboundPlayerInfoRemovePacket(toRemove));
         }
 
@@ -261,6 +292,7 @@ public final class CrossServerTabManager {
 
         List<ClientboundPlayerInfoUpdatePacket.Entry> newEntries = new ArrayList<>();
         List<ClientboundPlayerInfoUpdatePacket.Entry> updateEntries = new ArrayList<>();
+        List<ClientboundSetScorePacket> scorePackets = new ArrayList<>();
 
         for (Map.Entry<UUID, ProxyBridge.RemotePlayerInfo> e : currentMap.entrySet()) {
             UUID u = e.getKey();
@@ -272,11 +304,26 @@ public final class CrossServerTabManager {
             }
             ClientboundPlayerInfoUpdatePacket.Entry entry = buildGhostEntry(u, rp);
             hashes.put(u, hash);
+            String safeName = entry.profile().name();
+            names.put(u, safeName);
             if (shown.add(u)) {
                 newEntries.add(entry);
             } else {
                 updateEntries.add(entry);
             }
+            // Right-align [★ N] via StyledPlayerList's native scoreboard column (■SPL_OBJ)
+            Component rightText = rp.advancements > 0
+                    ? Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY)
+                            .append(Component.literal("\u2605 " + rp.advancements).withColor(0xFEE440))
+                            .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY))
+                    : Component.empty();
+            scorePackets.add(new ClientboundSetScorePacket(
+                    safeName,
+                    SPL_OBJECTIVE_NAME,
+                    0,
+                    java.util.Optional.empty(),
+                    java.util.Optional.of(new FixedFormat(rightText))
+            ));
         }
 
         if (!newEntries.isEmpty()) {
@@ -288,6 +335,9 @@ public final class CrossServerTabManager {
             ClientboundPlayerInfoUpdatePacket pkt = new ClientboundPlayerInfoUpdatePacket(GHOST_UPDATE_ACTIONS, List.of());
             ((PlayerInfoUpdatePacketAccessor) pkt).lhtrk$setEntries(updateEntries);
             viewer.connection.send(pkt);
+        }
+        for (ClientboundSetScorePacket sp : scorePackets) {
+            viewer.connection.send(sp);
         }
     }
 
@@ -318,7 +368,9 @@ public final class CrossServerTabManager {
             case 4 -> cfg.moderBadge;
             case 3 -> cfg.mediaLiveBadge;
             case 2 -> cfg.mediaBadge;
-            case 1 -> cfg.playerBadge;
+            case 1 -> rp.hasCustomBio
+                    ? (cfg.playerBioBadge != null && !cfg.playerBioBadge.isEmpty() ? cfg.playerBioBadge : "\u2736")
+                    : cfg.playerBadge;
             default -> cfg.guestBadge;
         };
         int roleColor = rp.role == 0 ? 0x888888 : 0xFFFFFF;
@@ -344,11 +396,6 @@ public final class CrossServerTabManager {
             display.append(Component.literal(safeName).withColor(0xAAAAAA));
         } else {
             display.append(formatGradientNick(safeName, 0x00F5D4, 0x9B5DE5));
-        }
-        if (rp.advancements > 0) {
-            display.append(Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY))
-                    .append(Component.literal("\u2605 " + rp.advancements).withColor(0xFEE440))
-                    .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY));
         }
 
         int listOrder = isCreative ? ORDER_CREATIVE : computeListOrderByDim(rp.dim);

@@ -333,8 +333,10 @@ public final class ProfileDialog {
     );
 
     private static final String[][] ALL_STAT_DEFS = {
-            {"playtime",         "Награний час"},
-            {"advancements",     "Досягнення"},
+            {"playtime",          "Награний час (разом)"},
+            {"playtime_survival", "Час на Основі"},
+            {"playtime_creative", "Час на Креативі"},
+            {"advancements",      "Досягнення"},
             {"blocks_broken",    "Зламано блоків"},
             {"blocks_placed",    "Поставлено блоків"},
             {"walk",             "Пішки / бігом"},
@@ -588,15 +590,17 @@ public final class ProfileDialog {
             case "rp_bio_save" -> {
                 if (!isOwner) return;
                 target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 800);
+                lhtrk_sndct.access.ProxyBridge.setCustomBio(target.uuid, !target.rpBio.isBlank());
                 ProfileStorage.save(target);
-                viewer.sendSystemMessage(Component.literal("✦ РП біографію оновлено!").withColor(0xEF7FAA));
+                viewer.sendSystemMessage(Component.literal("✦ Біографію оновлено!").withColor(0xEF7FAA));
                 openRpBioDialog(viewer, target);
             }
             case "rp_bio_reset" -> {
                 if (!isOwner) return;
                 target.rpBio = "";
+                lhtrk_sndct.access.ProxyBridge.setCustomBio(target.uuid, false);
                 ProfileStorage.save(target);
-                viewer.sendSystemMessage(Component.literal("✦ РП біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
+                viewer.sendSystemMessage(Component.literal("✦ Біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
                 openRpBioDialog(viewer, target);
             }
             case "wall" -> openWallDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
@@ -1006,9 +1010,9 @@ public final class ProfileDialog {
         }
         rows[18] = twoColLineRightCentered(LEFT_PAD, leftRole, rightLine18);
 
-        // Line 19: Left Playtime
+        // Line 19: Left Playtime (combined survival + creative)
         MutableComponent leftTime = iconPrefix("\u231A")
-                .append(styledText(" " + formatMinutes(data.stats.playTimeMinutes),
+                .append(styledText(" " + formatMinutes(data.stats.playTimeMinutes + data.stats.creativePlayTimeMinutes),
                         theme, theme.lightBg() ? 0x8F5E0A : 0xFEE440, false, false));
         rows[19] = twoColLine(LEFT_PAD, leftTime, RIGHT_HDR_X, null);
 
@@ -1095,7 +1099,7 @@ public final class ProfileDialog {
         int bCol = theme.btnTextPrimary();
         List<ActionButton> actions = new ArrayList<>();
         actions.add(styledBtn189(theme, ICON_STATS, "Статистика", bCol, "stats", targetTag(data.uuid)));
-        actions.add(styledBtn189(theme, ICON_RPBIO, "РП біо", bCol, "rp_bio", targetTag(data.uuid)));
+        actions.add(styledBtn189(theme, ICON_RPBIO, "Біографія", bCol, "rp_bio", targetTag(data.uuid)));
 
         if (isOwner) {
             int mutualCnt = ProfileStorage.countMutualFriends(data);
@@ -1634,11 +1638,11 @@ public final class ProfileDialog {
 
         List<ActionButton> actions = new ArrayList<>();
         if (isOwner) {
-            actions.add(styledBtn189(theme, ICON_PEN, "Редагувати РП біо", theme.btnTextPrimary(), "rp_bio_edit", targetTag(data.uuid)));
+            actions.add(styledBtn189(theme, ICON_PEN, "Редагувати біографію", theme.btnTextPrimary(), "rp_bio_edit", targetTag(data.uuid)));
         }
 
         ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
-        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" РП біо • " + trimToTitlePixels(data.name, 160, theme), theme, accSpec));
+        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Біографія • " + trimToTitlePixels(data.name, 160, theme), theme, accSpec));
         showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
     }
 
@@ -1661,7 +1665,7 @@ public final class ProfileDialog {
         List<Input> inputs = List.of(
                 new Input("rp_bio", new TextInput(
                         348,
-                        headerText("РП біографія", theme, hdrAccent),
+                        headerText("Біографія", theme, hdrAccent),
                         true,
                         current,
                         800,
@@ -1669,11 +1673,11 @@ public final class ProfileDialog {
                 ))
         );
         List<ActionButton> actions = List.of(
-                styledBtn189(theme, ICON_SAVE, "Зберегти РП біо", theme.onlineColor(), "rp_bio_save", targetTag(data.uuid)),
+                styledBtn189(theme, ICON_SAVE, "Зберегти біографію", theme.onlineColor(), "rp_bio_save", targetTag(data.uuid)),
                 styledBtn189(theme, ICON_TRASH, "Скинути до стандартної", (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B, "rp_bio_reset", targetTag(data.uuid))
         );
-        ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до РП біо", theme.btnTextPrimary(), "rp_bio", targetTag(data.uuid));
-        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Редагування РП біо", theme, data.accentColor));
+        ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до біографії", theme.btnTextPrimary(), "rp_bio", targetTag(data.uuid));
+        MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Редагування біографії", theme, data.accentColor));
         showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, inputs, actions, 2, backFooter);
     }
 
@@ -1787,7 +1791,9 @@ public final class ProfileDialog {
 
     private static String statValue(ProfileStorage.StatsSnapshot s, String key) {
         return switch (key) {
-            case "playtime" -> formatMinutes(s.playTimeMinutes);
+            case "playtime" -> formatMinutes(s.playTimeMinutes + s.creativePlayTimeMinutes);
+            case "playtime_survival" -> formatMinutes(s.playTimeMinutes);
+            case "playtime_creative" -> formatMinutes(s.creativePlayTimeMinutes);
             case "advancements" -> s.advancements + " / " + Math.max(s.advancements, s.totalAdvancements);
             case "blocks_broken" -> formatNum(s.blocksBroken);
             case "blocks_placed" -> formatNum(s.blocksPlaced);
