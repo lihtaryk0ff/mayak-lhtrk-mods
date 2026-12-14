@@ -67,5 +67,5 @@ jobs:
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: LHTRK-Mods-${{ github.ref_name }}
+          name: LHTRK-Mods-${{ github.run_number }}
           path: build/release/
