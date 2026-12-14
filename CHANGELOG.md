@@ -3,6 +3,12 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.1.1] - 2026-12-14
+
+### Changed
+- Повністю оновлено `README.md`: виправлено ліцензію на **CC0 1.0 Universal**, додано бейджі `for-the-badge`, інструкцію встановлення та згорнуті секції.
+- Покращено GitHub Release workflow (`.github/workflows/release.yml`): поетапне завантаження артефактів і зручні прямі посилання для завантаження (у стилі RadByte).
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
