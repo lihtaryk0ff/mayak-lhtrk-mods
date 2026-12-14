@@ -1,10 +1,23 @@
-# Automatically build the project and run any configured tests for every push
-# and submitted pull request. This can help catch issues that only occur on
-# certain platforms or Java versions, and provides a first line of defence
-# against bad commits.
+# Automatically build the project, run all JUnit tests, and verify the
+# resource pack for every push and pull request across branches.
 
 name: build
-on: [pull_request, push]
+on:
+  push:
+    branches:
+      - main
+      - dev
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+  pull_request:
+    branches:
+      - main
+      - dev
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -19,13 +32,14 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
+          cache: 'gradle'
       - name: ensure 7z is installed
         run: command -v 7z >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y p7zip-full)
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
-      - name: build
-        run: ./gradlew build
-      - name: package all mods zip and resourcepack
+      - name: run tests and build all modules
+        run: ./gradlew test build
+      - name: package all mods zip and verify resourcepack
         run: |
           rm -rf build/release
           mkdir -p build/release
@@ -35,9 +49,23 @@ jobs:
           unzip -t build/release/LHTRK-Mods-all.zip
           unzip -t build/release/mayak-resourcepack.zip
           unzip -Z1 build/release/mayak-resourcepack.zip | grep -qx 'pack.mcmeta'
+          unzip -Z1 build/release/mayak-resourcepack.zip | grep -qx 'assets/minecraft/font/default.json'
+          unzip -Z1 build/release/mayak-resourcepack.zip | grep -qx 'assets/mayak/font/profile_ui.json'
+          if unzip -Z1 build/release/mayak-resourcepack.zip | grep -q '\\'; then
+            echo "ERROR: Backslash path separator detected in mayak-resourcepack.zip!"
+            exit 1
+          fi
           echo "resource-pack-sha1=$(cat build/release/mayak-resourcepack.zip.sha1)"
+      - name: publish build summary
+        if: always()
+        run: |
+          echo "### Build & Test Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Branch/Ref: \`${{ github.ref_name }}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build/release/mayak-resourcepack.zip.sha1 ]; then
+            echo "- Resource Pack SHA-1: \`$(cat build/release/mayak-resourcepack.zip.sha1)\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: capture build artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: LHTRK-Mods
+          name: LHTRK-Mods-${{ github.ref_name }}
           path: build/release/
