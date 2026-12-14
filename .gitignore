@@ -43,3 +43,5 @@ replay_*.log
 .env
 *.env
 .panel-token
+
+**/logs/
