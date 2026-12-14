@@ -299,20 +299,8 @@ public final class CrossServerTabManager {
         for (Map.Entry<UUID, ProxyBridge.RemotePlayerInfo> e : currentMap.entrySet()) {
             UUID u = e.getKey();
             ProxyBridge.RemotePlayerInfo rp = e.getValue();
-            int hash = ghostStateHash(rp);
-            Integer previousHash = hashes.get(u);
-            if (shown.contains(u) && previousHash != null && previousHash == hash) {
-                continue; // Нічого не змінилось — пакет не надсилаємо.
-            }
-            ClientboundPlayerInfoUpdatePacket.Entry entry = buildGhostEntry(u, rp);
-            hashes.put(u, hash);
-            String safeName = entry.profile().name();
-            names.put(u, safeName);
-            if (shown.add(u)) {
-                newEntries.add(entry);
-            } else {
-                updateEntries.add(entry);
-            }
+            String safeName = (rp.name != null && !rp.name.isBlank()) ? rp.name : "Player";
+
             // Resolve advancements with fallback to Main's cache / bac_advancements scoreboard so Creative players always show [★ N]
             int effectiveAdv = rp.advancements;
             if (effectiveAdv <= 0) {
@@ -331,7 +319,8 @@ public final class CrossServerTabManager {
                     }
                 }
             }
-            // Right-align [★ N] via StyledPlayerList's native scoreboard column (■SPL_OBJ)
+
+            // Always send right-column score packet (■SPL_OBJ) so it is never lost if StyledPlayerList creates ■SPL_OBJ after JOIN
             Component rightText = effectiveAdv > 0
                     ? Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY)
                             .append(Component.literal("\u2605 " + effectiveAdv).withColor(0xFEE440))
@@ -344,6 +333,20 @@ public final class CrossServerTabManager {
                     java.util.Optional.empty(),
                     java.util.Optional.of(new FixedFormat(rightText))
             ));
+
+            int hash = ghostStateHash(rp);
+            Integer previousHash = hashes.get(u);
+            if (shown.contains(u) && previousHash != null && previousHash == hash) {
+                continue; // Нічого не змінилось у профілі/іконках — PlayerInfoUpdate не пересилаємо.
+            }
+            ClientboundPlayerInfoUpdatePacket.Entry entry = buildGhostEntry(u, rp);
+            hashes.put(u, hash);
+            names.put(u, entry.profile().name());
+            if (shown.add(u)) {
+                newEntries.add(entry);
+            } else {
+                updateEntries.add(entry);
+            }
         }
 
         if (!newEntries.isEmpty()) {
