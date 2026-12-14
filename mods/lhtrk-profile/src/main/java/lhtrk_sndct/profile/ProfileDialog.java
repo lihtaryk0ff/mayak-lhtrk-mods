@@ -590,7 +590,7 @@ public final class ProfileDialog {
             case "rp_bio_save" -> {
                 if (!isOwner) return;
                 target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 800);
-                lhtrk_sndct.access.ProxyBridge.setCustomBio(target.uuid, !target.rpBio.isBlank());
+                lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), !target.rpBio.isBlank());
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію оновлено!").withColor(0xEF7FAA));
                 openRpBioDialog(viewer, target);
@@ -598,7 +598,7 @@ public final class ProfileDialog {
             case "rp_bio_reset" -> {
                 if (!isOwner) return;
                 target.rpBio = "";
-                lhtrk_sndct.access.ProxyBridge.setCustomBio(target.uuid, false);
+                lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), false);
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
                 openRpBioDialog(viewer, target);
