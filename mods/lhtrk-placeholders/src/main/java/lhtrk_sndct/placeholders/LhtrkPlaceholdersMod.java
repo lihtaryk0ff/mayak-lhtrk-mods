@@ -38,6 +38,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     public static class PlaceholdersConfig {
         public String moderBadge = "❖";
         public String playerBadge = "✦";
+        public String playerBioBadge = "\u2736";
         public String mediaBadge = "▶";
         public String mediaLiveBadge = "\u25C9";
         public String guestBadge = "◇";
@@ -74,8 +75,13 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
             }
-            int ticks = player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
-            long totalMinutes = ticks / 1200L;
+            int localTicks = player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
+            boolean isCreative = LhtrkAccessMod.isCreativeServerMode();
+            ProxyBridge.recordLocalPlaytime(player.getUUID(), localTicks, isCreative);
+            long otherTicks = isCreative
+                    ? ProxyBridge.getSurvivalPlaytimeTicks(player.getUUID())
+                    : ProxyBridge.getCreativePlaytimeTicks(player.getUUID());
+            long totalMinutes = (localTicks + otherTicks) / 1200L;
             long hours = totalMinutes / 60L;
             long minutes = totalMinutes % 60L;
             String formatted = hours > 0
@@ -97,9 +103,13 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                         : config.mediaBadge;
                 return PlaceholderResult.value(Component.literal(badge).withColor(0xFFFFFF));
             }
-            return LhtrkAccessMod.isFullPlayer(player)
-                    ? PlaceholderResult.value(Component.literal(config.playerBadge).withColor(0xFFFFFF))
-                    : PlaceholderResult.value(Component.literal(config.guestBadge).withColor(0x888888));
+            if (LhtrkAccessMod.isFullPlayer(player)) {
+                String badge = ProxyBridge.hasCustomBio(player.getUUID())
+                        ? (config.playerBioBadge != null && !config.playerBioBadge.isEmpty() ? config.playerBioBadge : "\u2736")
+                        : config.playerBadge;
+                return PlaceholderResult.value(Component.literal(badge).withColor(0xFFFFFF));
+            }
+            return PlaceholderResult.value(Component.literal(config.guestBadge).withColor(0x888888));
         });
 
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "role_hover"), (ctx, arg) -> {

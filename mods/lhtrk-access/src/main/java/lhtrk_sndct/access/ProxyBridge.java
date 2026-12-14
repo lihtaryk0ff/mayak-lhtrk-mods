@@ -3,6 +3,7 @@ package lhtrk_sndct.access;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import lhtrk_sndct.core.LhtrkJson;
 import lhtrk_sndct.core.LhtrkText;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -18,7 +19,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -50,6 +54,11 @@ public final class ProxyBridge {
     private static volatile long lastBadSecretWarnMs = 0L;
     private static final Map<String, ServerSnapshot> REMOTE_SERVERS = new ConcurrentHashMap<>();
     private static final Map<UUID, Integer> KNOWN_ADVANCEMENTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> SURVIVAL_PLAYTIME_TICKS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Long> CREATIVE_PLAYTIME_TICKS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Boolean> KNOWN_CUSTOM_BIO = new ConcurrentHashMap<>();
+    private static volatile Path syncCachePath;
+    private static volatile boolean syncCacheDirty = false;
     private static volatile Consumer<AclSyncPayload> aclSyncListener;
     private static volatile Consumer<ChatSyncPayload> chatSyncListener;
 
@@ -81,6 +90,8 @@ public final class ProxyBridge {
         public boolean testMode;
         public int ping;
         public int advancements;
+        public long playtimeTicks;
+        public boolean hasCustomBio;
         public String skinValue;
         public String skinSignature;
 
@@ -229,6 +240,7 @@ public final class ProxyBridge {
         in.role = Math.max(0, Math.min(4, in.role));
         in.ping = Math.max(0, Math.min(10_000, in.ping));
         in.advancements = Math.max(0, Math.min(100_000, in.advancements));
+        in.playtimeTicks = Math.max(0L, Math.min(10_000_000_000L, in.playtimeTicks));
         if (in.skinValue != null && in.skinValue.length() > 8192) {
             in.skinValue = null;
             in.skinSignature = null;
@@ -383,6 +395,8 @@ public final class ProxyBridge {
                 copy.testMode = p.testMode;
                 copy.ping = p.ping;
                 copy.advancements = p.advancements;
+                copy.playtimeTicks = p.playtimeTicks;
+                copy.hasCustomBio = p.hasCustomBio;
                 slim.add(copy);
             }
             payload.players = slim;
@@ -481,13 +495,110 @@ public final class ProxyBridge {
         if (serverName == null || serverName.isBlank()) return;
         List<RemotePlayerInfo> clean = sanitizeRemotePlayers(players);
         REMOTE_SERVERS.put(serverName.toLowerCase(), new ServerSnapshot(System.currentTimeMillis(), clean));
-        if (!"creative".equalsIgnoreCase(serverName)) {
-            for (RemotePlayerInfo rp : clean) {
-                UUID u = rp.parsedUuid();
-                if (u != null && rp.advancements > 0) {
-                    KNOWN_ADVANCEMENTS.put(u, rp.advancements);
+        boolean fromCreative = "creative".equalsIgnoreCase(serverName);
+        for (RemotePlayerInfo rp : clean) {
+            UUID u = rp.parsedUuid();
+            if (u == null) continue;
+            if (fromCreative) {
+                if (rp.playtimeTicks > 0L) {
+                    Long prev = CREATIVE_PLAYTIME_TICKS.put(u, rp.playtimeTicks);
+                    if (prev == null || prev != rp.playtimeTicks) syncCacheDirty = true;
                 }
+            } else {
+                if (rp.advancements >= 0) {
+                    Integer prevAdv = KNOWN_ADVANCEMENTS.put(u, rp.advancements);
+                    if (prevAdv == null || prevAdv != rp.advancements) syncCacheDirty = true;
+                }
+                if (rp.playtimeTicks > 0L) {
+                    Long prevPt = SURVIVAL_PLAYTIME_TICKS.put(u, rp.playtimeTicks);
+                    if (prevPt == null || prevPt != rp.playtimeTicks) syncCacheDirty = true;
+                }
+                Boolean prevBio = KNOWN_CUSTOM_BIO.put(u, rp.hasCustomBio);
+                if (prevBio == null || prevBio != rp.hasCustomBio) syncCacheDirty = true;
             }
+        }
+    }
+
+    public static class SyncCacheFile {
+        public Map<String, Integer> advancements = new java.util.HashMap<>();
+        public Map<String, Long> survivalPlaytimeTicks = new java.util.HashMap<>();
+        public Map<String, Long> creativePlaytimeTicks = new java.util.HashMap<>();
+        public Map<String, Boolean> customBio = new java.util.HashMap<>();
+    }
+
+    public static synchronized void loadSyncCache(Path path) {
+        syncCachePath = path;
+        syncCacheDirty = false;
+        if (path == null || !Files.exists(path)) return;
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            SyncCacheFile loaded = GSON.fromJson(reader, SyncCacheFile.class);
+            if (loaded == null) return;
+            if (loaded.advancements != null) {
+                loaded.advancements.forEach((k, v) -> {
+                    try { if (v != null && v >= 0) KNOWN_ADVANCEMENTS.put(UUID.fromString(k), v); } catch (Exception ignored) {}
+                });
+            }
+            if (loaded.survivalPlaytimeTicks != null) {
+                loaded.survivalPlaytimeTicks.forEach((k, v) -> {
+                    try { if (v != null && v >= 0L) SURVIVAL_PLAYTIME_TICKS.put(UUID.fromString(k), v); } catch (Exception ignored) {}
+                });
+            }
+            if (loaded.creativePlaytimeTicks != null) {
+                loaded.creativePlaytimeTicks.forEach((k, v) -> {
+                    try { if (v != null && v >= 0L) CREATIVE_PLAYTIME_TICKS.put(UUID.fromString(k), v); } catch (Exception ignored) {}
+                });
+            }
+            if (loaded.customBio != null) {
+                loaded.customBio.forEach((k, v) -> {
+                    try { if (v != null) KNOWN_CUSTOM_BIO.put(UUID.fromString(k), v); } catch (Exception ignored) {}
+                });
+            }
+        } catch (IOException | JsonParseException e) {
+            LhtrkAccessMod.LOGGER.warn("Помилка читання config/lhtrk_sync_cache.json: {}", e.getMessage());
+        }
+    }
+
+    public static synchronized void saveSyncCacheIfDirty() {
+        if (!syncCacheDirty || syncCachePath == null) return;
+        syncCacheDirty = false;
+        SyncCacheFile out = new SyncCacheFile();
+        KNOWN_ADVANCEMENTS.forEach((k, v) -> out.advancements.put(k.toString(), v));
+        SURVIVAL_PLAYTIME_TICKS.forEach((k, v) -> out.survivalPlaytimeTicks.put(k.toString(), v));
+        CREATIVE_PLAYTIME_TICKS.forEach((k, v) -> out.creativePlaytimeTicks.put(k.toString(), v));
+        KNOWN_CUSTOM_BIO.forEach((k, v) -> out.customBio.put(k.toString(), v));
+        LhtrkJson.writeAtomic(syncCachePath, out, GSON, LhtrkAccessMod.LOGGER, "config/lhtrk_sync_cache.json");
+    }
+
+    public static void setCustomBio(UUID uuid, boolean custom) {
+        if (uuid == null) return;
+        Boolean prev = KNOWN_CUSTOM_BIO.put(uuid, custom);
+        if (prev == null || prev != custom) syncCacheDirty = true;
+    }
+
+    public static boolean hasCustomBio(UUID uuid) {
+        return uuid != null && Boolean.TRUE.equals(KNOWN_CUSTOM_BIO.get(uuid));
+    }
+
+    public static long getSurvivalPlaytimeTicks(UUID uuid) {
+        return uuid == null ? 0L : SURVIVAL_PLAYTIME_TICKS.getOrDefault(uuid, 0L);
+    }
+
+    public static long getCreativePlaytimeTicks(UUID uuid) {
+        return uuid == null ? 0L : CREATIVE_PLAYTIME_TICKS.getOrDefault(uuid, 0L);
+    }
+
+    public static long getCreativePlaytimeMinutes(UUID uuid) {
+        return getCreativePlaytimeTicks(uuid) / 1200L;
+    }
+
+    public static void recordLocalPlaytime(UUID uuid, long ticks, boolean isCreativeServer) {
+        if (uuid == null || ticks < 0L) return;
+        if (isCreativeServer) {
+            Long prev = CREATIVE_PLAYTIME_TICKS.put(uuid, ticks);
+            if (prev == null || Math.abs(prev - ticks) >= 1200L) syncCacheDirty = true;
+        } else {
+            Long prev = SURVIVAL_PLAYTIME_TICKS.put(uuid, ticks);
+            if (prev == null || Math.abs(prev - ticks) >= 1200L) syncCacheDirty = true;
         }
     }
 

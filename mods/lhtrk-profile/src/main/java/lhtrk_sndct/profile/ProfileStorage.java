@@ -114,6 +114,7 @@ public final class ProfileStorage {
 
     public static class StatsSnapshot {
         public long playTimeMinutes = 0L;
+        public long creativePlayTimeMinutes = 0L;
         public int advancements = 0;
         public int totalAdvancements = 1000;
         public long blocksBroken = 0L;
@@ -321,6 +322,8 @@ public final class ProfileStorage {
         ServerStatsCounter sc = player.getStats();
         StatsSnapshot s = data.stats;
         s.playTimeMinutes = sc.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) / 1200L;
+        s.creativePlayTimeMinutes = lhtrk_sndct.access.ProxyBridge.getCreativePlaytimeMinutes(uuid);
+        lhtrk_sndct.access.ProxyBridge.setCustomBio(uuid, data.rpBio != null && !data.rpBio.isBlank());
 
         int advDone = 0;
         int advTotal = 0;
