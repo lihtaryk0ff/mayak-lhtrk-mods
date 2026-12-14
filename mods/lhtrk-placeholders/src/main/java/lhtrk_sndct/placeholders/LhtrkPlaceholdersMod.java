@@ -265,9 +265,13 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
 
     static Component tabAdvancementsComponent(boolean creative, Integer syncedAdvancements, int localAdvancements) {
         int n = creative ? (syncedAdvancements != null ? syncedAdvancements : 0) : localAdvancements;
-        return n > 0
-                ? Component.literal("[\u2605 " + n + "]").withColor(0xFEE440)
-                : Component.empty();
+        if (n <= 0) {
+            return Component.empty();
+        }
+        return Component.empty()
+                .append(Component.literal("[").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal("\u2605 " + n).withColor(0xFEE440))
+                .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY));
     }
 
     private static Component tabAdvancements(ServerPlayer player) {

@@ -49,6 +49,7 @@ public final class ProxyBridge {
     private static volatile String proxySecret = "";
     private static volatile long lastBadSecretWarnMs = 0L;
     private static final Map<String, ServerSnapshot> REMOTE_SERVERS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> KNOWN_ADVANCEMENTS = new ConcurrentHashMap<>();
     private static volatile Consumer<AclSyncPayload> aclSyncListener;
     private static volatile Consumer<ChatSyncPayload> chatSyncListener;
 
@@ -307,8 +308,7 @@ public final class ProxyBridge {
                     return;
                 }
                 if (msg.server != null && !msg.server.equalsIgnoreCase(LhtrkAccessMod.getProxyServerName())) {
-                    REMOTE_SERVERS.put(msg.server.toLowerCase(),
-                            new ServerSnapshot(System.currentTimeMillis(), sanitizeRemotePlayers(msg.players)));
+                    recordTabSnapshot(msg.server, msg.players);
                 }
             } else if (isAcl) {
                 AclSyncPayload msg = GSON.fromJson(json, AclSyncPayload.class);
@@ -477,8 +477,25 @@ public final class ProxyBridge {
         return result;
     }
 
+    static void recordTabSnapshot(String serverName, List<RemotePlayerInfo> players) {
+        if (serverName == null || serverName.isBlank()) return;
+        List<RemotePlayerInfo> clean = sanitizeRemotePlayers(players);
+        REMOTE_SERVERS.put(serverName.toLowerCase(), new ServerSnapshot(System.currentTimeMillis(), clean));
+        if (!"creative".equalsIgnoreCase(serverName)) {
+            for (RemotePlayerInfo rp : clean) {
+                UUID u = rp.parsedUuid();
+                if (u != null && rp.advancements > 0) {
+                    KNOWN_ADVANCEMENTS.put(u, rp.advancements);
+                }
+            }
+        }
+    }
+
     public static Integer getRemoteAdvancements(MinecraftServer localServer, UUID uuid) {
-        if (localServer == null || uuid == null) return null;
+        if (uuid == null) return null;
+        Integer cached = KNOWN_ADVANCEMENTS.get(uuid);
+        if (cached != null) return cached;
+        if (localServer == null) return null;
         for (RemotePlayerInfo info : getRemotePlayers(localServer)) {
             if (uuid.equals(info.parsedUuid())) {
                 return info.advancements;

@@ -340,7 +340,9 @@ public final class CrossServerTabManager {
             display.append(Component.literal(safeName).withColor(0xFFFFFF));
         }
         if (rp.advancements > 0) {
-            display.append(Component.literal(" [\u2605 " + rp.advancements + "]").withColor(0xFEE440));
+            display.append(Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY))
+                    .append(Component.literal("\u2605 " + rp.advancements).withColor(0xFEE440))
+                    .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY));
         }
 
         int listOrder = isCreative ? ORDER_CREATIVE : computeListOrderByDim(rp.dim);

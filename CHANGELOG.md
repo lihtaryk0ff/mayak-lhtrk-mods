@@ -3,6 +3,12 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.2.2] - 2026-12-14
+
+### Fixed
+- `lhtrk-placeholders`: квадратні дужки `[` та `]` у `%lhtrk:tab_advancements%` і кроссерверному TAB тепер темно-сірі (`ChatFormatting.DARK_GRAY`), а не жовті.
+- `lhtrk-access`: `ProxyBridge` кешує кількість досягнень гравців з Основи (`KNOWN_ADVANCEMENTS`), щоб після переходу на Креатив їхній бейдж `[★ N]` зберігався у TAB.
+
 ## [1.2.1] - 2026-12-14
 
 ### Added
