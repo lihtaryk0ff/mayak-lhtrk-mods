@@ -3,6 +3,13 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.1.2] - 2026-12-14
+
+### Changed
+- Оптимізовано завантаження ресурс-паку: 151 UI-провайдер перенесено у власний шрифт `mayak:profile_ui`, у `minecraft:default` залишилось 3 провайдери (`logo`, `icons_hud`, `space`).
+- Однотипні UI-текстури об'єднано без втрат (lossless) у 20 спрайтшитів `atlas_*.png` (кількість PNG зменшено зі 120 до 30).
+- `ProfileDialog.java` оновлено для автоматичного застосування шрифту `mayak:profile_ui` та додано юніт-тести `ProfileDialogFontTest`.
+
 ## [1.1.1] - 2026-12-14
 
 ### Changed
