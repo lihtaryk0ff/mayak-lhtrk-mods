@@ -97,6 +97,10 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final Map<UUID, Long> STUCK_COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Integer> OUTSIDE_MAYAK_TICKS = new HashMap<>();
     private static final Map<UUID, Long> LAST_DAMAGE_MS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile MinecraftServer proxyServer;
+    private record CachedAdvancements(int count, long timestampMs) {}
+    private static final Map<UUID, CachedAdvancements> ADVANCEMENT_COUNT_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long ADVANCEMENT_CACHE_TTL_MS = 15_000L;
     private static final Set<UUID> FORCE_KILL_BYPASS = new HashSet<>();
 
     private static final DustParticleOptions DENY_DUST = new DustParticleOptions(0xFF2A85, 1.3F);
@@ -150,6 +154,8 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgStreamLiveBody = "{player} зараз стрімить на {platform}! ";
         public String msgStreamOpenLabel = "[Дивитись стрім]";
         public boolean creativeServerMode = false;
+        public String proxySyncSecret = "";
+        public boolean crossServerChat = true;
         public String proxyServerName = "mayak";
         public String creativeTargetServer = "creative";
         public String survivalTargetServer = "mayak";
@@ -192,8 +198,26 @@ public class LhtrkAccessMod implements ModInitializer {
     @Override
     public void onInitialize() {
         ProxyBridge.init(LhtrkAccessMod::applyRemoteAclSync);
+        ProxyBridge.setChatSyncListener(LhtrkAccessMod::broadcastRemoteChatPayload);
+
+        // Кроссерверний глобальний чат: звичайні повідомлення (не команди й не ПП) — на інший сервер через Forward.
+        net.fabricmc.fabric.api.message.v1.ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
+            if (!accessConfig.crossServerChat || sender == null) return;
+            ProxyBridge.ChatSyncPayload payload = new ProxyBridge.ChatSyncPayload();
+            payload.server = getProxyServerName();
+            payload.senderUuid = sender.getUUID().toString();
+            payload.senderName = sender.getName().getString();
+            payload.role = roleCode(sender);
+            payload.dim = accessConfig.creativeServerMode
+                    ? "creative"
+                    : sender.level().dimension().identifier().toString();
+            payload.message = message.signedContent();
+            ProxyBridge.sendChatSync(sender.level().getServer(), payload);
+        });
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            proxyServer = server;
+            ADVANCEMENT_COUNT_CACHE.clear();
             subscribersFilePath = server.getServerDirectory().resolve("subscribers.json");
             mediaFilePath = server.getServerDirectory().resolve("media.json");
             moderFilePath = server.getServerDirectory().resolve("moder.json");
@@ -202,6 +226,10 @@ public class LhtrkAccessMod implements ModInitializer {
             LAST_DAMAGE_MS.clear();
             ProxyBridge.clearRemote();
             reloadConfig();
+        });
+
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            if (proxyServer == server) proxyServer = null;
         });
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -256,6 +284,7 @@ public class LhtrkAccessMod implements ModInitializer {
             OUTSIDE_MAYAK_TICKS.remove(u);
             FORCE_KILL_BYPASS.remove(u);
             LAST_DAMAGE_MS.remove(u);
+            ADVANCEMENT_COUNT_CACHE.remove(u);
         });
 
         AttackBlockCallback.EVENT.register((player, world, hand, pos, direction) -> {
@@ -322,7 +351,8 @@ public class LhtrkAccessMod implements ModInitializer {
         });
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
-            if (entity instanceof ServerPlayer sp && damageTaken > 0.0f && !sp.isCreative() && !sp.isSpectator()) {
+            if (entity instanceof ServerPlayer sp && damageTaken > 0.0f && !sp.isCreative() && !sp.isSpectator()
+                    && isCombatDamage(source.typeHolder().unwrapKey().map(k -> k.identifier()).orElse(null))) {
                 LAST_DAMAGE_MS.put(sp.getUUID(), System.currentTimeMillis());
             }
         });
@@ -1277,12 +1307,24 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
+        return getDoneAdvancementsCount(server, player);
+    }
+
+    public static int getDoneAdvancementsCount(MinecraftServer server, ServerPlayer player) {
+        if (server == null || player == null) return 0;
+        UUID uuid = player.getUUID();
+        long now = System.currentTimeMillis();
+        CachedAdvancements cached = ADVANCEMENT_COUNT_CACHE.get(uuid);
+        if (cached != null && now - cached.timestampMs() < ADVANCEMENT_CACHE_TTL_MS) {
+            return cached.count();
+        }
         int done = 0;
         for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
             if (holder.value().display().isPresent() && player.getAdvancements().getOrStartProgress(holder).isDone()) {
                 done++;
             }
         }
+        ADVANCEMENT_COUNT_CACHE.put(uuid, new CachedAdvancements(done, now));
         return done;
     }
 
@@ -1426,6 +1468,7 @@ public class LhtrkAccessMod implements ModInitializer {
         if (accessConfigPath == null) return;
         if (!Files.exists(accessConfigPath)) {
             saveAccessConfig();
+            applyProxySecretSettings();
             return;
         }
         try (Reader reader = Files.newBufferedReader(accessConfigPath, StandardCharsets.UTF_8)) {
@@ -1436,6 +1479,107 @@ public class LhtrkAccessMod implements ModInitializer {
         } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_access.json", e);
         }
+        applyProxySecretSettings();
+    }
+
+    private static void applyProxySecretSettings() {
+        String secret = accessConfig.proxySyncSecret != null ? accessConfig.proxySyncSecret : "";
+        ProxyBridge.setProxySecret(secret);
+        if (secret.isBlank()) {
+            LOGGER.warn("proxySyncSecret у config/lhtrk_access.json порожній: підробні bungeecord:main sync-пакети від клієнтів НЕ відхиляються. Задайте однаковий секрет на Основі та Креативі.");
+        }
+    }
+
+    static int roleCode(ServerPlayer player) {
+        if (player == null) return 0;
+        if (isModer(player)) return 4;
+        if (isMedia(player)) return MediaStreamTracker.isStreaming(player.getUUID()) ? 3 : 2;
+        return isFullPlayer(player) ? 1 : 0;
+    }
+
+    static boolean isCombatDamage(Identifier typeId) {
+        if (typeId == null) return false;
+        return switch (typeId.getPath()) {
+            case "player_attack", "mob_attack", "mob_attack_no_aggro", "arrow", "trident",
+                 "fireball", "unattributed_fireball", "wither_skull", "sonic_boom", "thorns",
+                 "wither", "dragon_breath", "magic", "indirect_magic" -> true;
+            default -> false;
+        };
+    }
+
+    private static void broadcastRemoteChatPayload(ProxyBridge.ChatSyncPayload payload) {
+        MinecraftServer server = proxyServer;
+        if (server == null || payload == null) return;
+        // Anti-loop: ProxyBridge already drops own-server payloads; received chat is never forwarded back.
+        server.getPlayerList().broadcastSystemMessage(formatRemoteChat(payload), false);
+    }
+
+    private static Component formatRemoteChat(ProxyBridge.ChatSyncPayload payload) {
+        boolean creative = "creative".equalsIgnoreCase(payload.dim) || "creative".equalsIgnoreCase(payload.server);
+        String worldIcon = creative ? "\u270E" : switch (payload.dim != null ? payload.dim : "") {
+            case "mayak:mayak" -> "\u2600";
+            case "minecraft:overworld" -> "\u2618";
+            case "minecraft:the_nether" -> "\u2668";
+            case "minecraft:the_end" -> "\u2727";
+            default -> "\u2022";
+        };
+        String serverLabel = creative ? "Креатив" : "Маяк \u2022 " + dimLabel(payload.dim);
+        Component hover = Component.literal("\u0421\u0435\u0440\u0432\u0435\u0440: " + serverLabel);
+        Component iconPart = Component.literal(worldIcon)
+                .setStyle(Style.EMPTY.withColor(0xFFFFFF).withHoverEvent(new HoverEvent.ShowText(hover)));
+        String roleIcon = switch (payload.role) {
+            case 4 -> "\u2756";
+            case 3 -> "\u25C9";
+            case 2 -> "\u25B6";
+            case 1 -> "\u2726";
+            default -> "\u25C7";
+        };
+        // Role icons in icons_hud.png are already colored bitmap sprites: white tint keeps their colors pure.
+        int roleColor = payload.role == 0 ? 0x888888 : 0xFFFFFF;
+        Component namePart;
+        if (creative) {
+            namePart = gradientName(payload.senderName);
+        } else {
+            int nameColor = payload.role == 0 ? 0xAAAAAA : 0xFFFFFF;
+            namePart = Component.literal(payload.senderName).withColor(nameColor);
+        }
+        namePart = namePart.copy().withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(hover)));
+        return Component.empty()
+                .append(iconPart)
+                .append(Component.literal(roleIcon)
+                        .setStyle(Style.EMPTY.withColor(roleColor).withHoverEvent(new HoverEvent.ShowText(hover))))
+                .append(Component.literal(" "))
+                .append(namePart)
+                .append(Component.literal(" \u00BB ").withColor(0xAAAAAA))
+                .append(Component.literal(payload.message).withColor(0xE2E8F0));
+    }
+
+    private static String dimLabel(String dim) {
+        if (dim == null) return "невідомий світ";
+        return switch (dim) {
+            case "mayak:mayak" -> "Маяк";
+            case "minecraft:overworld" -> "Великі Землі";
+            case "minecraft:the_nether" -> "Незер";
+            case "minecraft:the_end" -> "Енд";
+            case "creative" -> "Креатив";
+            default -> dim;
+        };
+    }
+
+    private static Component gradientName(String name) {
+        if (name == null || name.isEmpty()) return Component.empty();
+        int r1 = 0xFF, g1 = 0xE6, b1 = 0x6D;
+        int r2 = 0xFF, g2 = 0x9F, b2 = 0x1C;
+        Component out = Component.empty();
+        int len = name.length();
+        for (int i = 0; i < len; i++) {
+            float t = len == 1 ? 0f : (float) i / (float) (len - 1);
+            int r = Math.round(r1 + (r2 - r1) * t);
+            int g = Math.round(g1 + (g2 - g1) * t);
+            int b = Math.round(b1 + (b2 - b1) * t);
+            out = out.copy().append(Component.literal(String.valueOf(name.charAt(i))).withColor((r << 16) | (g << 8) | b));
+        }
+        return out;
     }
 
     private static synchronized void saveAccessConfig() {
