@@ -14,6 +14,7 @@ import lhtrk_sndct.core.LhtrkJson;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -234,6 +235,19 @@ public class LhtrkPortalsMod implements ModInitializer {
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
 
+        // Auto-clean orphaned portal visual displays when their chunk loads (e.g. deleted from another dimension)
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof Display.ItemDisplay && entity.entityTags().contains("lhtrk_portal_visual")) {
+                if (isOrphanPortalVisual(entity)) {
+                    world.getServer().execute(() -> {
+                        if (!entity.isRemoved()) {
+                            entity.discard();
+                        }
+                    });
+                }
+            }
+        });
+
         PlayerBlockBreakEvents.BEFORE.register((world, player, pos, state, blockEntity) -> {
             if (!world.isClientSide() && player instanceof ServerPlayer sp && isProtectedFrom(sp, pos)) {
                 sendProtectedWarning(sp);
@@ -341,6 +355,10 @@ public class LhtrkPortalsMod implements ModInitializer {
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .executes(ctx -> removePortal(ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                    .then(Commands.literal("cleanup")
+                            .executes(ctx -> cleanupOrphanVisuals(ctx.getSource().getPlayerOrException(), 32, ctx.getSource()::sendSuccess))
+                            .then(Commands.argument("radius", IntegerArgumentType.integer(4, 128))
+                                    .executes(ctx -> cleanupOrphanVisuals(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "radius"), ctx.getSource()::sendSuccess))))
                     .then(Commands.literal("list")
                             .executes(ctx -> {
                                 if (config.portals.isEmpty()) {
@@ -1114,10 +1132,50 @@ public class LhtrkPortalsMod implements ModInitializer {
         return portal.showSurface == null || portal.showSurface;
     }
 
+    private static boolean isOrphanPortalVisual(Entity entity) {
+        if (entity == null || !entity.entityTags().contains("lhtrk_portal_visual")) return false;
+        for (String tag : entity.entityTags()) {
+            if (tag.startsWith(VISUAL_TAG_PREFIX)) {
+                String portalKey = tag.substring(VISUAL_TAG_PREFIX.length());
+                for (PortalEntry p : config.portals) {
+                    if (p.name != null && p.name.equalsIgnoreCase(portalKey)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+        return true;
+    }
+
+    private static int cleanupOrphanVisuals(ServerPlayer player, int radius,
+                                            java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok) {
+        ServerLevel level = player.level();
+        AABB box = player.getBoundingBox().inflate(radius);
+        int removed = 0;
+        for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, box, LhtrkPortalsMod::isOrphanPortalVisual)) {
+            d.discard();
+            removed++;
+        }
+        int finalRemoved = removed;
+        ok.accept(() -> Component.literal("✦ Прибрано завислих рамок порталів у радіусі " + radius + " бл.: " + finalRemoved).withColor(0x00F5D4), true);
+        return finalRemoved;
+    }
+
     private static void clearPortalVisuals(MinecraftServer server, PortalEntry portal) {
         if (server == null || portal == null) return;
         ServerLevel level = resolveLevel(server, portal.sourceDim);
         if (level == null) return;
+        // Force-load portal chunks so cross-dimension /portal remove always discards visuals
+        int minCx = ((int) Math.floor(portal.minX) - 4) >> 4;
+        int maxCx = ((int) Math.floor(portal.maxX) + 4) >> 4;
+        int minCz = ((int) Math.floor(portal.minZ) - 4) >> 4;
+        int maxCz = ((int) Math.floor(portal.maxZ) + 4) >> 4;
+        for (int cx = minCx; cx <= maxCx; cx++) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                level.getChunk(cx, cz);
+            }
+        }
         String tag = VISUAL_TAG_PREFIX + portal.name.toLowerCase(Locale.ROOT);
         AABB search = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(4.0);
         for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, search, e -> e.entityTags().contains(tag))) {
