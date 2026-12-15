@@ -152,6 +152,7 @@ public final class ProfileStorage {
         public String pinnedBadge = "";
         public String accentColor = "#EF7FAA";
         public String theme = "dark";
+        public boolean boldHeaders = true;
         public String avatarUrl = "";
         public List<Integer> avatarPixels = new ArrayList<>();
         public long firstJoinedMs = 0L;
