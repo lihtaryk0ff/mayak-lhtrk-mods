@@ -6,6 +6,7 @@ import com.google.gson.JsonParseException;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.core.LhtrkJson;
 import lhtrk_sndct.core.LhtrkPerms;
@@ -404,7 +405,7 @@ public class LhtrkZonesMod implements ModInitializer {
                         if (current.ownerUuid != null && !current.ownerUuid.isBlank() && !"server".equalsIgnoreCase(current.ownerUuid)) {
                             enterMsg = enterMsg.copy().append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
                         }
-                        player.sendSystemMessage(enterMsg, true);
+                        ActionBarBus.set(player, ActionBarBus.CH_ZONE, ActionBarBus.PRIO_ZONE, enterMsg, 3_500L);
                     }
                 }
             }

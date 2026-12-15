@@ -3,6 +3,7 @@ package lhtrk_sndct.sleep;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.core.LhtrkJson;
@@ -186,7 +187,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
 
                 if (wasSleepOverlayActive) {
                     for (ServerPlayer p : eligiblePlayers) {
-                        p.sendSystemMessage(Component.empty(), true);
+                        ActionBarBus.clear(p, ActionBarBus.CH_SLEEP);
                     }
                     wasSleepOverlayActive = false;
                     lastActionBarSleeping = -1;
@@ -216,7 +217,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                             .append(Component.literal(peopleWord).withColor(0xFF2A85));
 
                     for (ServerPlayer p : eligiblePlayers) {
-                        p.sendSystemMessage(actionBar, true);
+                        ActionBarBus.set(p, ActionBarBus.CH_SLEEP, ActionBarBus.PRIO_SLEEP, actionBar, 2_500L);
                     }
                     wasSleepOverlayActive = true;
                 }
@@ -295,7 +296,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
 
         Component actionBar = Component.literal(config.msgWarpingActionBar).withColor(0x00F5D4);
         for (ServerPlayer p : eligiblePlayers) {
-            p.sendSystemMessage(actionBar, true);
+            ActionBarBus.set(p, ActionBarBus.CH_SLEEP, ActionBarBus.PRIO_SLEEP, actionBar, 2_000L);
         }
         wasSleepOverlayActive = true;
     }
@@ -323,7 +324,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         }
 
         for (ServerPlayer p : eligiblePlayers) {
-            p.sendSystemMessage(Component.empty(), true);
+            ActionBarBus.clear(p, ActionBarBus.CH_SLEEP);
         }
     }
 
