@@ -89,12 +89,12 @@ public final class ProfileDialog {
     private static final String ICON_SAVE = "\uE143";
     private static final String ICON_UPLOAD = "\uE144";
     private static final String ICON_THEME = "\uE145";
-    private static final String ICON_THEME_MAYAK_NIGHT = "\uE14E";
-    private static final String ICON_THEME_MAYAK_SILK = "\uE14F";
-    private static final String ICON_THEME_SILK = "\uE150";
-    private static final String ICON_THEME_NIGHT = "\uE151";
-    private static final String ICON_THEME_SCROLL = "\uE152";
-    private static final String ICON_THEME_AMETHYST = "\uE153";
+    private static final String ICON_THEME_MAYAK_NIGHT = "\uE16A";
+    private static final String ICON_THEME_MAYAK_SILK = "\uE16B";
+    private static final String ICON_THEME_SILK = "\uE16C";
+    private static final String ICON_THEME_NIGHT = "\uE16D";
+    private static final String ICON_THEME_SCROLL = "\uE16E";
+    private static final String ICON_THEME_AMETHYST = "\uE16F";
     private static final String ICON_PALETTE = "\uE146";
     private static final String ICON_SEARCH = "\uE147";
     private static final String ICON_REFRESH = "\uE148";
@@ -262,7 +262,7 @@ public final class ProfileDialog {
     private static final ThemeSpec THEME_DARK = new ThemeSpec(
             "dark", '\uE1A0', false,
             0xE6E9EF, 0x9AA1AE, 0x6E7685, 0x4ADE80, 0xE6E9EF,
-            202, 170, 170, 232, 192, 192, FONT_HEADER_SANS, FONT_TITLE_SANS
+            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
     private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
@@ -467,6 +467,8 @@ public final class ProfileDialog {
                 0xE155, 11, 0xE156, 11, 0xE157, 11, 0xE158, 11, 0xE159, 11,
                 // Advancement & Badge frames (32x32 -> adv 33px) + RP Bio (\uE15E -> 11px)
                 0xE15B, 33, 0xE15C, 33, 0xE15D, 33, 0xE15E, 11, 0xE15F, 33,
+                // 6 unique 16x16 theme selector icons (height 10 -> 10px + 1px gap = 11px)
+                0xE16A, 11, 0xE16B, 11, 0xE16C, 11, 0xE16D, 11, 0xE16E, 11, 0xE16F, 11,
                 // 10 Custom 22x22 Badge Icons (\uE160..\uE169 -> adv 23px)
                 0xE160, 23, 0xE161, 23, 0xE162, 23, 0xE163, 23, 0xE164, 23,
                 0xE165, 23, 0xE166, 23, 0xE167, 23, 0xE168, 23, 0xE169, 23,
