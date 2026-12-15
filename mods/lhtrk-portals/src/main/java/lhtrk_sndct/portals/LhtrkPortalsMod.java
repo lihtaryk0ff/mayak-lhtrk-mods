@@ -341,14 +341,21 @@ public class LhtrkPortalsMod implements ModInitializer {
                             .executes(ctx -> {
                                 SYNCED_VISUAL_PORTALS.clear();
                                 int count = 0;
+                                int removedTotal = 0;
+                                int spawnedTotal = 0;
                                 for (PortalEntry p : config.portals) {
                                     ServerLevel lvl = resolveLevel(ctx.getSource().getServer(), p.sourceDim);
-                                    if (lvl != null && syncPortalVisuals(lvl, p)) {
+                                    int[] res = lvl == null ? null : syncPortalVisualsDetailed(lvl, p);
+                                    if (res != null) {
                                         count++;
+                                        removedTotal += res[0];
+                                        spawnedTotal += res[1];
                                     }
                                 }
                                 int finalCount = count;
-                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Текстури порталів оновлено (" + finalCount + ").").withColor(0x00F5D4), true);
+                                int finalRemoved = removedTotal;
+                                int finalSpawned = spawnedTotal;
+                                ctx.getSource().sendSuccess(() -> Component.literal("✦ Текстури порталів оновлено (" + finalCount + " порталів): прибрано старих тайлів " + finalRemoved + ", створено нових " + finalSpawned + ".").withColor(0x00F5D4), true);
                                 return 1;
                             }))
                     .then(Commands.literal("remove")
@@ -1181,32 +1188,80 @@ public class LhtrkPortalsMod implements ModInitializer {
         for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, search, e -> e.entityTags().contains(tag))) {
             d.discard();
         }
+        // Orphan cleanup: tiles left behind by a renamed/resized/recreated
+        // portal carry the generic tag but a different (old) name.
+        AABB inside = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(0.5);
+        for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, inside, e -> e.entityTags().contains("lhtrk_portal_visual"))) {
+            d.discard();
+        }
         SYNCED_VISUAL_PORTALS.remove(portal.name.toLowerCase(Locale.ROOT));
     }
 
     private static boolean syncPortalVisuals(ServerLevel level, PortalEntry portal) {
-        if (level == null || portal == null) return false;
+        return syncPortalVisualsDetailed(level, portal) != null;
+    }
+
+    /**
+     * All chunks overlapped by {@code search} must be loaded before any
+     * cleanup/spawn: portals straddling chunk borders (e.g. mayak across
+     * X=64) otherwise duplicate tiles in the not-yet-loaded neighbour.
+     */
+    private static boolean allPortalChunksLoaded(ServerLevel level, AABB search) {
+        int[] span = PortalChunks.chunkSpan(search.minX, search.maxX, search.minZ, search.maxZ);
+        for (int chunkX = span[0]; chunkX <= span[1]; chunkX++) {
+            for (int chunkZ = span[2]; chunkZ <= span[3]; chunkZ++) {
+                if (!level.isLoaded(BlockPos.containing(chunkX << 4, 64, chunkZ << 4))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @return {@code {removedTiles, spawnedTiles}}, or {@code null} when
+     *         any overlapped chunk is not loaded yet (caller must retry
+     *         later and must not mark the portal as visually synced).
+     */
+    private static int[] syncPortalVisualsDetailed(ServerLevel level, PortalEntry portal) {
+        if (level == null || portal == null) return null;
         double cx = (portal.minX + portal.maxX) * 0.5;
         double cy = (portal.minY + portal.maxY) * 0.5;
         double cz = (portal.minZ + portal.maxZ) * 0.5;
-        if (!level.isLoaded(BlockPos.containing(cx, cy, cz))) {
-            return false;
-        }
 
         String key = portal.name.toLowerCase(Locale.ROOT);
         String tag = VISUAL_TAG_PREFIX + key;
         AABB search = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(4.0);
+        if (!allPortalChunksLoaded(level, search)) {
+            return null;
+        }
+
+        int removed = 0;
+        java.util.Set<java.util.UUID> discarded = new HashSet<>();
         for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, search, e -> e.entityTags().contains(tag))) {
-            d.discard();
+            if (discarded.add(d.getUUID())) {
+                d.discard();
+                removed++;
+            }
+        }
+        // Orphan cleanup: tiles from a renamed/resized/recreated portal
+        // carry the generic tag but not this portal's name tag.
+        AABB inside = new AABB(portal.minX, portal.minY, portal.minZ, portal.maxX, portal.maxY, portal.maxZ).inflate(0.5);
+        for (Display.ItemDisplay d : level.getEntitiesOfClass(Display.ItemDisplay.class, inside, e -> e.entityTags().contains("lhtrk_portal_visual"))) {
+            if (discarded.add(d.getUUID())) {
+                d.discard();
+                removed++;
+            }
         }
 
         SYNCED_VISUAL_PORTALS.add(key);
         if (!isSurfaceEnabled(portal)) {
-            return true;
+            return new int[]{removed, 0};
         }
 
         ItemStack stack = new ItemStack(Items.STAINED_GLASS_PANE.cyan());
         stack.set(DataComponents.ITEM_MODEL, PORTAL_ITEM_MODEL);
+        int spawned = 0;
 
         double dx = Math.max(0.2, portal.maxX - portal.minX);
         double dy = Math.max(0.2, portal.maxY - portal.minY);
@@ -1221,7 +1276,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                 for (int r = 0; r < rows; r++) {
                     double tx = portal.minX + (c + 0.5) * tileW;
                     double tz = portal.minZ + (r + 0.5) * tileH;
-                    spawnPortalTile(level, stack, tag, tx, cy, tz, 0.0F, 90.0F, tileW, tileH);
+                    if (spawnPortalTile(level, stack, tag, tx, cy, tz, 0.0F, 90.0F, tileW, tileH)) spawned++;
                 }
             }
         } else if (dx >= dz) {
@@ -1233,7 +1288,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                 for (int r = 0; r < rows; r++) {
                     double tx = portal.minX + (c + 0.5) * tileW;
                     double ty = portal.minY + (r + 0.5) * tileH;
-                    spawnPortalTile(level, stack, tag, tx, ty, cz, 0.0F, 0.0F, tileW, tileH);
+                    if (spawnPortalTile(level, stack, tag, tx, ty, cz, 0.0F, 0.0F, tileW, tileH)) spawned++;
                 }
             }
         } else {
@@ -1245,32 +1300,35 @@ public class LhtrkPortalsMod implements ModInitializer {
                 for (int r = 0; r < rows; r++) {
                     double tz = portal.minZ + (c + 0.5) * tileW;
                     double ty = portal.minY + (r + 0.5) * tileH;
-                    spawnPortalTile(level, stack, tag, cx, ty, tz, 90.0F, 0.0F, tileW, tileH);
+                    if (spawnPortalTile(level, stack, tag, cx, ty, tz, 90.0F, 0.0F, tileW, tileH)) spawned++;
                 }
             }
         }
-        return true;
+        return new int[]{removed, spawned};
     }
 
-    private static void spawnPortalTile(ServerLevel level, ItemStack template, String portalTag,
-                                        double x, double y, double z, float yaw, float pitch,
-                                        float scaleX, float scaleY) {
+    private static boolean spawnPortalTile(ServerLevel level, ItemStack template, String portalTag,
+                                           double x, double y, double z, float yaw, float pitch,
+                                           float scaleX, float scaleY) {
         Display.ItemDisplay display = EntityTypes.ITEM_DISPLAY.create(level, EntitySpawnReason.COMMAND);
-        if (display == null) return;
+        if (display == null) return false;
         display.setPos(x, y, z);
         display.setYRot(yaw);
         display.setXRot(pitch);
         display.setItemStack(template.copy());
         display.setItemTransform(ItemDisplayContext.NONE);
         display.setBrightnessOverride(Brightness.FULL_BRIGHT);
+        display.setBillboardConstraints(Display.BillboardConstraints.FIXED);
         display.setTransformation(new Transformation(null, null, new Vector3f(scaleX, scaleY, 1.0F), null));
         display.setViewRange(1.5F);
         display.setShadowRadius(0.0F);
+        display.setShadowStrength(0.0F);
         display.setWidth(Math.max(scaleX, 1.0F));
         display.setHeight(Math.max(scaleY, 1.0F));
         display.addTag("lhtrk_portal_visual");
         display.addTag(portalTag);
         level.addFreshEntity(display);
+        return true;
     }
 
     private static int removePortal(MinecraftServer server, String name,
