@@ -603,6 +603,16 @@ public final class ProfileDialog {
                 ProfileStorage.save(target);
                 openEditProfileDialog(viewer, target);
             }
+            case "toggle_ext_cmds" -> {
+                if (!isOwner) return;
+                target.extendedCommands = !target.extendedCommands;
+                ProfileStorage.save(target);
+                MinecraftServer srv = viewer.level().getServer();
+                if (srv != null) {
+                    srv.getCommands().sendCommands(viewer);
+                }
+                openEditProfileDialog(viewer, target);
+            }
             case "accent_picker" -> {
                 if (isOwner) openAccentPicker(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             }
@@ -2170,10 +2180,13 @@ public final class ProfileDialog {
         String themeTitle = themeDisplayName(data.theme);
         String accentTitle = accentDisplayName(data.accentColor);
         String fontLabel = data.boldHeaders ? "Шрифт: Жирний" : "Шрифт: Звичайний";
+        String extCmdLabel = data.extendedCommands ? "Команди: Розширені" : "Команди: Стандартні";
+        int extCmdCol = data.extendedCommands ? theme.onlineColor() : theme.secondaryText();
         List<ActionButton> actions = List.of(
                 styledBtn189(theme, themeIconFor(data.theme), "Тема: " + trimToPixels(themeTitle, 118, false), theme.btnTextPrimary(), "theme_picker", targetTag(data.uuid)),
                 styledBtn189(theme, ICON_PALETTE, "Колір: " + trimToPixels(accentTitle, 114, false), headerAccentOf(data, theme), "accent_picker", targetTag(data.uuid)),
                 styledBtn189(theme, ICON_BIO, fontLabel, theme.btnTextPrimary(), "toggle_font_bold", targetTag(data.uuid)),
+                styledBtn189(theme, ICON_GEAR, extCmdLabel, extCmdCol, "toggle_ext_cmds", targetTag(data.uuid)),
                 styledUrlBtn189(theme, ICON_UPLOAD, "Завантажити фото (catbox.moe)", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
                         "https://catbox.moe/", "Відкрити https://catbox.moe/ у браузері, щоб завантажити PNG/JPG картинку й отримати прямий лінк"),
                 styledBtn189(theme, ICON_SAVE, "Зберегти біо й аватар", theme.onlineColor(), "edit_save", targetTag(data.uuid))
