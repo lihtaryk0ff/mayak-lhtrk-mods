@@ -59,7 +59,8 @@ public final class ProfileDialog {
     private static final int MAX_SHOWCASE = 5;
     private static final int WALL_PER_PAGE = 5;
     private static final int FRIENDS_PER_PAGE = 5;
-    private static final int DM_PER_PAGE = 5;
+    private static final int DM_PER_PAGE = 4;
+    private static final ThreadLocal<Boolean> USE_REGULAR_FONT = ThreadLocal.withInitial(() -> false);
     private static final int PICKER_PER_PAGE = 10;
 
     // 2-Column Unified Layout Grid (identical across ALL themes!)
@@ -88,6 +89,12 @@ public final class ProfileDialog {
     private static final String ICON_SAVE = "\uE143";
     private static final String ICON_UPLOAD = "\uE144";
     private static final String ICON_THEME = "\uE145";
+    private static final String ICON_THEME_MAYAK_NIGHT = "\uE16A";
+    private static final String ICON_THEME_MAYAK_SILK = "\uE16B";
+    private static final String ICON_THEME_SILK = "\uE16C";
+    private static final String ICON_THEME_NIGHT = "\uE16D";
+    private static final String ICON_THEME_SCROLL = "\uE16E";
+    private static final String ICON_THEME_AMETHYST = "\uE16F";
     private static final String ICON_PALETTE = "\uE146";
     private static final String ICON_SEARCH = "\uE147";
     private static final String ICON_REFRESH = "\uE148";
@@ -255,7 +262,13 @@ public final class ProfileDialog {
     private static final ThemeSpec THEME_DARK = new ThemeSpec(
             "dark", '\uE1A0', false,
             0xE6E9EF, 0x9AA1AE, 0x6E7685, 0x4ADE80, 0xE6E9EF,
-            202, 170, 170, 232, 192, 192, FONT_HEADER_SANS, FONT_TITLE_SANS
+            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
+    );
+
+    private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
+            "mayak_light", '\uE220', true,
+            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x168A52, 0x2B231D,
+            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
     private static final ThemeSpec THEME_MIDNIGHT = new ThemeSpec(
@@ -282,11 +295,12 @@ public final class ProfileDialog {
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String[][] THEME_OPTIONS = {
-            {"dark",     "Неоновий Графіт"},
-            {"light",    "Теплий Шовк (Світла)"},
-            {"midnight", "Нічний Маяк (Океан)"},
-            {"book",     "Старовинний Сувій (РП)"},
-            {"grimoire", "Аметистовий Гримуар (РП)"}
+            {"dark",        "Маяк Ніч",   ICON_THEME_MAYAK_NIGHT},
+            {"mayak_light", "Маяк Шовк",  ICON_THEME_MAYAK_SILK},
+            {"light",       "Шовк",       ICON_THEME_SILK},
+            {"midnight",    "Ніч",        ICON_THEME_NIGHT},
+            {"book",        "РП сувій",   ICON_THEME_SCROLL},
+            {"grimoire",    "РП аметист", ICON_THEME_AMETHYST}
     };
 
     private static final String[][] ACCENT_PALETTE = {
@@ -453,6 +467,8 @@ public final class ProfileDialog {
                 0xE155, 11, 0xE156, 11, 0xE157, 11, 0xE158, 11, 0xE159, 11,
                 // Advancement & Badge frames (32x32 -> adv 33px) + RP Bio (\uE15E -> 11px)
                 0xE15B, 33, 0xE15C, 33, 0xE15D, 33, 0xE15E, 11, 0xE15F, 33,
+                // 6 unique 16x16 theme selector icons (height 10 -> 10px + 1px gap = 11px)
+                0xE16A, 11, 0xE16B, 11, 0xE16C, 11, 0xE16D, 11, 0xE16E, 11, 0xE16F, 11,
                 // 10 Custom 22x22 Badge Icons (\uE160..\uE169 -> adv 23px)
                 0xE160, 23, 0xE161, 23, 0xE162, 23, 0xE163, 23, 0xE164, 23,
                 0xE165, 23, 0xE166, 23, 0xE167, 23, 0xE168, 23, 0xE169, 23,
@@ -471,14 +487,25 @@ public final class ProfileDialog {
     }
 
     private static ThemeSpec themeOf(ProfileStorage.ProfileData data) {
+        USE_REGULAR_FONT.set(data != null && !data.boldHeaders);
         if (data == null || data.theme == null) return THEME_DARK;
         return switch (data.theme) {
             case "light" -> THEME_LIGHT;
+            case "mayak_light" -> THEME_MAYAK_LIGHT;
             case "midnight" -> THEME_MIDNIGHT;
             case "book" -> THEME_BOOK;
             case "grimoire" -> THEME_GRIMOIRE;
             default -> THEME_DARK;
         };
+    }
+
+    private static String themeIconFor(String themeKey) {
+        if (themeKey != null) {
+            for (String[] opt : THEME_OPTIONS) {
+                if (opt[0].equalsIgnoreCase(themeKey)) return opt[2];
+            }
+        }
+        return ICON_THEME;
     }
 
     /**
@@ -563,12 +590,18 @@ public final class ProfileDialog {
             case "theme_set" -> {
                 if (!isOwner) return;
                 String newTheme = tag.getStringOr("theme", target.theme);
-                if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("midnight")
-                        || newTheme.equals("book") || newTheme.equals("grimoire")) {
+                if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("mayak_light")
+                        || newTheme.equals("midnight") || newTheme.equals("book") || newTheme.equals("grimoire")) {
                     target.theme = newTheme;
                     ProfileStorage.save(target);
                 }
                 openThemePicker(viewer, target);
+            }
+            case "toggle_font_bold" -> {
+                if (!isOwner) return;
+                target.boldHeaders = !target.boldHeaders;
+                ProfileStorage.save(target);
+                openEditProfileDialog(viewer, target);
             }
             case "accent_picker" -> {
                 if (isOwner) openAccentPicker(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
@@ -1139,7 +1172,7 @@ public final class ProfileDialog {
                 dmTag.putString("partner", data.uuid);
                 String dmLbl = unreadFrom > 0 ? ("Написати в ПП (" + unreadFrom + ")") : "Написати в ПП";
                 actions.add(styledBtn189(theme, ICON_DM, dmLbl, theme.onlineColor(), "dm_chat", dmTag));
-                int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+                int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
                 actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати з друзів", delCol, "friend_remove", fTag));
             } else if (theyAdded) {
                 actions.add(styledBtn189(theme, ICON_ADD_FRIEND, "Прийняти в друзі", theme.onlineColor(), "friend_add", fTag));
@@ -1154,9 +1187,8 @@ public final class ProfileDialog {
             }
         }
 
-        String safeTitleName = trimToTitlePixels(data.name, 174, theme);
-        MutableComponent cleanTitle = iconPrefix(ICON_TITLE_PROFILE)
-                .append(titleText(" Профіль • " + safeTitleName, theme, accSpec));
+        String safeTitleName = trimToTitlePixels(data.name, 190, theme);
+        MutableComponent cleanTitle = titleText("Профіль • " + safeTitleName, theme, accSpec);
         showDialog(viewer, withOuterWindow(cleanTitle, theme, WindowKind.MAIN), body, List.of(), actions, 2, styledCloseBtn189(theme));
     }
 
@@ -1177,6 +1209,7 @@ public final class ProfileDialog {
     }
 
     private static MutableComponent styledFontText(String text, ThemeSpec theme, String accentSpec, FontDescription font) {
+        boolean regular = Boolean.TRUE.equals(USE_REGULAR_FONT.get());
         if (accentSpec != null && accentSpec.startsWith("grad:") && accentSpec.contains("-")) {
             int dash = accentSpec.indexOf('-');
             int c1 = adjustForThemeBg(parseColor(accentSpec.substring(5, dash), 0xEF7FAA), theme);
@@ -1190,19 +1223,24 @@ public final class ProfileDialog {
                 int r = (int) Math.round(r1 + (r2 - r1) * t);
                 int g = (int) Math.round(g1 + (g2 - g1) * t);
                 int b = (int) Math.round(b1 + (b2 - b1) * t);
-                Style st = Style.EMPTY.withColor((r << 16) | (g << 8) | b).withFont(font);
+                Style st = Style.EMPTY.withColor((r << 16) | (g << 8) | b);
+                if (!regular) st = st.withFont(font);
                 if (theme.lightBg()) st = st.withoutShadow();
                 out.append(Component.literal(String.valueOf(text.charAt(i))).setStyle(st));
             }
             return out;
         }
-        Style st = Style.EMPTY.withColor(adjustForThemeBg(primaryAccentRgb(accentSpec), theme)).withFont(font);
+        Style st = Style.EMPTY.withColor(adjustForThemeBg(primaryAccentRgb(accentSpec), theme));
+        if (!regular) st = st.withFont(font);
         if (theme.lightBg()) st = st.withoutShadow();
         return Component.literal(text).setStyle(st);
     }
 
     private static MutableComponent headerText(String text, ThemeSpec theme, int color) {
-        Style st = Style.EMPTY.withColor(color).withFont(theme.headerFont());
+        Style st = Style.EMPTY.withColor(color);
+        if (!Boolean.TRUE.equals(USE_REGULAR_FONT.get())) {
+            st = st.withFont(theme.headerFont());
+        }
         if (theme.lightBg()) {
             st = st.withoutShadow();
         }
@@ -1582,7 +1620,7 @@ public final class ProfileDialog {
     }
 
     private static ActionButton styledCloseBtnWidth(int width, int skinPxW, String skinGlyph, ThemeSpec theme) {
-        int closeCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+        int closeCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
         MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
         int contentW = exactPixelWidth(content);
         if ((contentW & 1) != 0) {
@@ -1674,7 +1712,7 @@ public final class ProfileDialog {
         );
         List<ActionButton> actions = List.of(
                 styledBtn189(theme, ICON_SAVE, "Зберегти біографію", theme.onlineColor(), "rp_bio_save", targetTag(data.uuid)),
-                styledBtn189(theme, ICON_TRASH, "Скинути до стандартної", (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B, "rp_bio_reset", targetTag(data.uuid))
+                styledBtn189(theme, ICON_TRASH, "Скинути до стандартної", theme.lightBg() ? 0xB91C1C : 0xFF6B6B, "rp_bio_reset", targetTag(data.uuid))
         );
         ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до біографії", theme.btnTextPrimary(), "rp_bio", targetTag(data.uuid));
         MutableComponent title = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Редагування біографії", theme, data.accentColor));
@@ -1773,7 +1811,7 @@ public final class ProfileDialog {
             actions.add(styledBtn189(theme, ICON_NEXT, "Наступна (" + (safePage + 2) + "/" + totalPages + ")", navCol, "stats_pin", next));
         }
         if (!data.pinnedStats.isEmpty()) {
-            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
             actions.add(styledBtn189(theme, ICON_TRASH, "Скинути закріплення", delCol, "stats_pin_reset", targetTag(data.uuid)));
         }
 
@@ -1924,7 +1962,7 @@ public final class ProfileDialog {
         }
 
         if (filledAdvs > 0 || filledBadges > 0) {
-            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
             actions.add(styledBtn189(theme, ICON_TRASH, "Очистити всі вітрини", delCol, "showcases_clear_all", targetTag(data.uuid)));
         }
 
@@ -1957,7 +1995,7 @@ public final class ProfileDialog {
         if (currentId != null && !currentId.isBlank()) {
             CompoundTag clr = targetTag(data.uuid);
             clr.putInt("slot", slot);
-            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
             actions.add(styledBtn189(theme, ICON_TRASH, "Звільнити слот #" + (slot + 1), delCol, "badge_slot_clear", clr));
         }
         for (ProfileStorage.BadgeDef b : granted) {
@@ -2019,7 +2057,7 @@ public final class ProfileDialog {
                     delTag.putLong("ts", c.timestampMs);
                     delTag.putString("author", c.authorUuid != null ? c.authorUuid : "");
                     delTag.putInt("page", safePage);
-                    int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+                    int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
                     actions.add(styledBtn189(theme, ICON_TRASH, "Видалити запис #" + (idx + 1), delCol, "wall_delete", delTag));
                 }
             } else if (k == 0 && total == 0) {
@@ -2131,9 +2169,11 @@ public final class ProfileDialog {
 
         String themeTitle = themeDisplayName(data.theme);
         String accentTitle = accentDisplayName(data.accentColor);
+        String fontLabel = data.boldHeaders ? "Шрифт: Жирний" : "Шрифт: Звичайний";
         List<ActionButton> actions = List.of(
-                styledBtn189(theme, ICON_THEME, "Тема: " + trimToPixels(themeTitle, 118, false), theme.btnTextPrimary(), "theme_picker", targetTag(data.uuid)),
+                styledBtn189(theme, themeIconFor(data.theme), "Тема: " + trimToPixels(themeTitle, 118, false), theme.btnTextPrimary(), "theme_picker", targetTag(data.uuid)),
                 styledBtn189(theme, ICON_PALETTE, "Колір: " + trimToPixels(accentTitle, 114, false), headerAccentOf(data, theme), "accent_picker", targetTag(data.uuid)),
+                styledBtn189(theme, ICON_BIO, fontLabel, theme.btnTextPrimary(), "toggle_font_bold", targetTag(data.uuid)),
                 styledUrlBtn189(theme, ICON_UPLOAD, "Завантажити фото (catbox.moe)", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
                         "https://catbox.moe/", "Відкрити https://catbox.moe/ у браузері, щоб завантажити PNG/JPG картинку й отримати прямий лінк"),
                 styledBtn189(theme, ICON_SAVE, "Зберегти біо й аватар", theme.onlineColor(), "edit_save", targetTag(data.uuid))
@@ -2155,7 +2195,7 @@ public final class ProfileDialog {
             boolean sel = pair[0].equalsIgnoreCase(data.theme);
             CompoundTag t = targetTag(data.uuid);
             t.putString("theme", pair[0]);
-            actions.add(styledBtn189(theme, ICON_THEME, (sel ? "✔ " : "") + pair[1],
+            actions.add(styledBtn189(theme, pair[2], (sel ? "✔ " : "") + pair[1],
                     sel ? theme.onlineColor() : theme.btnTextPrimary(), "theme_set", t));
         }
 
@@ -2298,7 +2338,7 @@ public final class ProfileDialog {
         if (currentAdvId != null && !currentAdvId.isBlank()) {
             CompoundTag clrTag = targetTag(data.uuid);
             clrTag.putInt("slot", slot);
-            int delCol = (theme == THEME_LIGHT) ? 0xB91C1C : 0xFF6B6B;
+            int delCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
             actions.add(styledBtn189(theme, ICON_TRASH, "Звільнити слот #" + (slot + 1), delCol, "adv_slot_clear", clrTag));
         }
         int navCol = theme.secondaryText();
@@ -2674,34 +2714,63 @@ public final class ProfileDialog {
         rows[1] = subCardLine(10, hdrLine);
 
         for (int k = 0; k < DM_PER_PAGE; k++) {
-            int rBase = 2 + k * 3;
+            int rBase = 2 + k * 4;
             if (k < visibleCount) {
                 ProfileStorage.DmMessage m = thread.messages.get(startInclusive + k);
                 boolean fromMe = myUuid.toString().equals(m.senderUuid);
-                List<Component> av = AvatarManager.getOrBuildMiniAvatarFromB64OrUuid(m.senderAvatar64, m.senderUuid, "dm_" + m.timestampMs, rawAccent);
+                boolean isLatest = (safePage == 0 && k == visibleCount - 1);
+                int avBorder = isLatest ? theme.onlineColor() : rawAccent;
+                List<Component> av = AvatarManager.getOrBuildMiniAvatarFromB64OrUuid(m.senderAvatar64, m.senderUuid, "dm_" + m.timestampMs + (isLatest ? "_new" : ""), avBorder);
 
                 rows[rBase] = withSubMiniAvatar(blankGridLine(), av);
 
-                MutableComponent hdr = fromMe
-                        ? bubbleHeaderText(k, trimToPixels(me.name, 120, true), theme, accSpec)
-                        : bubbleText(k, trimToPixels(m.senderName, 120, true), theme, theme.onlineColor(), true, false);
-                hdr.append(bubbleText(k, "  •  " + DATE_TIME.format(Instant.ofEpochMilli(m.timestampMs)), theme, theme.mutedText(), false, false));
+                MutableComponent hdr = Component.empty();
+                if (isLatest) {
+                    hdr.append(styledText("▸ ", theme, theme.onlineColor(), true, false));
+                }
+                hdr.append(fromMe
+                        ? headerText(trimToPixels(me.name, 112, true), theme, accSpec)
+                        : styledText(trimToPixels(m.senderName, 112, true), theme, theme.onlineColor(), true, false));
+                hdr.append(styledText(" • " + DATE_TIME.format(Instant.ofEpochMilli(m.timestampMs)), theme, theme.mutedText(), false, false));
                 if (fromMe) {
-                    hdr.append(bubbleText(k, m.read ? "  ✔✔" : "  ✔", theme, m.read ? theme.onlineColor() : theme.mutedText(), false, false));
+                    hdr.append(styledText(m.read ? "  ✔✔" : "  ✔", theme, m.read ? theme.onlineColor() : theme.mutedText(), false, false));
+                }
+                if (isLatest) {
+                    hdr.append(styledText("  [НОВЕ]", theme, theme.lightBg() ? 0xB45309 : 0xFEE440, true, false));
                 }
                 rows[rBase + 1] = subTextColLine(hdr);
-                rows[rBase + 2] = subTextColLine(bubbleText(k, trimToPixels(m.text, 318, false), theme, theme.primaryText(), false, false));
+
+                List<String> wrapped = wrapByPixels(m.text != null ? m.text : "", 308, 2);
+                String line1 = wrapped.isEmpty() ? "" : wrapped.get(0);
+                String line2 = wrapped.size() > 1 ? wrapped.get(1) : "";
+                int msgColor = isLatest
+                        ? (theme.lightBg() ? 0x111827 : 0xFFFFFF)
+                        : theme.primaryText();
+                if (isLatest) {
+                    rows[rBase + 2] = subTextColLine(styledText("▏ ", theme, theme.onlineColor(), false, false)
+                            .append(styledText(line1, theme, msgColor, false, false)));
+                    rows[rBase + 3] = line2.isEmpty()
+                            ? blankGridLine()
+                            : subTextColLine(styledText("▏ ", theme, theme.onlineColor(), false, false)
+                                    .append(styledText(line2, theme, msgColor, false, false)));
+                } else {
+                    rows[rBase + 2] = subTextColLine(styledText(line1, theme, msgColor, false, false));
+                    rows[rBase + 3] = line2.isEmpty()
+                            ? blankGridLine()
+                            : subTextColLine(styledText(line2, theme, msgColor, false, false));
+                }
             } else if (k == 0 && total == 0) {
                 rows[rBase] = blankGridLine();
-                rows[rBase + 1] = subTextColLine(bubbleText(k, "Історія повідомлень із " + partner.name + " порожня.", theme, theme.mutedText(), false, true));
-                rows[rBase + 2] = subTextColLine(bubbleText(k, mutual ? "Натисни «Написати» внизу, щоб почати діалог!" : "Писати в ПП можна лише взаємним друзям.", theme, mutual ? theme.secondaryText() : 0xFF6B6B, false, true));
+                rows[rBase + 1] = subTextColLine(styledText("Історія повідомлень із " + partner.name + " порожня.", theme, theme.mutedText(), false, true));
+                rows[rBase + 2] = subTextColLine(styledText(mutual ? "Натисни «Написати» внизу, щоб почати діалог!" : "Писати в ПП можна лише взаємним друзям.", theme, mutual ? theme.secondaryText() : 0xFF6B6B, false, true));
+                rows[rBase + 3] = blankGridLine();
             } else {
                 rows[rBase] = blankGridLine();
                 rows[rBase + 1] = blankGridLine();
                 rows[rBase + 2] = blankGridLine();
+                rows[rBase + 3] = blankGridLine();
             }
         }
-        rows[17] = blankGridLine();
         rows[18] = blankGridLine();
         rows[19] = blankGridLine();
 
