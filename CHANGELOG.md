@@ -3,6 +3,15 @@
 Усі помітні зміни цього проєкту документуються тут.
 Формат базується на [Keep a Changelog](https://keepachangelog.com/uk/1.1.0/), версії відповідають [Semantic Versioning](https://semver.org/lang/uk/).
 
+## [1.5.2] - 2026-12-16
+
+### Fixed
+- **Портали (`lhtrk-portals`, `resourcepack`):**
+  - `syncPortalVisuals()` перевіряє завантаженість **усіх** чанків у межах порталу (`PortalChunks`), щоб не виникали дублікати `ItemDisplay` на межах чанків.
+  - Видалення сирітських `lhtrk_portal_visual` усередині порталу, явне `BillboardConstraints.FIXED` і `shadowRadius/Strength = 0`.
+  - Плоска модель `mayak_portal.json` (`7.99..8.01`, `shade: false`) — прибрано світлий/білий квадрат на поверхні порталу.
+  - `/portal sync` виводить кількість прибраних старих і створених нових тайлів.
+
 ## [1.5.1] - 2026-12-16
 
 ### Added
