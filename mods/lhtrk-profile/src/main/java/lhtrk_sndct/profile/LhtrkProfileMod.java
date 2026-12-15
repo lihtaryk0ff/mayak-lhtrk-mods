@@ -63,7 +63,10 @@ public class LhtrkProfileMod implements ModInitializer {
                         }
                         parts.add(sName + " (" + entry.getValue() + ")");
                     }
-                    String clickCmd = (singleSenderName != null) ? ("/пп " + singleSenderName) : "/пп";
+                    ProfileStorage.ProfileData myProf = ProfileStorage.getOrCreate(sp.getUUID(), sp.getName().getString());
+                    String clickCmd = myProf.extendedCommands
+                            ? ((singleSenderName != null) ? ("/пп " + singleSenderName) : "/пп")
+                            : "/профіль";
                     MutableComponent msg = Component.literal("✉ У тебе " + totalUnread + " непрочитаних повідомлень у ПП від: ")
                             .withColor(0x00F5D4)
                             .append(Component.literal(String.join(", ", parts)).withStyle(s -> s.withColor(0xEF7FAA).withBold(true)))
@@ -92,9 +95,10 @@ public class LhtrkProfileMod implements ModInitializer {
                 dispatcher.register(buildProfileRootCommand(cmd));
             }
 
-            // Standalone Ukrainian & English Friends commands: /друзі, /friends
+            // Standalone Ukrainian & English Friends commands: /друзі, /friends (extended commands only)
             for (String fCmd : new String[]{"друзі", "friends"}) {
                 dispatcher.register(Commands.literal(fCmd)
+                        .requires(LhtrkProfileMod::hasExtendedCommands)
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             ProfileStorage.updateSnapshot(player);
@@ -104,8 +108,9 @@ public class LhtrkProfileMod implements ModInitializer {
                         }));
             }
 
-            // Standalone Ukrainian Showcases command: /вітрини
+            // Standalone Ukrainian Showcases command: /вітрини (extended commands only)
             dispatcher.register(Commands.literal("вітрини")
+                    .requires(LhtrkProfileMod::hasExtendedCommands)
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -114,9 +119,9 @@ public class LhtrkProfileMod implements ModInitializer {
                         return 1;
                     }));
 
-            // Standalone Ukrainian Private Message commands: /пп, /повідомлення
+            // Standalone Ukrainian Private Message commands: /пп, /повідомлення (extended commands only)
             for (String dmCmd : new String[]{"пп", "повідомлення"}) {
-                dispatcher.register(buildDmCommand(dmCmd));
+                dispatcher.register(buildDmCommand(dmCmd).requires(LhtrkProfileMod::hasExtendedCommands));
             }
 
             // Staff Badge commands: /badge, /бейдж
@@ -128,6 +133,13 @@ public class LhtrkProfileMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
     }
 
+    private static boolean hasExtendedCommands(CommandSourceStack src) {
+        ServerPlayer sp = src.getPlayer();
+        if (sp == null) return true;
+        ProfileStorage.ProfileData d = ProfileStorage.getOrCreate(sp.getUUID(), sp.getName().getString());
+        return d.extendedCommands;
+    }
+
     private static LiteralArgumentBuilder<CommandSourceStack> buildProfileRootCommand(String rootLiteral) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(rootLiteral)
                 .executes(ctx -> {
@@ -137,9 +149,10 @@ public class LhtrkProfileMod implements ModInitializer {
                     return 1;
                 });
 
-        // avatar / аватар
+        // avatar / аватар (extended commands only)
         for (String avLit : new String[]{"avatar", "аватар"}) {
-            LiteralArgumentBuilder<CommandSourceStack> avNode = Commands.literal(avLit);
+            LiteralArgumentBuilder<CommandSourceStack> avNode = Commands.literal(avLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands);
             for (String clrLit : new String[]{"clear", "очистити", "скинути"}) {
                 avNode.then(Commands.literal(clrLit)
                         .executes(ctx -> {
@@ -193,9 +206,10 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(avNode);
         }
 
-        // theme / тема
+        // theme / тема (extended commands only)
         for (String thLit : new String[]{"theme", "тема"}) {
             root.then(Commands.literal(thLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("style", StringArgumentType.word())
                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                     List.of("dark", "light", "midnight", "book", "grimoire", "темна", "світла", "маяк", "сувій", "гримуар"), builder))
@@ -216,9 +230,10 @@ public class LhtrkProfileMod implements ModInitializer {
                             })));
         }
 
-        // bio / біо
+        // bio / біо (extended commands only)
         for (String bioLit : new String[]{"bio", "біо"}) {
-            LiteralArgumentBuilder<CommandSourceStack> bioNode = Commands.literal(bioLit);
+            LiteralArgumentBuilder<CommandSourceStack> bioNode = Commands.literal(bioLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands);
             for (String clrLit : new String[]{"clear", "очистити"}) {
                 bioNode.then(Commands.literal(clrLit)
                         .executes(ctx -> {
@@ -258,9 +273,10 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(bioNode);
         }
 
-        // wall / стіна
+        // wall / стіна (extended commands only)
         for (String wallLit : new String[]{"wall", "стіна"}) {
             root.then(Commands.literal(wallLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("target", StringArgumentType.word())
                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
@@ -296,9 +312,10 @@ public class LhtrkProfileMod implements ModInitializer {
                                     }))));
         }
 
-        // showcases / вітрини
+        // showcases / вітрини (extended commands only)
         for (String shLit : new String[]{"showcases", "вітрини"}) {
             root.then(Commands.literal(shLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands)
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -307,9 +324,10 @@ public class LhtrkProfileMod implements ModInitializer {
                     }));
         }
 
-        // friends / друзі
+        // friends / друзі (extended commands only)
         for (String frLit : new String[]{"friends", "друзі"}) {
             root.then(Commands.literal(frLit)
+                    .requires(LhtrkProfileMod::hasExtendedCommands)
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -318,9 +336,9 @@ public class LhtrkProfileMod implements ModInitializer {
                     }));
         }
 
-        // dm / пп
+        // dm / пп (extended commands only)
         for (String dmLit : new String[]{"dm", "пп"}) {
-            root.then(buildDmCommand(dmLit));
+            root.then(buildDmCommand(dmLit).requires(LhtrkProfileMod::hasExtendedCommands));
         }
 
         // Staff: title / титул
