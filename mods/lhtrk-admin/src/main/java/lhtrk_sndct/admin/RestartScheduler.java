@@ -3,6 +3,7 @@ package lhtrk_sndct.admin;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
+import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.core.LhtrkJson;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -137,7 +138,7 @@ public final class RestartScheduler {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             player.connection.send(new ClientboundSetTitleTextPacket(Component.empty()));
             player.connection.send(new ClientboundSetSubtitleTextPacket(Component.empty()));
-            player.sendSystemMessage(Component.empty(), true);
+            ActionBarBus.clear(player, ActionBarBus.CH_RESTART);
         }
         broadcastChat(server, Component.literal(config.cancelMessage).withColor(0x00F5D4));
         return true;
@@ -293,7 +294,7 @@ public final class RestartScheduler {
 
     private static void sendActionBarToAll(MinecraftServer server, Component msg) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            player.sendSystemMessage(msg, true);
+            ActionBarBus.set(player, ActionBarBus.CH_RESTART, ActionBarBus.PRIO_RESTART, msg, 2_500L);
         }
     }
 

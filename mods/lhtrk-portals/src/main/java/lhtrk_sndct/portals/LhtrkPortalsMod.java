@@ -8,6 +8,7 @@ import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.math.Transformation;
+import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.core.LhtrkJson;
 import net.fabricmc.api.ModInitializer;
@@ -461,7 +462,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                     if (entry.getValue().appliedNausea) {
                         player.removeEffect(MobEffects.NAUSEA);
                     }
-                    player.sendSystemMessage(Component.empty(), true);
+                    ActionBarBus.clear(player, ActionBarBus.CH_PORTAL);
                 }
                 it.remove();
             }
@@ -519,7 +520,8 @@ public class LhtrkPortalsMod implements ModInitializer {
             double secLeft = Math.max(0.0, (delayTicks - state.ticks) / 20.0);
             String bar = "█".repeat(filled) + "░".repeat(totalBars - filled);
             String msg = String.format(Locale.ROOT, "✦ %s  %.1fс", bar, secLeft);
-            player.sendSystemMessage(Component.literal(msg).withColor(parseHexColor(portal.particleColor)), true);
+            ActionBarBus.set(player, ActionBarBus.CH_PORTAL, ActionBarBus.PRIO_PORTAL,
+                    Component.literal(msg).withColor(parseHexColor(portal.particleColor)), 2_500L);
 
             if (state.ticks < delayTicks) {
                 return;
@@ -619,7 +621,8 @@ public class LhtrkPortalsMod implements ModInitializer {
         }
 
         if (!config.msgTeleported.isEmpty()) {
-            arrivedPlayer.sendSystemMessage(Component.literal(config.msgTeleported).withColor(0x00F5D4), true);
+            ActionBarBus.set(arrivedPlayer, ActionBarBus.CH_PORTAL, ActionBarBus.PRIO_PORTAL,
+                    Component.literal(config.msgTeleported).withColor(0x00F5D4), 3_000L);
         }
         targetLevel.sendParticles(ParticleTypes.PORTAL, portal.targetX, portal.targetY + 1.0, portal.targetZ, 24, 0.45, 0.65, 0.45, 0.2);
         targetLevel.sendParticles(ParticleTypes.END_ROD, portal.targetX, portal.targetY + 1.0, portal.targetZ, 10, 0.35, 0.5, 0.35, 0.04);
@@ -957,7 +960,8 @@ public class LhtrkPortalsMod implements ModInitializer {
         long last = PROTECT_MSG_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
         if (now - last >= GUEST_MSG_COOLDOWN_MS) {
             PROTECT_MSG_COOLDOWNS.put(player.getUUID(), now);
-            player.sendSystemMessage(Component.literal(config.msgProtected).withColor(0xFF2A85), true);
+            ActionBarBus.set(player, ActionBarBus.CH_ALERT, ActionBarBus.PRIO_ALERT,
+                    Component.literal(config.msgProtected).withColor(0xFF2A85), 3_000L);
             player.connection.send(new ClientboundSoundPacket(
                     SoundEvents.NOTE_BLOCK_BASS,
                     SoundSource.BLOCKS,

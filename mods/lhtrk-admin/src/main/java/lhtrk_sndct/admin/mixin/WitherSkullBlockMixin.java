@@ -1,5 +1,6 @@
 package lhtrk_sndct.admin.mixin;
 
+import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -27,7 +28,8 @@ public abstract class WitherSkullBlockMixin {
             if (level instanceof ServerLevel sl && sl.getBlockState(pos.below()).is(BlockTags.WITHER_SUMMON_BASE_BLOCKS)) {
                 AABB area = new AABB(pos).inflate(8.0);
                 for (ServerPlayer player : sl.getEntitiesOfClass(ServerPlayer.class, area)) {
-                    player.sendSystemMessage(Component.literal("◇ У світі Маяк не можна спавнити Візера!").withColor(0xFF5555), true);
+                    ActionBarBus.set(player, ActionBarBus.CH_ALERT, ActionBarBus.PRIO_ALERT,
+                            Component.literal("◇ У світі Маяк не можна спавнити Візера!").withColor(0xFF5555), 3_000L);
                 }
             }
             ci.cancel();

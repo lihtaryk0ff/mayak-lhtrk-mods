@@ -279,6 +279,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID u = handler.getPlayer().getUUID();
+            ActionBarBus.onDisconnect(u);
             MediaStreamTracker.onDisconnect(u);
             MESSAGE_COOLDOWNS.remove(u);
             ELYTRA_COOLDOWNS.remove(u);
@@ -375,6 +376,7 @@ public class LhtrkAccessMod implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            ActionBarBus.tick(server);
             int tickCount = server.getTickCount();
 
             if (tickCount % 600 == 300) {
@@ -1402,7 +1404,8 @@ public class LhtrkAccessMod implements ModInitializer {
             return;
         }
         ELYTRA_COOLDOWNS.put(player.getUUID(), now);
-        player.sendSystemMessage(Component.literal(accessConfig.msgElytraDenied).withColor(0xFF2A85), true);
+        ActionBarBus.set(player, ActionBarBus.CH_ALERT, ActionBarBus.PRIO_ALERT,
+                Component.literal(accessConfig.msgElytraDenied).withColor(0xFF2A85), 3_000L);
         player.connection.send(new ClientboundSoundPacket(
                 SoundEvents.NOTE_BLOCK_BASS,
                 SoundSource.BLOCKS,
