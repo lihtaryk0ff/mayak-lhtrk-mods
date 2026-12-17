@@ -137,6 +137,9 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgGuestWarningPrefix = "◇ У тебе доступ Гостя! Отримати доступ Гравця: ";
         public String msgDiscordLabel = "[Discord]";
         public String msgDiscordHover = "Натисни, щоб перейти в Discord та отримати доступ Гравця";
+        public int guestReminderIntervalSeconds = 300;
+        public String msgGuestReminderPrefix = "◇ Ти зараз у режимі Гостя. Подай анкету в Discord, щоб отримати повний доступ: ";
+        public String msgGuestReminderLabel = "[Подати анкету в Discord]";
         public String msgOutsideMayak = "◇ Цей світ доступний лише з доступом Гравця! Повернення на МАЯК через 5 сек...";
         public String msgStuckSuccess = "✦ Тебе повернуто на точку спавну МАЯКА!";
         public String msgSubGranted = "✦ Тобі відкрито доступ Гравця! Дозволено будівництво та всі світи.";
@@ -249,11 +252,16 @@ public class LhtrkAccessMod implements ModInitializer {
             if (isFullPlayer(player)) {
                 updateUuidAndNameOnJoin(player);
                 player.removeEffect(MobEffects.MINING_FATIGUE);
+                if (player.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.ADVENTURE) {
+                    player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                }
                 if (isMedia(player)) {
                     MediaStreamTracker.checkOnJoin(server, player, accessConfig, getMediaEntry(player));
                 }
             } else {
                 player.removeTag("subscriber");
+                enforceGuestAdventureMode(player);
+                unlockRootAdvancementsForGuest(server, player);
                 applyGuestFatigue(player);
                 pacifyMobsAroundGuest(player);
                 if (!player.level().dimension().equals(MAYAK_DIM)) {
@@ -265,6 +273,7 @@ public class LhtrkAccessMod implements ModInitializer {
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             if (accessConfig.creativeServerMode) return;
             if (!alive && !isFullPlayer(newPlayer)) {
+                enforceGuestAdventureMode(newPlayer);
                 applyGuestFatigue(newPlayer);
                 if (!newPlayer.level().dimension().equals(MAYAK_DIM)) {
                     teleportBackToMayak(newPlayer, newPlayer.level().getServer());
@@ -419,7 +428,14 @@ public class LhtrkAccessMod implements ModInitializer {
 
                 // Підтримуємо прихований ефект Втоми від копання (без іконки та частинок зілля)
                 if (tickCount % 40 == 0) {
+                    enforceGuestAdventureMode(player);
                     applyGuestFatigue(player);
+                }
+
+                // Періодичне нагадування Гостям із посиланням на анкету в Discord (кожні 5 хв)
+                int reminderTicks = Math.max(60, accessConfig.guestReminderIntervalSeconds) * 20;
+                if (tickCount > 0 && tickCount % reminderTicks == 0) {
+                    sendGuestDiscordReminder(player);
                 }
 
                 if (tickCount % 10 == 0) {
@@ -529,6 +545,9 @@ public class LhtrkAccessMod implements ModInitializer {
                                     if (onlinePlayer != null) {
                                         onlinePlayer.addTag("subscriber");
                                         onlinePlayer.removeEffect(MobEffects.MINING_FATIGUE);
+                                        if (onlinePlayer.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.ADVENTURE) {
+                                            onlinePlayer.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                                        }
                                         onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgSubGranted)
                                                 .withColor(0x00F5D4));
                                         if (countDoneAdvancements(server, onlinePlayer) < 100) {
@@ -575,6 +594,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                     if (onlinePlayer != null) {
                                         onlinePlayer.removeTag("subscriber");
                                         applyGuestFatigue(onlinePlayer);
+                                        enforceGuestAdventureMode(onlinePlayer);
                                         pacifyMobsAroundGuest(onlinePlayer);
                                         server.getCommands().sendCommands(onlinePlayer);
                                         onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgUnsubRevoked)
@@ -718,7 +738,8 @@ public class LhtrkAccessMod implements ModInitializer {
                                         if (onlinePlayer != null) {
                                             if (!isFullPlayer(onlinePlayer)) {
                                                 applyGuestFatigue(onlinePlayer);
-                                                pacifyMobsAroundGuest(onlinePlayer);
+                                                enforceGuestAdventureMode(onlinePlayer);
+                                        pacifyMobsAroundGuest(onlinePlayer);
                                             }
                                             server.getCommands().sendCommands(onlinePlayer);
                                             onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgMediaRevoked)
@@ -843,7 +864,8 @@ public class LhtrkAccessMod implements ModInitializer {
                                         if (onlinePlayer != null) {
                                             if (!isFullPlayer(onlinePlayer)) {
                                                 applyGuestFatigue(onlinePlayer);
-                                                pacifyMobsAroundGuest(onlinePlayer);
+                                                enforceGuestAdventureMode(onlinePlayer);
+                                        pacifyMobsAroundGuest(onlinePlayer);
                                             }
                                             server.getCommands().sendCommands(onlinePlayer);
                                             onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgModerRevoked)
@@ -1413,6 +1435,48 @@ public class LhtrkAccessMod implements ModInitializer {
                 0.7F, 0.5F,
                 player.level().getRandom().nextLong()
         ));
+    }
+
+    private static void enforceGuestAdventureMode(ServerPlayer player) {
+        if (player == null || accessConfig.creativeServerMode) return;
+        if (player.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL) {
+            player.setGameMode(net.minecraft.world.level.GameType.ADVENTURE);
+        }
+    }
+
+    private static void unlockRootAdvancementsForGuest(MinecraftServer server, ServerPlayer player) {
+        if (server == null || player == null) return;
+        for (net.minecraft.advancements.AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
+            if (holder.value().parent().isEmpty() && holder.value().display().isPresent()) {
+                var progress = player.getAdvancements().getOrStartProgress(holder);
+                if (!progress.isDone()) {
+                    for (String criterion : progress.getRemainingCriteria()) {
+                        player.getAdvancements().award(holder, criterion);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void sendGuestDiscordReminder(ServerPlayer player) {
+        if (player == null) return;
+        String url = (accessConfig.discordUrl != null && !accessConfig.discordUrl.isBlank())
+                ? accessConfig.discordUrl
+                : "https://discord.gg/gxEgpubfqa";
+        String prefix = accessConfig.msgGuestReminderPrefix != null
+                ? accessConfig.msgGuestReminderPrefix
+                : "◇ Ти зараз у режимі Гостя. Подай анкету в Discord, щоб отримати повний доступ: ";
+        String label = accessConfig.msgGuestReminderLabel != null
+                ? accessConfig.msgGuestReminderLabel
+                : "[Подати анкету в Discord]";
+        Component msg = Component.literal(prefix).withColor(0xE2E8F0)
+                .append(Component.literal(label).withStyle(style -> style
+                        .withColor(0x00F5D4)
+                        .withBold(true)
+                        .withUnderlined(true)
+                        .withClickEvent(new ClickEvent.OpenUrl(URI.create(url)))
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))));
+        player.sendSystemMessage(msg);
     }
 
     private static void sendGuestWarning(ServerPlayer player) {

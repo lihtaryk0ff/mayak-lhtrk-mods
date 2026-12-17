@@ -274,10 +274,17 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     }
 
     static Component tabAdvancementsComponent(boolean creative, Integer syncedAdvancements, int localAdvancements) {
-        int n = creative ? (syncedAdvancements != null ? syncedAdvancements : 0) : localAdvancements;
-        if (n <= 0) {
-            return Component.empty();
+        if (creative) {
+            int n = syncedAdvancements != null ? syncedAdvancements : 0;
+            if (n <= 0) {
+                return Component.empty();
+            }
+            return Component.empty()
+                    .append(Component.literal("[").withStyle(ChatFormatting.DARK_GRAY))
+                    .append(Component.literal("\u2605 " + n).withColor(0xFEE440))
+                    .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY));
         }
+        int n = Math.max(0, localAdvancements);
         return Component.empty()
                 .append(Component.literal("[").withStyle(ChatFormatting.DARK_GRAY))
                 .append(Component.literal("\u2605 " + n).withColor(0xFEE440))
@@ -288,7 +295,9 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         boolean creative = LhtrkAccessMod.isCreativeServerMode();
         MinecraftServer server = player.level().getServer();
         Integer synced = creative ? ProxyBridge.getRemoteAdvancements(server, player.getUUID()) : null;
-        int local = creative ? 0 : (server != null ? LhtrkAccessMod.getDoneAdvancementsCount(server, player) : 0);
+        int local = (creative || !LhtrkAccessMod.isFullPlayer(player))
+                ? 0
+                : (server != null ? LhtrkAccessMod.getDoneAdvancementsCount(server, player) : 0);
         return tabAdvancementsComponent(creative, synced, local);
     }
 
