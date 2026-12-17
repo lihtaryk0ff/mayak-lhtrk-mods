@@ -18,6 +18,10 @@ public abstract class GuestAdvancementsMixin {
     @Inject(method = "award", at = @At("HEAD"), cancellable = true)
     private void lhtrk$blockAdvancementsForGuests(AdvancementHolder holder, String criterion, CallbackInfoReturnable<Boolean> cir) {
         if (this.player != null && !LhtrkAccessMod.isFullPlayer(this.player)) {
+            // Allow root tab advancements so Guests can open the L Advancements screen and browse available advancements
+            if (holder != null && holder.value().parent().isEmpty() && holder.value().display().isPresent()) {
+                return;
+            }
             cir.setReturnValue(false);
         }
     }

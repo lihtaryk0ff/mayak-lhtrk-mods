@@ -24,8 +24,8 @@ class TabAdvancementsTest {
     }
 
     @Test
-    void zeroAdvancementsShowsNothing() {
-        assertEquals("", LhtrkPlaceholdersMod.tabAdvancementsComponent(false, null, 0).getString());
+    void zeroAdvancementsShowsZeroOnMainAndEmptyOnCreative() {
+        assertEquals("[\u2605 0]", LhtrkPlaceholdersMod.tabAdvancementsComponent(false, null, 0).getString());
         assertEquals("", LhtrkPlaceholdersMod.tabAdvancementsComponent(true, 0, 5).getString());
     }
 }
