@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
@@ -79,6 +80,7 @@ public class LhtrkAdminMod implements ModInitializer {
             adminConfigPath = server.getServerDirectory().resolve("config").resolve("lhtrk_admin.json");
             reloadAdminConfig();
             RestartScheduler.init(server, LOGGER);
+            ChatLogger.init(server, LOGGER);
             TestModeManager.init(server);
             LhtrkAccessMod.setTestModeCheck(TestModeManager::isInTestMode);
         });
@@ -103,6 +105,18 @@ public class LhtrkAdminMod implements ModInitializer {
             }
             return true;
         });
+
+        ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) ->
+                ChatLogger.logChat(sender.getName().getString(), message.signedContent()));
+
+        ServerMessageEvents.COMMAND_MESSAGE.register((message, source, params) ->
+                ChatLogger.logCommandMessage(source.getTextName(), message.signedContent()));
+
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                ChatLogger.logJoin(handler.getPlayer().getName().getString()));
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                ChatLogger.logLeave(handler.getPlayer().getName().getString()));
 
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
             if (entity instanceof ServerPlayer player && TestModeManager.isPostExitInvulnerable(player)) {
