@@ -260,8 +260,8 @@ public class LhtrkProfileMod implements ModInitializer {
                         }
                         BIO_COOLDOWNS.put(player.getUUID(), now);
                         String text = ProfileDialog.sanitizePua(StringArgumentType.getString(ctx, "text")).trim();
-                        if (text.length() > 200) {
-                            text = text.substring(0, 200);
+                        if (text.length() > 300) {
+                            text = text.substring(0, 300);
                         }
                         ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                         data.bio = text;

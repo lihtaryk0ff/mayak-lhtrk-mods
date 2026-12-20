@@ -163,11 +163,19 @@ public class LhtrkAccessMod implements ModInitializer {
         public String creativeTargetServer = "creative";
         public String survivalTargetServer = "mayak";
         public int creativeDamageCooldownSeconds = 60;
+        public int creativeMinAdvancements = 150;
+        public boolean creativeRequireZoneOrCoop = true;
         public String msgCreativeNoAccess = "◇ Креатив доступний лише гравцям із доступом Гравця! Отримати доступ: ";
         public String msgCreativeCombatWait = "◇ Ти нещодавно отримав урон! Зачекай ще {sec} сек. перед телепортацією на Креатив.";
         public String msgCreativeTeleport = "✎ Телепортація на Креатив...";
         public String msgSurvivalTeleport = "☀ Повернення на Маяк (основа)...";
         public String msgCreativeKickGuest = "◇ Креатив доступний лише гравцям із доступом Гравця!\nОтримати доступ: https://discord.gg/gxEgpubfqa";
+    }
+
+    private static volatile java.util.function.Predicate<ServerPlayer> creativeZoneCheck = null;
+
+    public static void setCreativeAccessZoneCheck(java.util.function.Predicate<ServerPlayer> check) {
+        creativeZoneCheck = check;
     }
 
     public static class MayakSpawnConfig {
@@ -487,6 +495,25 @@ public class LhtrkAccessMod implements ModInitializer {
                                         .withColor(0xFF2A85)
                                         .append(discordLink));
                                 return 0;
+                            }
+                            if (!hasStaffAccess(ctx.getSource())) {
+                                int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
+                                int doneAdv = (int) getDoneAdvancementsCount(ctx.getSource().getServer(), player);
+                                boolean hasAdv = doneAdv >= minAdv;
+                                boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
+                                        || creativeZoneCheck == null
+                                        || creativeZoneCheck.test(player);
+                                if (!hasAdv || !hasZone) {
+                                    StringBuilder reason = new StringBuilder("◇ Для входу на Креатив потрібно:");
+                                    if (!hasAdv) {
+                                        reason.append("\n • щонайменше ").append(minAdv).append(" досягнень (у тебе: ").append(doneAdv).append("/").append(minAdv).append(")");
+                                    }
+                                    if (!hasZone) {
+                                        reason.append("\n • мати зону на карті (/zone create) або бути в кооперативі (/coop)");
+                                    }
+                                    player.sendSystemMessage(Component.literal(reason.toString()).withColor(0xFF5555));
+                                    return 0;
+                                }
                             }
                             long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
                             if (cooldownMs > 0) {

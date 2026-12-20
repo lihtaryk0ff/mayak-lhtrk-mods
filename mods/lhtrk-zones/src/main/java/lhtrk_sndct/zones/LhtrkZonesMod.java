@@ -366,6 +366,8 @@ public class LhtrkZonesMod implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+        LhtrkAccessMod.setCreativeAccessZoneCheck(sp ->
+                MayakZonesAPI.getPlayerRegionSummary(sp.getUUID(), sp.getName().getString()) != null);
         registerCommands();
         LOGGER.info("Модуль LHTRK sndct Zones завантажено! (BlueMap={})", blueMapAvailable);
     }
