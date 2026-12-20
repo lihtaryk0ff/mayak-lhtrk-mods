@@ -187,6 +187,82 @@ public class LhtrkAccessMod implements ModInitializer {
         return player != null && testModeCheck != null && testModeCheck.test(player);
     }
 
+    public static boolean canTransferToCreative(ServerPlayer player, boolean sendReason) {
+        if (player == null) return false;
+        MinecraftServer server = player.level().getServer();
+        if (server == null) return false;
+        if (accessConfig.creativeServerMode) return false;
+        boolean staffOrTest = hasStaffAccess(player.createCommandSourceStack()) || isInTestMode(player);
+        if (!isFullPlayer(player)) {
+            if (sendReason) {
+                Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
+                        .setStyle(Style.EMPTY
+                                .withColor(0x00F5D4)
+                                .withUnderlined(true)
+                                .withClickEvent(new ClickEvent.OpenUrl(URI.create(accessConfig.discordUrl)))
+                                .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))
+                        );
+                player.sendSystemMessage(Component.literal(accessConfig.msgCreativeNoAccess)
+                        .withColor(0xFF2A85)
+                        .append(discordLink));
+            }
+            return false;
+        }
+        if (!staffOrTest) {
+            int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
+            int doneAdv = (int) getDoneAdvancementsCount(server, player);
+            boolean hasAdv = doneAdv >= minAdv;
+            boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
+                    || creativeZoneCheck == null
+                    || creativeZoneCheck.test(player);
+            if (!hasAdv || !hasZone) {
+                if (sendReason) {
+                    StringBuilder reason = new StringBuilder("◇ Для входу на Креатив потрібно:");
+                    if (!hasAdv) {
+                        reason.append("\n • щонайменше ").append(minAdv).append(" досягнень (у тебе: ").append(doneAdv).append("/").append(minAdv).append(")");
+                    }
+                    if (!hasZone) {
+                        reason.append("\n • мати зону на карті (/zone create) або бути в кооперативі (/coop)");
+                    }
+                    player.sendSystemMessage(Component.literal(reason.toString()).withColor(0xFF5555));
+                }
+                return false;
+            }
+            long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
+            if (cooldownMs > 0) {
+                long lastDmg = LAST_DAMAGE_MS.getOrDefault(player.getUUID(), 0L);
+                long elapsed = System.currentTimeMillis() - lastDmg;
+                if (lastDmg > 0L && elapsed < cooldownMs) {
+                    if (sendReason) {
+                        long remainSec = (cooldownMs - elapsed + 999L) / 1000L;
+                        String msg = accessConfig.msgCreativeCombatWait.replace("{sec}", String.valueOf(remainSec));
+                        player.sendSystemMessage(Component.literal(msg).withColor(0xFF5555));
+                    }
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public static void transferToProxyServer(ServerPlayer player, String targetServer) {
+        if (player == null || targetServer == null || targetServer.isBlank()) return;
+        MinecraftServer server = player.level().getServer();
+        if (server == null) return;
+        boolean toCreative = targetServer.equalsIgnoreCase(accessConfig.creativeTargetServer) || "creative".equalsIgnoreCase(targetServer);
+        if (!accessConfig.creativeServerMode) {
+            ProxyBridge.recordLocalAdvancements(player.getUUID(), (int) getDoneAdvancementsCount(server, player));
+            ProxyBridge.recordLocalPlaytime(player.getUUID(), player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.PLAY_TIME)), false);
+            ProxyBridge.broadcastMetaSync(server, false);
+        } else {
+            ProxyBridge.recordLocalPlaytime(player.getUUID(), player.getStats().getValue(net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.PLAY_TIME)), true);
+            ProxyBridge.broadcastMetaSync(server, true);
+        }
+        String msg = toCreative ? accessConfig.msgCreativeTeleport : accessConfig.msgSurvivalTeleport;
+        player.sendSystemMessage(Component.literal(msg).withColor(toCreative ? 0xFFD166 : 0x00F5D4));
+        ProxyBridge.sendConnect(player, targetServer.trim());
+    }
+
     public static class MayakSpawnConfig {
         public double x;
         public double y;

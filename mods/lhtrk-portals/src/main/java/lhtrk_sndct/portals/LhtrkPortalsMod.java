@@ -144,6 +144,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         public double maxY;
         public double maxZ;
         public String targetDim;
+        public String targetProxyServer = null;
         public double targetX;
         public double targetY;
         public double targetZ;
@@ -302,6 +303,12 @@ public class LhtrkPortalsMod implements ModInitializer {
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
                                     .executes(ctx -> setPortalTarget(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure))))
+                    .then(Commands.literal("server")
+                            .then(Commands.argument("name", StringArgumentType.word())
+                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
+                                    .then(Commands.argument("serverId", StringArgumentType.word())
+                                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("creative", "mayak", "clear"), builder))
+                                            .executes(ctx -> setPortalProxyServer(StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "serverId"), ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure)))))
                     .then(Commands.literal("color")
                             .then(Commands.argument("name", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getPortalNames(), builder))
@@ -373,7 +380,10 @@ public class LhtrkPortalsMod implements ModInitializer {
                                 } else {
                                     ctx.getSource().sendSuccess(() -> Component.literal("✦ Портали (" + config.portals.size() + "):").withColor(0x00F5D4), false);
                                     for (PortalEntry p : config.portals) {
-                                        String info = String.format(" • %s (%s -> %s)", p.name, p.sourceDim, p.targetDim);
+                                        String dest = (p.targetProxyServer != null && !p.targetProxyServer.isBlank())
+                                                ? ("server:" + p.targetProxyServer)
+                                                : p.targetDim;
+                                        String info = String.format(" • %s (%s -> %s)", p.name, p.sourceDim, dest);
                                         ctx.getSource().sendSuccess(() -> Component.literal(info), false);
                                     }
                                 }
@@ -436,6 +446,22 @@ public class LhtrkPortalsMod implements ModInitializer {
                     }
                 }
 
+                boolean isProxyPortal = portal.targetProxyServer != null && !portal.targetProxyServer.isBlank();
+                if (isProxyPortal) {
+                    if ("creative".equalsIgnoreCase(portal.targetProxyServer)
+                            && !LhtrkAccessMod.canTransferToCreative(player, false)) {
+                        long lastWarn = GUEST_DENY_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+                        if (now - lastWarn >= GUEST_MSG_COOLDOWN_MS) {
+                            GUEST_DENY_COOLDOWNS.put(player.getUUID(), now);
+                            LhtrkAccessMod.canTransferToCreative(player, true);
+                        }
+                        continue;
+                    }
+                    stillCharging.add(player.getUUID());
+                    handlePlayerPortalCharge(sourceLevel, null, player, portal, tick, now);
+                    continue;
+                }
+
                 ServerLevel targetLevel = portal.getTargetKey() != null
                         ? server.getLevel(portal.getTargetKey())
                         : resolveLevel(server, portal.targetDim);
@@ -456,7 +482,8 @@ public class LhtrkPortalsMod implements ModInitializer {
                 }
             }
 
-            if (spawnParticles && playerNearby && isEntitiesAllowed(portal)) {
+            if (spawnParticles && playerNearby && isEntitiesAllowed(portal)
+                    && (portal.targetProxyServer == null || portal.targetProxyServer.isBlank())) {
                 ServerLevel targetLevel = portal.getTargetKey() != null
                         ? server.getLevel(portal.getTargetKey())
                         : resolveLevel(server, portal.targetDim);
@@ -565,6 +592,15 @@ public class LhtrkPortalsMod implements ModInitializer {
                                               ServerPlayer player, PortalEntry portal, long now) {
         UUID playerUuid = player.getUUID();
         TELEPORT_COOLDOWNS.put(playerUuid, now);
+
+        if (portal.targetProxyServer != null && !portal.targetProxyServer.isBlank()) {
+            if ("creative".equalsIgnoreCase(portal.targetProxyServer)
+                    && !LhtrkAccessMod.canTransferToCreative(player, true)) {
+                return;
+            }
+            LhtrkAccessMod.transferToProxyServer(player, portal.targetProxyServer);
+            return;
+        }
 
         Vec3 targetPos = new Vec3(portal.targetX, portal.targetY, portal.targetZ);
         boolean allowMobs = isEntitiesAllowed(portal);
@@ -918,6 +954,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             return 0;
         }
         entry.targetDim = player.level().dimension().identifier().toString();
+        entry.targetProxyServer = null;
         entry.targetX = Math.round(player.getX() * 100.0) / 100.0;
         entry.targetY = Math.round(player.getY() * 100.0) / 100.0;
         entry.targetZ = Math.round(player.getZ() * 100.0) / 100.0;
@@ -926,6 +963,28 @@ public class LhtrkPortalsMod implements ModInitializer {
         entry.invalidateCache();
         saveConfig();
         ok.accept(() -> Component.literal("✦ Точку прибуття для '" + name + "' оновлено (" + entry.targetDim + ").").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int setPortalProxyServer(String name, String serverIdRaw,
+                                            java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> ok,
+                                            java.util.function.Consumer<Component> err) {
+        PortalEntry entry = findPortal(name);
+        if (entry == null) {
+            err.accept(Component.literal("◇ Портал '" + name + "' не знайдено."));
+            return 0;
+        }
+        String sid = serverIdRaw == null ? "" : serverIdRaw.trim();
+        if (sid.isEmpty() || sid.equalsIgnoreCase("clear") || sid.equalsIgnoreCase("none")) {
+            entry.targetProxyServer = null;
+            saveConfig();
+            ok.accept(() -> Component.literal("◇ Кроссерверний перехід для '" + name + "' вимкнено.").withColor(0xFEE440), true);
+            return 1;
+        }
+        entry.targetProxyServer = sid;
+        entry.allowEntities = false;
+        saveConfig();
+        ok.accept(() -> Component.literal("✦ Портал '" + name + "' тепер перекидає на сервер '" + sid + "'!").withColor(0xFFD166), true);
         return 1;
     }
 
