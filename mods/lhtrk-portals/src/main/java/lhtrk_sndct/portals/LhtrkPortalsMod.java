@@ -545,6 +545,7 @@ public class LhtrkPortalsMod implements ModInitializer {
             CHARGING_PLAYERS.put(uuid, state);
 
             if (delayTicks > 0) {
+                boolean isProxy = portal.targetProxyServer != null && !portal.targetProxyServer.isBlank();
                 player.connection.send(new ClientboundSoundPacket(
                         BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.PORTAL_TRIGGER),
                         SoundSource.BLOCKS,
@@ -552,7 +553,7 @@ public class LhtrkPortalsMod implements ModInitializer {
                         0.45F, 0.9F,
                         sourceLevel.getRandom().nextLong()
                 ));
-                if (!player.hasEffect(MobEffects.NAUSEA)) {
+                if (!isProxy && !player.hasEffect(MobEffects.NAUSEA)) {
                     player.addEffect(new MobEffectInstance(MobEffects.NAUSEA, delayTicks + 40, 0, true, false, false));
                     state.appliedNausea = true;
                 }
@@ -599,12 +600,13 @@ public class LhtrkPortalsMod implements ModInitializer {
         TELEPORT_COOLDOWNS.put(playerUuid, now);
 
         if (portal.targetProxyServer != null && !portal.targetProxyServer.isBlank()) {
+            TELEPORT_COOLDOWNS.put(playerUuid, now + 3000L);
             if ("creative".equalsIgnoreCase(portal.targetProxyServer)
                     && !LhtrkAccessMod.canTransferToCreative(player, true)) {
                 return;
             }
+            ActionBarBus.clear(player, ActionBarBus.CH_PORTAL);
             // Update player's server-side coordinates OUTSIDE the portal box WITHOUT sending teleport packets
-            // (sending teleportTo packets on the same tick as ProxyBridge.sendConnect collides with proxy state switch!).
             AABB pBox = portal.getBox();
             if (portal.targetDim != null && portal.targetDim.equalsIgnoreCase(portal.sourceDim)
                     && !pBox.contains(portal.targetX, portal.targetY + 0.5, portal.targetZ)) {
@@ -629,7 +631,13 @@ public class LhtrkPortalsMod implements ModInitializer {
                 player.setYRot(player.getYRot() + 180.0F);
                 player.setXRot(0.0F);
             }
-            LhtrkAccessMod.transferToProxyServer(player, portal.targetProxyServer);
+            // Defer proxy transfer to the start of the next server tick so no portal tick packets collide with proxy switch!
+            String targetServer = portal.targetProxyServer;
+            sourceLevel.getServer().execute(() -> {
+                if (!player.hasDisconnected()) {
+                    LhtrkAccessMod.transferToProxyServer(player, targetServer);
+                }
+            });
             return;
         }
 
