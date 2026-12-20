@@ -3,7 +3,8 @@
   "package": "lhtrk_sndct.profile.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "ServerCommonPacketListenerMixin"
+    "ServerCommonPacketListenerMixin",
+    "MsgCommandMixin"
   ],
   "injectors": {
     "defaultRequire": 1

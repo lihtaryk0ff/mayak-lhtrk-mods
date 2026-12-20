@@ -242,6 +242,8 @@ public final class ProfileDialog {
         char cardRpBioR()  { return (char) (glyphBase + 5); }
         char cardListL()   { return (char) (glyphBase + 6); }
         char cardListR()   { return (char) (glyphBase + 7); }
+        char cardDmL()     { return (char) (glyphBase + 8); }
+        char cardDmR()     { return (char) (glyphBase + 9); }
         char cardInfo()    { return (char) (glyphBase + 14); }
         char cardBio()     { return (char) (glyphBase + 15); }
         char cardShEmpty() { return (char) (glyphBase + 16); }
@@ -957,10 +959,10 @@ public final class ProfileDialog {
 
         List<Component> avatarLayers = AvatarManager.getOrBuildAvatarLayers(data, rawAccent);
 
-        // Build exact 34-line 2-column grid (380px wide)
-        MutableComponent[] rows = new MutableComponent[34];
+        // Build exact 35-line 2-column grid (380px wide)
+        MutableComponent[] rows = new MutableComponent[35];
 
-        // Line 0: Left Info Card (X=0, 156x210) + Crisp 112x112 Avatar (X=22) + Right Ach Showcase Card (X=162, 218x84 with 5 slots!)
+        // Line 0: Left Info Card (X=0, 156x228 body) + Crisp 112x112 Avatar (X=22) + Right Ach Showcase Card (X=162, 218x84 with 5 slots!)
         rows[0] = buildTopAnchorLine(theme, avatarLayers);
 
         // Line 1: Right Card 1 Header ("шапка") -> Вітрина досягнень
@@ -1059,18 +1061,52 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x8F5E0A : 0xFEE440, false, false));
         rows[19] = twoColLine(LEFT_PAD, leftTime, RIGHT_HDR_X, null);
 
-        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x114) overlay + Left Advancements (yellow star aligned with 11px icons!)
+        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x132 body) overlay + Left Advancements (yellow star aligned with 11px icons!)
         MutableComponent leftAdv = noShadowShift(1)
                 .append(styledText("★", theme, theme.lightBg() ? 0xB47B00 : 0xFEE440, false, false))
                 .append(noShadowShift(2))
                 .append(styledText(" " + data.stats.advancements + " ачівок", theme, theme.lightBg() ? 0xB83B6A : 0xEF7FAA, false, false));
         rows[20] = rightCardOverlayWithLeft(theme, theme.cardWall(), LEFT_PAD, leftAdv);
 
-        // Line 21: Clean vertical breathing room on Left (separates stats from join date!) + Right Card 3 Header
+        // Line 21: Left Region / Level info (from MayakZonesAPI) + Right Card 3 Header
+        ZonesBridge.RegionInfo regionInfo = ZonesBridge.getRegionInfo(targetUuid, data.name);
+        MutableComponent leftRegion;
+        if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()) {
+            String lvlBadge = regionInfo.level() >= 3 ? "★" : "✦";
+            String shortReg = trimToPixels(regionInfo.zoneName(), 92, false);
+            String lvlSuffix = " (Р." + Math.max(0, regionInfo.level()) + ")";
+            int regColor = regionInfo.level() >= 3
+                    ? (theme.lightBg() ? 0xB47B00 : 0xFEE440)
+                    : (theme.lightBg() ? 0x0F766E : 0x00F5D4);
+            MutableComponent hover = Component.literal("Регіон: " + regionInfo.zoneName()).withStyle(s -> s.withColor(0x00F5D4).withBold(true))
+                    .append(Component.literal("\nРівень: " + Math.max(0, regionInfo.level()) + (regionInfo.permanent() ? " (Постійний)" : " (Тимчасовий)")).withColor(0xE2E8F0));
+            if (regionInfo.purpose() != null && !regionInfo.purpose().isBlank()) {
+                hover.append(Component.literal("\nПризначення: " + regionInfo.purpose()).withColor(0x94A3B8));
+            }
+            if (regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
+                hover.append(Component.literal("\nКооператив: " + regionInfo.coopName()).withColor(0xC77DFF));
+            }
+            leftRegion = noShadowShift(1)
+                    .append(styledText(lvlBadge, theme, regColor, false, false))
+                    .append(noShadowShift(2))
+                    .append(styledText(" " + shortReg + lvlSuffix, theme, regColor, false, false)
+                            .withStyle(st -> st.withHoverEvent(new HoverEvent.ShowText(hover))));
+        } else if (regionInfo != null && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
+            int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
+            leftRegion = noShadowShift(1)
+                    .append(styledText("✦", theme, coopColor, false, false))
+                    .append(noShadowShift(2))
+                    .append(styledText(" Кооп: " + trimToPixels(regionInfo.coopName(), 96, false), theme, coopColor, false, false));
+        } else {
+            leftRegion = noShadowShift(1)
+                    .append(styledText("◇", theme, theme.mutedText(), false, false))
+                    .append(noShadowShift(2))
+                    .append(styledText(" Без регіону", theme, theme.mutedText(), false, false));
+        }
         MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
                 .append(headerText(" Стіна профілю ", theme, accSpec))
                 .append(styledText("(" + data.wall.size() + ")", theme, theme.secondaryText(), false, false));
-        rows[21] = twoColLine(LEFT_PAD, null, RIGHT_HDR_X, wallHdr);
+        rows[21] = twoColLine(LEFT_PAD, leftRegion, RIGHT_HDR_X, wallHdr);
 
         // Prepare up to 3 Wall Comments + their 64x64->20x20 GUI px mini-avatars (vertically centered +2px inside bubbles!)
         MutableComponent[] wallTop = new MutableComponent[3];
@@ -1092,27 +1128,33 @@ public final class ProfileDialog {
             }
         }
 
-        // Line 22: Left First Joined Date (cleanly separated at bottom of Left Card 1!) + Right Wall Mini-Avatar #1
+        // Line 22: Left Coop sub-line (if player has BOTH zone & coop) or clean breathing room + Right Wall Mini-Avatar #1
+        MutableComponent leftCoopLine = null;
+        if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()
+                && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
+            int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
+            leftCoopLine = styledText("Кооп: " + trimToPixels(regionInfo.coopName(), 108, false), theme, coopColor, false, false);
+        }
+        rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftCoopLine, RIGHT_HDR_X, null), wallAvatars[0]);
+
+        // Line 23: Left First Joined Date (cleanly at bottom of taller Left Info Card!) + Right Wall Comment #1 top
         MutableComponent leftJoined = data.firstJoinedMs > 0
                 ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
                 : null;
-        rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftJoined, RIGHT_HDR_X, null), wallAvatars[0]);
+        rows[23] = twoColLine(LEFT_PAD, leftJoined, RIGHT_NOTE_X, wallTop[0]);
 
-        // Line 23: Left 6px gap + Right Wall Comment #1 top
-        rows[23] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallTop[0]);
+        // Line 24: Left 6px gap between Info Card and Bio Card + Right Wall Comment #1 bottom
+        rows[24] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallBot[0]);
 
-        // Line 24: Left Card 2 (Про себе, X=0, 156x78) overlay + Right Wall Comment #1 bottom
-        rows[24] = leftCardOverlayWithRight(theme, RIGHT_NOTE_X, wallBot[0]);
+        // Line 25: Left Card 2 (Про себе, X=0, 156x78) overlay + Right Wall Mini-Avatar #2
+        rows[25] = withWallMiniAvatar(leftCardOverlayWithRight(theme, RIGHT_NOTE_X, null), wallAvatars[1]);
 
-        // Line 25: Left Card 2 Header ("шапка": Про себе) + Right Wall Mini-Avatar #2
+        // Line 26: Left Card 2 Header ("шапка": Про себе) + Right Wall Comment #2 top
         MutableComponent bioHdr = iconPrefix(ICON_HDR_BIO)
                 .append(headerText(" Про себе", theme, accSpec));
-        rows[25] = withWallMiniAvatar(twoColLine(BIO_PAD, bioHdr, RIGHT_NOTE_X, null), wallAvatars[1]);
+        rows[26] = twoColLine(BIO_PAD, bioHdr, RIGHT_NOTE_X, wallTop[1]);
 
-        // Line 26: Left space below bio header + Right Wall Comment #2 top
-        rows[26] = twoColLine(BIO_PAD, null, RIGHT_NOTE_X, wallTop[1]);
-
-        // Lines 27..31: Left Wrapped Bio (up to 4 lines!) + Right Wall Comments #2/#3 + Mini-Avatar #3
+        // Lines 27..32: Left Wrapped Bio (up to 5 lines!) + Right Wall Comments #2/#3 + Mini-Avatar #3
         MutableComponent[] bioComps = new MutableComponent[5];
         if (wrappedBio.isEmpty()) {
             bioComps[0] = styledText("Гравець ще не додав", theme, theme.mutedText(), false, true);
@@ -1123,13 +1165,14 @@ public final class ProfileDialog {
             }
         }
 
-        rows[27] = twoColLine(BIO_PAD, bioComps[0], RIGHT_NOTE_X, wallBot[1]);
-        rows[28] = withWallMiniAvatar(twoColLine(BIO_PAD, bioComps[1], RIGHT_NOTE_X, null), wallAvatars[2]);
-        rows[29] = twoColLine(BIO_PAD, bioComps[2], RIGHT_NOTE_X, wallTop[2]);
-        rows[30] = twoColLine(BIO_PAD, bioComps[3], RIGHT_NOTE_X, wallBot[2]);
-        rows[31] = twoColLine(BIO_PAD, bioComps[4], RIGHT_NOTE_X, null);
-        rows[32] = blankGridLine();
+        rows[27] = twoColLine(BIO_PAD, null, RIGHT_NOTE_X, wallBot[1]);
+        rows[28] = withWallMiniAvatar(twoColLine(BIO_PAD, bioComps[0], RIGHT_NOTE_X, null), wallAvatars[2]);
+        rows[29] = twoColLine(BIO_PAD, bioComps[1], RIGHT_NOTE_X, wallTop[2]);
+        rows[30] = twoColLine(BIO_PAD, bioComps[2], RIGHT_NOTE_X, wallBot[2]);
+        rows[31] = twoColLine(BIO_PAD, bioComps[3], RIGHT_NOTE_X, null);
+        rows[32] = twoColLine(BIO_PAD, bioComps[4], RIGHT_NOTE_X, null);
         rows[33] = blankGridLine();
+        rows[34] = blankGridLine();
 
         MutableComponent unified = Component.empty();
         for (int i = 0; i < rows.length; i++) {
@@ -2717,9 +2760,9 @@ public final class ProfileDialog {
         ServerPlayer partnerOnline = server != null ? server.getPlayerList().getPlayer(partnerUuid) : null;
         AvatarManager.ensureSkinAvatarAsync(partner, partnerOnline);
 
-        // 5-Row Wall-style Backdrop Card (380x166, 20 lines -> 2-column 188px buttons anchored cleanly below!)
+        // Dedicated 4-Row DM Chat Backdrop Card (380x166 body, 4 x 36px message slots -> exact match for 2-line messages!)
         MutableComponent[] rows = new MutableComponent[20];
-        rows[0] = fullWidthCardAnchorLine(theme.cardListL(), theme.cardListR(), theme.listRW());
+        rows[0] = fullWidthCardAnchorLine(theme.cardDmL(), theme.cardDmR(), theme.listRW());
         MutableComponent hdrLine = iconPrefix(ICON_HDR_DM)
                 .append(headerText(" Чат із " + trimToPixels(partner.name, 110, true) + "  ", theme, accSpec))
                 .append(styledText(partnerOnline != null ? "● Зараз у грі" : ("○ " + formatRelativeSeen(partner.lastSeenMs, System.currentTimeMillis())),
@@ -2921,6 +2964,24 @@ public final class ProfileDialog {
             }
         }
         return true;
+    }
+
+    /**
+     * Mirrors a /msg chat whisper between mutual friends into Profile DM history and live-refreshes
+     * the recipient's open DM dialog if they are currently viewing this conversation.
+     */
+    public static void mirrorChatMsgToDm(ServerPlayer sender, ServerPlayer recipient, String rawText) {
+        if (sender == null || recipient == null) return;
+        String text = sanitizeText(rawText, 180);
+        if (text.isEmpty()) return;
+        ProfileStorage.ProfileData targetProf = ProfileStorage.getOrCreate(recipient.getUUID(), recipient.getName().getString());
+        ProfileStorage.DmMessage saved = ProfileStorage.sendDm(sender, targetProf, text);
+        if (saved == null) return;
+        ActiveDmView activeView = ACTIVE_DM_VIEWERS.get(recipient.getUUID());
+        if (activeView != null && activeView.isStillViewingPartner(recipient, sender.getUUID())) {
+            ProfileStorage.ProfileData senderProf = ProfileStorage.getOrCreate(sender.getUUID(), sender.getName().getString());
+            openDmChatDialog(recipient, senderProf, 0);
+        }
     }
 
     private static int friendSortPriority(ProfileStorage.ProfileData me, ProfileStorage.ProfileData other) {

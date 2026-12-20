@@ -3,4 +3,5 @@ dependencies {
     include project(':lhtrk-core')
     implementation project(':lhtrk-access')
     implementation project(':lhtrk-afk')
+    compileOnly project(':lhtrk-zones')
 }
