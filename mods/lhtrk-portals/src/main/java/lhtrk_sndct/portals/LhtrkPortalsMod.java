@@ -603,13 +603,14 @@ public class LhtrkPortalsMod implements ModInitializer {
                     && !LhtrkAccessMod.canTransferToCreative(player, true)) {
                 return;
             }
-            // Move player cleanly OUTSIDE the portal box before proxy transfer so their saved return coords
-            // on Mayak are outside the portal (prevents instant re-entry loop when returning from Creative!)
+            // Update player's server-side coordinates OUTSIDE the portal box WITHOUT sending teleport packets
+            // (sending teleportTo packets on the same tick as ProxyBridge.sendConnect collides with proxy state switch!).
             AABB pBox = portal.getBox();
             if (portal.targetDim != null && portal.targetDim.equalsIgnoreCase(portal.sourceDim)
                     && !pBox.contains(portal.targetX, portal.targetY + 0.5, portal.targetZ)) {
-                player.teleportTo(sourceLevel, portal.targetX, portal.targetY, portal.targetZ,
-                        Set.of(), portal.targetYaw, portal.targetPitch, true);
+                player.setPosRaw(portal.targetX, portal.targetY, portal.targetZ);
+                player.setYRot(portal.targetYaw);
+                player.setXRot(portal.targetPitch);
             } else {
                 double cx = (portal.minX + portal.maxX) * 0.5;
                 double cz = (portal.minZ + portal.maxZ) * 0.5;
@@ -618,16 +619,15 @@ public class LhtrkPortalsMod implements ModInitializer {
                 double outX = player.getX();
                 double outZ = player.getZ();
                 if (sizeX <= sizeZ) {
-                    // Thin along X -> push 2.5 blocks along X away from portal center
                     double dir = (player.getX() >= cx) ? 1.0 : -1.0;
                     outX = (dir > 0 ? portal.maxX : portal.minX) + dir * 2.5;
                 } else {
-                    // Thin along Z -> push 2.5 blocks along Z away from portal center
                     double dir = (player.getZ() >= cz) ? 1.0 : -1.0;
                     outZ = (dir > 0 ? portal.maxZ : portal.minZ) + dir * 2.5;
                 }
-                player.teleportTo(sourceLevel, outX, portal.minY, outZ,
-                        Set.of(), player.getYRot() + 180.0F, 0.0F, true);
+                player.setPosRaw(outX, portal.minY, outZ);
+                player.setYRot(player.getYRot() + 180.0F);
+                player.setXRot(0.0F);
             }
             LhtrkAccessMod.transferToProxyServer(player, portal.targetProxyServer);
             return;
