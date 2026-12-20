@@ -173,9 +173,18 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     private static volatile java.util.function.Predicate<ServerPlayer> creativeZoneCheck = null;
+    private static volatile java.util.function.Predicate<ServerPlayer> testModeCheck = null;
 
     public static void setCreativeAccessZoneCheck(java.util.function.Predicate<ServerPlayer> check) {
         creativeZoneCheck = check;
+    }
+
+    public static void setTestModeCheck(java.util.function.Predicate<ServerPlayer> check) {
+        testModeCheck = check;
+    }
+
+    public static boolean isInTestMode(ServerPlayer player) {
+        return player != null && testModeCheck != null && testModeCheck.test(player);
     }
 
     public static class MayakSpawnConfig {
@@ -475,8 +484,13 @@ public class LhtrkAccessMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String crCmd : new String[]{"creative", "креатив", "cr"}) {
                 dispatcher.register(Commands.literal(crCmd)
+                        .requires(src -> src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            if (!isInTestMode(player)) {
+                                player.sendSystemMessage(Component.literal("◇ Телепортація на Креатив доступна лише у тест-моді.").withColor(0xFF5555));
+                                return 0;
+                            }
                             if (accessConfig.creativeServerMode) {
                                 player.sendSystemMessage(Component.literal("✎ Ти вже на Креативі! Повернутись на основу: ")
                                         .withColor(0xFFD166)
@@ -538,6 +552,8 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String svCmd : new String[]{"survival", "основа", "маяк", "hub", "виживання", "назад"}) {
                 dispatcher.register(Commands.literal(svCmd)
+                        .requires(src -> accessConfig.creativeServerMode
+                                || (src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             if (!accessConfig.creativeServerMode) {
