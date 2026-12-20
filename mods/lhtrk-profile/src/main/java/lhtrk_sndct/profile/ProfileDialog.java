@@ -95,7 +95,7 @@ public final class ProfileDialog {
     private static final String ICON_THEME_NIGHT = "\uE16D";
     private static final String ICON_THEME_SCROLL = "\uE16E";
     private static final String ICON_THEME_AMETHYST = "\uE16F";
-    private static final String ICON_REGION = "\uE169";
+    private static final String ICON_REGION = "\uE14E";
     private static final String ICON_PALETTE = "\uE146";
     private static final String ICON_SEARCH = "\uE147";
     private static final String ICON_REFRESH = "\uE148";
@@ -464,7 +464,7 @@ public final class ProfileDialog {
                 0x25B6, 11, 0x25C9, 11, 0x25C7, 10, 0x263E, 11, 0x26A0, 11, 0x231A, 11,
                 // 14 New Action Badge Icons (\uE140..\uE14D -> height 10 -> exact 11px advance!)
                 0xE140, 11, 0xE141, 11, 0xE142, 11, 0xE143, 11, 0xE144, 11, 0xE145, 11, 0xE146, 11,
-                0xE147, 11, 0xE148, 11, 0xE149, 11, 0xE14A, 11, 0xE14B, 11, 0xE14C, 11, 0xE14D, 11,
+                0xE147, 11, 0xE148, 11, 0xE149, 11, 0xE14A, 11, 0xE14B, 11, 0xE14C, 11, 0xE14D, 11, 0xE14E, 11,
                 // 10 New Badge-style 16x16 profile icons (\uE150..\uE159 -> height 10 -> exact 11px advance!)
                 0xE150, 11, 0xE151, 11, 0xE152, 11, 0xE153, 11, 0xE154, 11,
                 0xE155, 11, 0xE156, 11, 0xE157, 11, 0xE158, 11, 0xE159, 11,
@@ -956,7 +956,7 @@ public final class ProfileDialog {
         for (ProfileStorage.BadgeDef b : slotBadges) {
             if (b != null) filledBadges++;
         }
-        List<String> wrappedBio = (data.bio != null && !data.bio.isBlank()) ? wrapByPixels(data.bio, 138, 6) : List.of();
+        List<String> wrappedBio = (data.bio != null && !data.bio.isBlank()) ? wrapByPixels(data.bio, 138, 5) : List.of();
 
         List<Component> avatarLayers = AvatarManager.getOrBuildAvatarLayers(data, rawAccent);
 
@@ -1005,7 +1005,13 @@ public final class ProfileDialog {
         // Lines 13..15: Right Card 2 Body (rows[15] is 5 lines below rows[10] -> exact same Y-center as rows[5]!)
         rows[13] = blankGridLine();
         rows[14] = blankGridLine();
-        // Line 15: Left Player Name (cleanly below avatar, separated from stats by blank Line 16!) + Right Card 2 Body
+        if (filledBadges == 0) {
+            rows[15] = blankGridLine();
+        } else {
+            rows[15] = rightLeftLine(RIGHT_SLOT_START_X, buildPositionalBadgeIcons(slotBadges));
+        }
+
+        // Line 16: Left Player Name (cleanly below avatar frame on ALL themes!)
         String displayName = trimToPixels(data.name, 134, true);
         MutableComponent leftName = headerText(displayName, theme, accSpec);
         if (data.title != null && !data.title.isEmpty()) {
@@ -1015,16 +1021,12 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x9A6B16 : 0xFEE440, false, false));
             }
         }
-        if (filledBadges == 0) {
-            rows[15] = twoColLine(LEFT_PAD, leftName, RIGHT_HDR_X, null);
-        } else {
-            rows[15] = twoColLine(LEFT_PAD, leftName, RIGHT_SLOT_START_X, buildPositionalBadgeIcons(slotBadges));
-        }
+        rows[16] = twoColLine(LEFT_PAD, leftName, RIGHT_HDR_X, null);
 
-        // Line 16: Clean vertical breathing room between Nickname and Player Info!
-        rows[16] = blankGridLine();
+        // Line 17: Clean vertical breathing room between Nickname and Player Info!
+        rows[17] = blankGridLine();
 
-        // Line 17: Left Online Status & World + Right Card 2 bottom caption (only when 0 badges placed!)
+        // Line 18: Left Online Status & World + Right Card 2 bottom caption (only when 0 badges placed!)
         MutableComponent leftStatus = Component.empty();
         if (targetOnline != null) {
             if (LhtrkAfkMod.isAfk(targetOnline)) {
@@ -1043,11 +1045,6 @@ public final class ProfileDialog {
             }
             leftStatus.append(styledText(trimToPixels(offline, 136, false), theme, theme.mutedText(), false, false));
         }
-        rows[17] = twoColLine(LEFT_PAD, leftStatus, RIGHT_HDR_X, null);
-
-        // Line 18: Left Role Badge + Right Card 2 bottom caption (1 row lower, cleanly below slot frames!)
-        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role))
-                .append(styledText(" " + roleText(data.stats.role), theme, roleColor(data.stats.role, theme), false, false));
         MutableComponent rightLine18 = null;
         if (filledBadges == 0) {
             String bHint = (isOwner && !data.customBadges.isEmpty())
@@ -1055,26 +1052,53 @@ public final class ProfileDialog {
                     : "Особливі бейджі ще не отримано";
             rightLine18 = styledText(trimToPixels(bHint, 204, false), theme, theme.mutedText(), false, true);
         }
-        rows[18] = twoColLineRightCentered(LEFT_PAD, leftRole, rightLine18);
+        rows[18] = twoColLineRightCentered(LEFT_PAD, leftStatus, rightLine18);
 
-        // Line 19: Left Playtime (combined survival + creative)
+        // Line 19: Left Role Badge
+        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role))
+                .append(styledText(" " + roleText(data.stats.role), theme, roleColor(data.stats.role, theme), false, false));
+        rows[19] = twoColLine(LEFT_PAD, leftRole, RIGHT_HDR_X, null);
+
+        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x141 body, 4 rows!) overlay + Left Playtime
         MutableComponent leftTime = iconPrefix("\u231A")
                 .append(styledText(" " + formatMinutes(data.stats.playTimeMinutes + data.stats.creativePlayTimeMinutes),
                         theme, theme.lightBg() ? 0x8F5E0A : 0xFEE440, false, false));
-        rows[19] = twoColLine(LEFT_PAD, leftTime, RIGHT_HDR_X, null);
+        rows[20] = rightCardOverlayWithLeft(theme, theme.cardWall(), LEFT_PAD, leftTime);
 
-        // Line 20: Right Card 3 (Стіна профілю, X=162, 218x132 body) overlay + Left Advancements (yellow star aligned with 11px icons!)
+        // Line 21: Left Advancements (yellow star aligned with 11px icons!) + Right Card 3 Header
         MutableComponent leftAdv = noShadowShift(1)
                 .append(styledText("★", theme, theme.lightBg() ? 0xB47B00 : 0xFEE440, false, false))
                 .append(noShadowShift(2))
                 .append(styledText(" " + data.stats.advancements + " ачівок", theme, theme.lightBg() ? 0xB83B6A : 0xEF7FAA, false, false));
-        rows[20] = rightCardOverlayWithLeft(theme, theme.cardWall(), LEFT_PAD, leftAdv);
+        MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
+                .append(headerText(" Стіна профілю ", theme, accSpec))
+                .append(styledText("(" + data.wall.size() + ")", theme, theme.secondaryText(), false, false));
+        rows[21] = twoColLine(LEFT_PAD, leftAdv, RIGHT_HDR_X, wallHdr);
 
-        // Line 21: Left Region / Level info (from MayakZonesAPI) + Right Card 3 Header
+        // Prepare up to 4 Wall Comments + their 64x64->20x20 GUI px mini-avatars
+        MutableComponent[] wallTop = new MutableComponent[4];
+        MutableComponent[] wallBot = new MutableComponent[4];
+        @SuppressWarnings("unchecked")
+        List<Component>[] wallAvatars = new List[4];
+        if (data.wall.isEmpty()) {
+            wallTop[0] = wallText("На стіні ще немає записів —", theme, theme.mutedText(), false, true);
+            wallBot[0] = wallText("напиши першим!", theme, theme.mutedText(), false, true);
+        } else {
+            int cnt = Math.min(4, data.wall.size());
+            for (int i = 0; i < cnt; i++) {
+                ProfileStorage.WallComment c = data.wall.get(i);
+                wallAvatars[i] = AvatarManager.getOrBuildWallMiniAvatarLayers(c, rawAccent);
+                String auth = trimToPixels(c.authorName, 84, true);
+                wallTop[i] = wallHeaderText(auth, theme, accSpec)
+                        .append(wallText(" • " + DATE_TIME.format(Instant.ofEpochMilli(c.timestampMs)), theme, theme.mutedText(), false, false));
+                wallBot[i] = wallText("«" + trimToPixels(c.text, 160, false) + "»", theme, theme.primaryText(), false, false);
+            }
+        }
+
+        // Line 22: Left Region / Level info (unique 11px icon aligned with Role & Time!) + Right Wall Mini-Avatar #1
         ZonesBridge.RegionInfo regionInfo = ZonesBridge.getRegionInfo(targetUuid, data.name);
         MutableComponent leftRegion;
         if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()) {
-            String lvlBadge = regionInfo.level() >= 3 ? "★" : "◆";
             String shortReg = trimToPixels(regionInfo.zoneName(), 92, false);
             String lvlSuffix = " (Р." + Math.max(0, regionInfo.level()) + ")";
             int regColor = regionInfo.level() >= 3
@@ -1099,80 +1123,57 @@ public final class ProfileDialog {
             leftRegion = iconPrefix(ICON_REGION)
                     .append(styledText(" Без регіону", theme, theme.mutedText(), false, false));
         }
-        MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
-                .append(headerText(" Стіна профілю ", theme, accSpec))
-                .append(styledText("(" + data.wall.size() + ")", theme, theme.secondaryText(), false, false));
-        rows[21] = twoColLine(LEFT_PAD, leftRegion, RIGHT_HDR_X, wallHdr);
+        rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftRegion, RIGHT_HDR_X, null), wallAvatars[0]);
 
-        // Prepare up to 4 Wall Comments + their 64x64->20x20 GUI px mini-avatars
-        MutableComponent[] wallTop = new MutableComponent[4];
-        MutableComponent[] wallBot = new MutableComponent[4];
-        @SuppressWarnings("unchecked")
-        List<Component>[] wallAvatars = new List[4];
-        if (data.wall.isEmpty()) {
-            wallTop[0] = wallText("На стіні ще немає записів —", theme, theme.mutedText(), false, true);
-            wallBot[0] = wallText("напиши першим!", theme, theme.mutedText(), false, true);
-        } else {
-            int cnt = Math.min(4, data.wall.size());
-            for (int i = 0; i < cnt; i++) {
-                ProfileStorage.WallComment c = data.wall.get(i);
-                wallAvatars[i] = AvatarManager.getOrBuildWallMiniAvatarLayers(c, rawAccent);
-                String auth = trimToPixels(c.authorName, 84, true);
-                wallTop[i] = wallHeaderText(auth, theme, accSpec)
-                        .append(wallText(" • " + DATE_TIME.format(Instant.ofEpochMilli(c.timestampMs)), theme, theme.mutedText(), false, false));
-                wallBot[i] = wallText("«" + trimToPixels(c.text, 160, false) + "»", theme, theme.primaryText(), false, false);
-            }
-        }
-
-        // Line 22: Left Coop sub-line (if player has BOTH zone & coop) or clean breathing room above divider
-        // Line 23: Left First Joined Date (always 1 line lower, cleanly below divider inside Info Card!)
-        MutableComponent leftJoined = data.firstJoinedMs > 0
-                ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
-                : null;
-        MutableComponent leftLine22 = null;
+        // Line 23: Left Coop sub-line (if player has BOTH zone & coop) or clean breathing room + Right Wall Comment #1 top
+        MutableComponent leftLine23 = null;
         if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()
                 && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-            leftLine22 = noShadowShift(1)
+            leftLine23 = noShadowShift(1)
                     .append(styledText("◈", theme, coopColor, false, false))
                     .append(noShadowShift(2))
                     .append(styledText(" " + trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
         }
-        rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftLine22, RIGHT_HDR_X, null), wallAvatars[0]);
-        rows[23] = twoColLine(LEFT_PAD, leftJoined, RIGHT_NOTE_X, wallTop[0]);
+        rows[23] = twoColLine(LEFT_PAD, leftLine23, RIGHT_NOTE_X, wallTop[0]);
 
-        // Line 24: Left bottom padding inside Info Card + Right Wall Comment #1 bottom
-        rows[24] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallBot[0]);
+        // Line 24: Left First Joined Date (cleanly separated at bottom of 261px Left Info Card!) + Right Wall Comment #1 bottom
+        MutableComponent leftJoined = data.firstJoinedMs > 0
+                ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
+                : null;
+        rows[24] = twoColLine(LEFT_PAD, leftJoined, RIGHT_NOTE_X, wallBot[0]);
 
-        // Line 25: Left 6px gap between Info Card and Bio Card + Right Wall Mini-Avatar #2
+        // Line 25: Left bottom padding inside Info Card + Right Wall Mini-Avatar #2
         rows[25] = withWallMiniAvatar(twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, null), wallAvatars[1]);
 
-        // Line 26: Left Card 2 (Про себе, X=0, 156x87 body) overlay + Right Wall Comment #2 top
-        rows[26] = leftCardOverlayWithRight(theme, RIGHT_NOTE_X, wallTop[1]);
+        // Line 26: Left 6px gap between Info Card and Bio Card + Right Wall Comment #2 top
+        rows[26] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallTop[1]);
 
-        // Line 27: Left Card 2 Header ("шапка": Про себе) + Right Wall Comment #2 bottom
+        // Line 27: Left Card 2 (Про себе, X=0, 156x78 body -> flush bottom 321px with 4-row Wall!) + Right Wall Comment #2 bottom
+        rows[27] = leftCardOverlayWithRight(theme, RIGHT_NOTE_X, wallBot[1]);
+
+        // Line 28: Left Card 2 Header ("шапка": Про себе) + Right Wall Mini-Avatar #3
         MutableComponent bioHdr = iconPrefix(ICON_HDR_BIO)
                 .append(headerText(" Про себе", theme, accSpec));
-        rows[27] = twoColLine(BIO_PAD, bioHdr, RIGHT_NOTE_X, wallBot[1]);
+        rows[28] = withWallMiniAvatar(twoColLine(BIO_PAD, bioHdr, RIGHT_NOTE_X, null), wallAvatars[2]);
 
-        // Lines 28..35: Left Wrapped Bio (up to 6 lines!) + Right Wall Comments #3 & #4
-        MutableComponent[] bioComps = new MutableComponent[6];
+        // Lines 29..34: Left Wrapped Bio (up to 5 lines!) + Right Wall Comments #3 & #4
+        MutableComponent[] bioComps = new MutableComponent[5];
         if (wrappedBio.isEmpty()) {
             bioComps[0] = styledText("Гравець ще не додав", theme, theme.mutedText(), false, true);
             bioComps[1] = styledText("опис профілю.", theme, theme.mutedText(), false, true);
         } else {
-            for (int i = 0; i < Math.min(6, wrappedBio.size()); i++) {
+            for (int i = 0; i < Math.min(5, wrappedBio.size()); i++) {
                 bioComps[i] = styledText(wrappedBio.get(i), theme, theme.primaryText(), false, false);
             }
         }
 
-        rows[28] = withWallMiniAvatar(twoColLine(BIO_PAD, null, RIGHT_NOTE_X, null), wallAvatars[2]);
-        rows[29] = twoColLine(BIO_PAD, bioComps[0], RIGHT_NOTE_X, wallTop[2]);
-        rows[30] = twoColLine(BIO_PAD, bioComps[1], RIGHT_NOTE_X, wallBot[2]);
-        rows[31] = withWallMiniAvatar(twoColLine(BIO_PAD, bioComps[2], RIGHT_NOTE_X, null), wallAvatars[3]);
-        rows[32] = twoColLine(BIO_PAD, bioComps[3], RIGHT_NOTE_X, wallTop[3]);
-        rows[33] = twoColLine(BIO_PAD, bioComps[4], RIGHT_NOTE_X, wallBot[3]);
-        rows[34] = twoColLine(BIO_PAD, bioComps[5], RIGHT_NOTE_X, null);
+        rows[29] = twoColLine(BIO_PAD, null, RIGHT_NOTE_X, wallTop[2]);
+        rows[30] = twoColLine(BIO_PAD, bioComps[0], RIGHT_NOTE_X, wallBot[2]);
+        rows[31] = withWallMiniAvatar(twoColLine(BIO_PAD, bioComps[1], RIGHT_NOTE_X, null), wallAvatars[3]);
+        rows[32] = twoColLine(BIO_PAD, bioComps[2], RIGHT_NOTE_X, wallTop[3]);
+        rows[33] = twoColLine(BIO_PAD, bioComps[3], RIGHT_NOTE_X, wallBot[3]);
+        rows[34] = twoColLine(BIO_PAD, bioComps[4], RIGHT_NOTE_X, null);
         rows[35] = blankGridLine();
 
         MutableComponent unified = Component.empty();
