@@ -218,6 +218,11 @@ public class LhtrkPortalsMod implements ModInitializer {
             SYNCED_VISUAL_PORTALS.clear();
         });
 
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            // Brief grace cooldown on join so players returning from Creative never immediately re-trigger a portal
+            TELEPORT_COOLDOWNS.put(handler.getPlayer().getUUID(), System.currentTimeMillis() + 2000L);
+        });
+
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer player = handler.getPlayer();
             UUID u = player.getUUID();
@@ -598,6 +603,32 @@ public class LhtrkPortalsMod implements ModInitializer {
                     && !LhtrkAccessMod.canTransferToCreative(player, true)) {
                 return;
             }
+            // Move player cleanly OUTSIDE the portal box before proxy transfer so their saved return coords
+            // on Mayak are outside the portal (prevents instant re-entry loop when returning from Creative!)
+            AABB pBox = portal.getBox();
+            if (portal.targetDim != null && portal.targetDim.equalsIgnoreCase(portal.sourceDim)
+                    && !pBox.contains(portal.targetX, portal.targetY + 0.5, portal.targetZ)) {
+                player.teleportTo(sourceLevel, portal.targetX, portal.targetY, portal.targetZ,
+                        Set.of(), portal.targetYaw, portal.targetPitch, true);
+            } else {
+                double cx = (portal.minX + portal.maxX) * 0.5;
+                double cz = (portal.minZ + portal.maxZ) * 0.5;
+                double sizeX = portal.maxX - portal.minX;
+                double sizeZ = portal.maxZ - portal.minZ;
+                double outX = player.getX();
+                double outZ = player.getZ();
+                if (sizeX <= sizeZ) {
+                    // Thin along X -> push 2.5 blocks along X away from portal center
+                    double dir = (player.getX() >= cx) ? 1.0 : -1.0;
+                    outX = (dir > 0 ? portal.maxX : portal.minX) + dir * 2.5;
+                } else {
+                    // Thin along Z -> push 2.5 blocks along Z away from portal center
+                    double dir = (player.getZ() >= cz) ? 1.0 : -1.0;
+                    outZ = (dir > 0 ? portal.maxZ : portal.minZ) + dir * 2.5;
+                }
+                player.teleportTo(sourceLevel, outX, portal.minY, outZ,
+                        Set.of(), player.getYRot() + 180.0F, 0.0F, true);
+            }
             LhtrkAccessMod.transferToProxyServer(player, portal.targetProxyServer);
             return;
         }
@@ -954,7 +985,6 @@ public class LhtrkPortalsMod implements ModInitializer {
             return 0;
         }
         entry.targetDim = player.level().dimension().identifier().toString();
-        entry.targetProxyServer = null;
         entry.targetX = Math.round(player.getX() * 100.0) / 100.0;
         entry.targetY = Math.round(player.getY() * 100.0) / 100.0;
         entry.targetZ = Math.round(player.getZ() * 100.0) / 100.0;
@@ -962,7 +992,10 @@ public class LhtrkPortalsMod implements ModInitializer {
         entry.targetPitch = player.getXRot();
         entry.invalidateCache();
         saveConfig();
-        ok.accept(() -> Component.literal("✦ Точку прибуття для '" + name + "' оновлено (" + entry.targetDim + ").").withColor(0x00F5D4), true);
+        String msg = (entry.targetProxyServer != null && !entry.targetProxyServer.isBlank())
+                ? ("✦ Точку повернення для кроссерверного порталу '" + name + "' збережено!")
+                : ("✦ Точку прибуття для '" + name + "' оновлено (" + entry.targetDim + ").");
+        ok.accept(() -> Component.literal(msg).withColor(0x00F5D4), true);
         return 1;
     }
 
