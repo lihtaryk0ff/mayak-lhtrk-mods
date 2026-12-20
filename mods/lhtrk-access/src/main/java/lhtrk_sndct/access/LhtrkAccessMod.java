@@ -192,7 +192,7 @@ public class LhtrkAccessMod implements ModInitializer {
         MinecraftServer server = player.level().getServer();
         if (server == null) return false;
         if (accessConfig.creativeServerMode) return false;
-        boolean staffOrTest = hasStaffAccess(player.createCommandSourceStack()) || isInTestMode(player);
+        boolean staffBypass = hasStaffAccess(player.createCommandSourceStack()) && !isInTestMode(player);
         if (!isFullPlayer(player)) {
             if (sendReason) {
                 Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
@@ -208,7 +208,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
             return false;
         }
-        if (!staffOrTest) {
+        if (!staffBypass) {
             int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
             int doneAdv = (int) getDoneAdvancementsCount(server, player);
             boolean hasAdv = doneAdv >= minAdv;
