@@ -1026,24 +1026,33 @@ public final class ProfileDialog {
         // Line 17: Clean vertical breathing room between Nickname and Player Info!
         rows[17] = blankGridLine();
 
-        // Line 18: Left Online Status & World + Right Card 2 bottom caption (only when 0 badges placed!)
+        // Line 18: Left Online Status & World (dot centered at +5px, text starts at +15px!) + Right Card 2 bottom caption
         MutableComponent leftStatus = Component.empty();
         if (targetOnline != null) {
             if (LhtrkAfkMod.isAfk(targetOnline)) {
-                leftStatus.append(styledText("● AFK ", theme, theme.secondaryText(), false, false));
+                leftStatus.append(noShadowShift(3))
+                        .append(styledText("●", theme, theme.secondaryText(), false, false))
+                        .append(noShadowShift(7))
+                        .append(styledText("AFK ", theme, theme.secondaryText(), false, false));
             } else {
-                leftStatus.append(styledText("● У грі ", theme, theme.onlineColor(), false, false));
+                leftStatus.append(noShadowShift(3))
+                        .append(styledText("●", theme, theme.onlineColor(), false, false))
+                        .append(noShadowShift(7))
+                        .append(styledText("У грі ", theme, theme.onlineColor(), false, false));
             }
             String dimId = targetOnline.level().dimension().identifier().toString();
             String wLbl = worldLabel(dimId);
             leftStatus.append(iconPrefix(worldIcon(dimId)))
-                    .append(styledText(" " + trimToPixels(wLbl, 74, false), theme, theme.secondaryText(), false, false));
+                    .append(styledText(" " + trimToPixels(wLbl, 66, false), theme, theme.secondaryText(), false, false));
         } else {
-            String offline = "○ Офлайн";
+            String offline = "Офлайн";
             if (data.lastSeenMs > 0) {
                 offline += " • " + DATE_TIME.format(Instant.ofEpochMilli(data.lastSeenMs));
             }
-            leftStatus.append(styledText(trimToPixels(offline, 136, false), theme, theme.mutedText(), false, false));
+            leftStatus.append(noShadowShift(3))
+                    .append(styledText("○", theme, theme.mutedText(), false, false))
+                    .append(noShadowShift(7))
+                    .append(styledText(trimToPixels(offline, 120, false), theme, theme.mutedText(), false, false));
         }
         MutableComponent rightLine18 = null;
         if (filledBadges == 0) {
@@ -1065,11 +1074,11 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x8F5E0A : 0xFEE440, false, false));
         rows[20] = rightCardOverlayWithLeft(theme, theme.cardWall(), LEFT_PAD, leftTime);
 
-        // Line 21: Left Advancements (yellow star aligned with 11px icons!) + Right Card 3 Header
+        // Line 21: Left Advancements (yellow star centered at +5px, text starts at +15px!) + Right Card 3 Header
         MutableComponent leftAdv = noShadowShift(1)
                 .append(styledText("★", theme, theme.lightBg() ? 0xB47B00 : 0xFEE440, false, false))
                 .append(noShadowShift(2))
-                .append(styledText(" " + data.stats.advancements + " ачівок", theme, theme.lightBg() ? 0xB83B6A : 0xEF7FAA, false, false));
+                .append(styledText(" " + data.stats.advancements + " досягнень", theme, theme.lightBg() ? 0xB83B6A : 0xEF7FAA, false, false));
         MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
                 .append(headerText(" Стіна профілю ", theme, accSpec))
                 .append(styledText("(" + data.wall.size() + ")", theme, theme.secondaryText(), false, false));
@@ -1112,15 +1121,21 @@ public final class ProfileDialog {
             if (regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
                 hover.append(Component.literal("\nКооператив: " + regionInfo.coopName()).withColor(0xC77DFF));
             }
-            leftRegion = iconPrefix(ICON_REGION)
+            leftRegion = noShadowShift(-1)
+                    .append(iconPrefix(ICON_REGION))
+                    .append(noShadowShift(1))
                     .append(styledText(" " + shortReg + lvlSuffix, theme, regColor, false, false)
                             .withStyle(st -> st.withHoverEvent(new HoverEvent.ShowText(hover))));
         } else if (regionInfo != null && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-            leftRegion = iconPrefix(ICON_REGION)
+            leftRegion = noShadowShift(-1)
+                    .append(iconPrefix(ICON_REGION))
+                    .append(noShadowShift(1))
                     .append(styledText(" Кооп: " + trimToPixels(regionInfo.coopName(), 96, false), theme, coopColor, false, false));
         } else {
-            leftRegion = iconPrefix(ICON_REGION)
+            leftRegion = noShadowShift(-1)
+                    .append(iconPrefix(ICON_REGION))
+                    .append(noShadowShift(1))
                     .append(styledText(" Без регіону", theme, theme.mutedText(), false, false));
         }
         rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftRegion, RIGHT_HDR_X, null), wallAvatars[0]);
