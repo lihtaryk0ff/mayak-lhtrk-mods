@@ -95,6 +95,7 @@ public final class ProfileDialog {
     private static final String ICON_THEME_NIGHT = "\uE16D";
     private static final String ICON_THEME_SCROLL = "\uE16E";
     private static final String ICON_THEME_AMETHYST = "\uE16F";
+    private static final String ICON_REGION = "\uE169";
     private static final String ICON_PALETTE = "\uE146";
     private static final String ICON_SEARCH = "\uE147";
     private static final String ICON_REFRESH = "\uE148";
@@ -1004,13 +1005,7 @@ public final class ProfileDialog {
         // Lines 13..15: Right Card 2 Body (rows[15] is 5 lines below rows[10] -> exact same Y-center as rows[5]!)
         rows[13] = blankGridLine();
         rows[14] = blankGridLine();
-        if (filledBadges == 0) {
-            rows[15] = blankGridLine();
-        } else {
-            rows[15] = rightLeftLine(RIGHT_SLOT_START_X, buildPositionalBadgeIcons(slotBadges));
-        }
-
-        // Line 16: Left Player Name (cleanly below avatar — ZERO overlap!)
+        // Line 15: Left Player Name (cleanly below avatar, separated from stats by blank Line 16!) + Right Card 2 Body
         String displayName = trimToPixels(data.name, 134, true);
         MutableComponent leftName = headerText(displayName, theme, accSpec);
         if (data.title != null && !data.title.isEmpty()) {
@@ -1020,7 +1015,14 @@ public final class ProfileDialog {
                         theme, theme.lightBg() ? 0x9A6B16 : 0xFEE440, false, false));
             }
         }
-        rows[16] = twoColLine(LEFT_PAD, leftName, RIGHT_HDR_X, null);
+        if (filledBadges == 0) {
+            rows[15] = twoColLine(LEFT_PAD, leftName, RIGHT_HDR_X, null);
+        } else {
+            rows[15] = twoColLine(LEFT_PAD, leftName, RIGHT_SLOT_START_X, buildPositionalBadgeIcons(slotBadges));
+        }
+
+        // Line 16: Clean vertical breathing room between Nickname and Player Info!
+        rows[16] = blankGridLine();
 
         // Line 17: Left Online Status & World + Right Card 2 bottom caption (only when 0 badges placed!)
         MutableComponent leftStatus = Component.empty();
@@ -1086,21 +1088,15 @@ public final class ProfileDialog {
             if (regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
                 hover.append(Component.literal("\nКооператив: " + regionInfo.coopName()).withColor(0xC77DFF));
             }
-            leftRegion = noShadowShift(1)
-                    .append(styledText(lvlBadge, theme, regColor, false, false))
-                    .append(noShadowShift(2))
+            leftRegion = iconPrefix(ICON_REGION)
                     .append(styledText(" " + shortReg + lvlSuffix, theme, regColor, false, false)
                             .withStyle(st -> st.withHoverEvent(new HoverEvent.ShowText(hover))));
         } else if (regionInfo != null && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-            leftRegion = noShadowShift(1)
-                    .append(styledText("◆", theme, coopColor, false, false))
-                    .append(noShadowShift(2))
+            leftRegion = iconPrefix(ICON_REGION)
                     .append(styledText(" Кооп: " + trimToPixels(regionInfo.coopName(), 96, false), theme, coopColor, false, false));
         } else {
-            leftRegion = noShadowShift(1)
-                    .append(styledText("◇", theme, theme.mutedText(), false, false))
-                    .append(noShadowShift(2))
+            leftRegion = iconPrefix(ICON_REGION)
                     .append(styledText(" Без регіону", theme, theme.mutedText(), false, false));
         }
         MutableComponent wallHdr = iconPrefix(ICON_HDR_WALL)
