@@ -8,6 +8,9 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
+import java.util.List;
+
 public final class ZoneMenuGui {
     private static final String[] BASE_TYPES = {"private", "open", "proposals"};
 
@@ -17,6 +20,10 @@ public final class ZoneMenuGui {
     public static void openCreateMenu(ServerPlayer player, String zoneName) {
         final ZoneStyle[] selectedStyle = {ZoneStyle.MEDIEVAL};
         final int[] baseTypeIdx = {0}; // 0=private, 1=open, 2=proposals
+        final List<String> purposeOptions = new ArrayList<>();
+        purposeOptions.add(""); // index 0 = Not specified
+        purposeOptions.addAll(LhtrkZonesMod.getConfiguredPurposes());
+        final int[] purposeIdx = {0};
         final int sizeBlocks = LhtrkZonesMod.getDefaultSizeBlocks();
 
         SimpleGui gui = new SimpleGui(MenuType.GENERIC_9x5, player, false);
@@ -51,7 +58,7 @@ public final class ZoneMenuGui {
                     gui.setSlot(slot, btn);
                 }
 
-                // Row 4: Base type door button (slot 29), Border preview (slot 33)
+                // Row 4: Base type (slot 29), Purpose tag (slot 31), Border preview (slot 33)
                 String baseType = BASE_TYPES[baseTypeIdx[0]];
                 Item doorItem;
                 String doorLabel;
@@ -85,6 +92,21 @@ public final class ZoneMenuGui {
                             this.run();
                         }));
 
+                String curPurpose = purposeOptions.get(purposeIdx[0]);
+                String purposeLabel = curPurpose.isEmpty() ? "Не вказано" : curPurpose;
+                GuiElementBuilder purposeBtn = new GuiElementBuilder(Items.NAME_TAG)
+                        .setName(Component.literal("🏷 Призначення: " + purposeLabel).withColor(curPurpose.isEmpty() ? 0x94A3B8 : 0x00F5D4))
+                        .addLoreLine(Component.literal("Необов'язковий тег зони (натисни, щоб змінити):").withColor(0xAAAAAA));
+                for (int i = 0; i < purposeOptions.size(); i++) {
+                    String opt = purposeOptions.get(i).isEmpty() ? "Не вказано" : purposeOptions.get(i);
+                    purposeBtn.addLoreLine(Component.literal(" • " + opt).withColor(i == purposeIdx[0] ? 0x00F5D4 : 0x64748B));
+                }
+                purposeBtn.setCallback(() -> {
+                    purposeIdx[0] = (purposeIdx[0] + 1) % purposeOptions.size();
+                    this.run();
+                });
+                gui.setSlot(31, purposeBtn);
+
                 gui.setSlot(33, new GuiElementBuilder(Items.SPYGLASS)
                         .setName(Component.literal("✦ Показати межі " + sizeBlocks + "×" + sizeBlocks + " бл.").withColor(0xFF5555))
                         .addLoreLine(Component.literal("Підсвітити контур зони червоними частинками на 15 сек").withColor(0xAAAAAA))
@@ -94,16 +116,20 @@ public final class ZoneMenuGui {
                         }));
 
                 // Row 5: Confirm (slot 39), Cancel (slot 41)
-                gui.setSlot(39, new GuiElementBuilder(Items.CONCRETE.lime())
+                GuiElementBuilder confirmBtn = new GuiElementBuilder(Items.CONCRETE.lime())
                         .setName(Component.literal("✔ Створити зону (" + sizeBlocks + "×" + sizeBlocks + " бл.)").withColor(0x4ADE80))
                         .addLoreLine(Component.literal("Назва: " + zoneName).withColor(0xFFFFFF))
                         .addLoreLine(Component.literal("Стиль: " + selectedStyle[0].displayName).withColor(selectedStyle[0].colorRgb))
-                        .addLoreLine(Component.literal("Тип: " + doorLabel).withColor(doorColor))
-                        .addLoreLine(Component.literal("Тривалість: " + LhtrkZonesMod.getTempDurationDays() + " днів (постійна — через Discord)").withColor(0xAAAAAA))
+                        .addLoreLine(Component.literal("Тип: " + doorLabel).withColor(doorColor));
+                if (!curPurpose.isEmpty()) {
+                    confirmBtn.addLoreLine(Component.literal("Призначення: " + curPurpose).withColor(0x00F5D4));
+                }
+                confirmBtn.addLoreLine(Component.literal("Рівень 0 · Тимчасова: " + LhtrkZonesMod.getTempDurationDays() + " дн. (підвищення через Discord)").withColor(0xAAAAAA))
                         .setCallback(() -> {
                             gui.close();
-                            LhtrkZonesMod.createZoneFromGui(player, zoneName, selectedStyle[0], baseType);
-                        }));
+                            LhtrkZonesMod.createZoneFromGui(player, zoneName, selectedStyle[0], baseType, curPurpose.isEmpty() ? null : curPurpose);
+                        });
+                gui.setSlot(39, confirmBtn);
 
                 gui.setSlot(41, new GuiElementBuilder(Items.CONCRETE.red())
                         .setName(Component.literal("✖ Скасувати").withColor(0xFF5555))

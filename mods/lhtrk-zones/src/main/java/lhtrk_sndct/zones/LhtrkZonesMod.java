@@ -23,6 +23,7 @@ import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -63,8 +64,14 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final int MAX_SUBZONES_PER_MEMBER = 3;
 
     private static Path configPath;
+    private static Path serverDir;
     private static ZonesConfig config = new ZonesConfig();
+    private static final CoopManager COOP_MANAGER = new CoopManager();
     private static boolean blueMapAvailable = false;
+
+    public static CoopManager getCoopManager() {
+        return COOP_MANAGER;
+    }
 
     private static final Map<UUID, String> PLAYER_CURRENT_ZONE = new HashMap<>();
     private static final Map<String, Long> PLAYER_ZONE_LAST_NOTIFY_MS = new HashMap<>();
@@ -88,12 +95,28 @@ public class LhtrkZonesMod implements ModInitializer {
         public int subZoneSizeBlocks = 32;
         public int playerBufferBlocks = 32;
         public int subZoneBufferBlocks = 16;
+        public boolean bufferBlocksConflict = false;
         public int tempDurationDays = 14;
+        public int subTempDurationDays = 14;
+        public int renewAddDays = 7;
+        public int renewWindowMinDays = 0;
+        public int renewWindowMaxDays = 5;
+        public int maxSelfRenews = 1;
+        public int grantDefaultDays = 30;
+        public int level1MaxSubs = 3;
+        public int level2MaxSubs = 6;
+        public int level3MaxSubs = 12;
+        public int minSecondZoneDistanceBlocks = 256;
+        public int coopMaxMembers = 4;
+        public int coopLeaveCooldownDays = 7;
+        public int coopNewbieMinDays = 7;
+        public int coopVoteHours = 24;
         public int moveCooldownHours = 24;
         public int memberCooldownHours = 24;
         public int editCooldownMinutes = 10;
         public int spawnProtectBlocks = 32;
         public String discordUrl = "https://discord.gg/gxEgpubfqa";
+        public List<String> purposes = new ArrayList<>(ZonePurpose.DEFAULT_PURPOSES);
         public List<ZoneEntry> zones = new ArrayList<>();
         public List<InfraPoi> infraPois = new ArrayList<>();
     }
@@ -116,6 +139,14 @@ public class LhtrkZonesMod implements ModInitializer {
         public int centerBlockZ;
         public int sizeBlocks = 32;
         public long createdAtMs;
+        public Boolean permanent = null; // null on legacy JSON -> migrated to true
+        public long expiresAtMs = 0L;
+        public int renewCount = 0;
+        public boolean reminded48h = false;
+
+        public boolean isPermanent() {
+            return permanent == null || permanent;
+        }
 
         public double minBlockX() {
             return centerBlockX - (sizeBlocks / 2.0);
@@ -146,6 +177,11 @@ public class LhtrkZonesMod implements ModInitializer {
         public String ownerName;
         public String name;
         public String style = "medieval";
+        public String purpose = null;
+        public int level = -1; // -1 on legacy JSON -> migrated: permanent ? 1 : 0
+        public boolean isGrant = false;
+        public int renewCount = 0;
+        public boolean reminded48h = false;
         public boolean openToNeighbors = false;
         public String baseType = null; // private, open, proposals
         public Integer centerBlockX = null;
@@ -173,6 +209,11 @@ public class LhtrkZonesMod implements ModInitializer {
         public transient double cachedMinZ;
         public transient double cachedMaxZ;
         public transient boolean bboxValid = false;
+
+        public int resolvedLevel() {
+            if (level >= 0) return Math.min(3, level);
+            return permanent ? 1 : 0;
+        }
 
         public String resolvedBaseType() {
             if (baseType != null && !baseType.isBlank()) return baseType;
@@ -284,13 +325,16 @@ public class LhtrkZonesMod implements ModInitializer {
         blueMapAvailable = FabricLoader.getInstance().isModLoaded("bluemap");
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-            configPath = server.getServerDirectory().resolve("config").resolve("lhtrk_zones.json");
+            serverDir = server.getServerDirectory();
+            configPath = serverDir.resolve("config").resolve("lhtrk_zones.json");
+            COOP_MANAGER.init(serverDir.resolve("config").resolve("lhtrk_coops.json"));
             reloadConfig();
             ensureDefaultPermanentZones();
             PLAYER_CURRENT_ZONE.clear();
             PLAYER_ZONE_LAST_NOTIFY_MS.clear();
             ACTIVE_PREVIEWS.clear();
             cleanupExpiredZones();
+            COOP_MANAGER.cleanupExpired(System.currentTimeMillis());
             syncBlueMap();
         });
 
@@ -305,18 +349,12 @@ public class LhtrkZonesMod implements ModInitializer {
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
+            long now = System.currentTimeMillis();
+            long profileFirstJoin = readProfileFirstJoinMs(player.getUUID());
+            COOP_MANAGER.recordFirstSeen(player.getUUID(), player.getName().getString(), now, profileFirstJoin);
+
             if (!LhtrkAccessMod.isFullPlayer(player)) return;
-            ZoneEntry own = findByOwner(player.getUUID());
-            if (own != null && !own.permanent) {
-                long leftMs = own.expiresAtMs - System.currentTimeMillis();
-                if (leftMs > 0 && leftMs <= 2L * DAY_MS) {
-                    long hoursLeft = Math.max(1L, leftMs / 3_600_000L);
-                    Component msg = Component.literal("◇ Твоя зона «" + own.name + "» зникне через ~" + hoursLeft + " год. Закріпити назавжди: ")
-                            .withColor(0xFEE440)
-                            .append(discordLink());
-                    player.sendSystemMessage(msg);
-                }
-            }
+            notifyExpiringForPlayer(player, now, false);
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
@@ -328,6 +366,8 @@ public class LhtrkZonesMod implements ModInitializer {
         });
 
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+        LhtrkAccessMod.setCreativeAccessZoneCheck(sp ->
+                MayakZonesAPI.getPlayerRegionSummary(sp.getUUID(), sp.getName().getString()) != null);
         registerCommands();
         LOGGER.info("Модуль LHTRK sndct Zones завантажено! (BlueMap={})", blueMapAvailable);
     }
@@ -336,9 +376,15 @@ public class LhtrkZonesMod implements ModInitializer {
         int tick = server.getTickCount();
         long now = System.currentTimeMillis();
 
-        // Очищення прострочених зон раз на 5 хвилин
-        if (tick % 6000 == 0 && cleanupExpiredZones()) {
-            syncBlueMap();
+        // Очищення прострочених зон/суб-слотів/голосувань та 48-годинні нагадування раз на 5 хвилин
+        if (tick % 6000 == 0) {
+            if (cleanupExpiredZones()) {
+                syncBlueMap();
+            }
+            COOP_MANAGER.cleanupExpired(now);
+            for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+                notifyExpiringForPlayer(sp, now, true);
+            }
         }
 
         // Підсвітка меж частинками (раз на 10 тіків)
@@ -383,10 +429,8 @@ public class LhtrkZonesMod implements ModInitializer {
                         long lastNotify = PLAYER_ZONE_LAST_NOTIFY_MS.getOrDefault(key, 0L);
                         if (now - lastNotify >= NOTIFY_COOLDOWN_MS) {
                             PLAYER_ZONE_LAST_NOTIFY_MS.put(key, now);
-                            player.sendSystemMessage(
-                                    Component.literal("◇ Ви вийшли з регіону: " + prevZone.name).withColor(0xAAAAAA),
-                                    true
-                            );
+                            ActionBarBus.set(player, ActionBarBus.CH_ZONE, ActionBarBus.PRIO_ZONE,
+                                    Component.literal("◇ Ви вийшли з регіону: " + prevZone.name).withColor(0xAAAAAA), 2_500L);
                         }
                     }
                 } else {
@@ -399,11 +443,15 @@ public class LhtrkZonesMod implements ModInitializer {
                         int enterColor = parseHexColor(current.customColorHex, style.colorRgb);
                         String badgeLabel = (current.customBadge != null && !current.customBadge.isBlank())
                                 ? current.customBadge : style.displayName;
-                        Component enterMsg = Component.literal((current.permanent ? "✦ " : "⏳ ") + current.name)
+                        String prefix = (current.permanent && current.resolvedLevel() >= 3) ? "★ " : (current.permanent ? "✦ " : "⏳ ");
+                        MutableComponent enterMsg = Component.literal(prefix + current.name)
                                 .withColor(enterColor)
                                 .append(Component.literal(" • " + badgeLabel).withColor(0xE2E8F0));
+                        if (current.purpose != null && !current.purpose.isBlank()) {
+                            enterMsg.append(Component.literal(" [" + current.purpose + "]").withColor(0x00F5D4));
+                        }
                         if (current.ownerUuid != null && !current.ownerUuid.isBlank() && !"server".equalsIgnoreCase(current.ownerUuid)) {
-                            enterMsg = enterMsg.copy().append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
+                            enterMsg.append(Component.literal(" (" + current.ownerName + ")").withColor(0x94A3B8));
                         }
                         ActionBarBus.set(player, ActionBarBus.CH_ZONE, ActionBarBus.PRIO_ZONE, enterMsg, 3_500L);
                     }
@@ -440,6 +488,18 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .then(Commands.argument("style", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ZoneStyle.ids(), builder))
                                         .executes(ctx -> changeOwnStyle(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "style")))))
+                        .then(Commands.literal("purpose")
+                                .then(Commands.argument("purpose", StringArgumentType.greedyString())
+                                        .suggests((ctx, builder) -> {
+                                            List<String> opts = new ArrayList<>(getConfiguredPurposes());
+                                            opts.add("clear");
+                                            return SharedSuggestionProvider.suggest(opts, builder);
+                                        })
+                                        .executes(ctx -> changeOwnPurpose(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "purpose")))))
+                        .then(Commands.literal("renew")
+                                .executes(ctx -> renewOwnZoneOrSub(ctx.getSource().getPlayerOrException(), null))
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> renewOwnZoneOrSub(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name").trim()))))
                         .then(Commands.literal("open")
                                 .then(Commands.argument("allowed", BoolArgumentType.bool())
                                         .executes(ctx -> changeOwnOpen(ctx.getSource().getPlayerOrException(), BoolArgumentType.getBool(ctx, "allowed")))))
@@ -501,15 +561,75 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .then(Commands.literal("remove")
                                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> removeInfraPoi(ctx.getSource(), StringArgumentType.getString(ctx, "name").trim())))))
+                        .then(Commands.literal("admin")
+                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .then(Commands.literal("promote")
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
+                                                .executes(ctx -> adminPromoteZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                .then(Commands.literal("setlevel")
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
+                                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 3))
+                                                        .executes(ctx -> adminSetZoneLevel(ctx.getSource(), StringArgumentType.getString(ctx, "target"), IntegerArgumentType.getInteger(ctx, "level"))))))
+                                .then(Commands.literal("approve-subs")
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
+                                                .executes(ctx -> adminApproveSubs(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                .then(Commands.literal("grant")
+                                        .then(Commands.argument("player", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
+                                                .then(Commands.argument("level", IntegerArgumentType.integer(2, 3))
+                                                        .then(Commands.argument("days", IntegerArgumentType.integer(1, 180))
+                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                                        .executes(ctx -> adminGrantZone(
+                                                                                ctx.getSource(),
+                                                                                StringArgumentType.getString(ctx, "player"),
+                                                                                IntegerArgumentType.getInteger(ctx, "level"),
+                                                                                IntegerArgumentType.getInteger(ctx, "days"),
+                                                                                StringArgumentType.getString(ctx, "name").trim())))))))
+                                .then(Commands.literal("extend")
+                                        .then(Commands.argument("target", StringArgumentType.word())
+                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(getZoneIdentifiers(), builder))
+                                                .then(Commands.argument("days", IntegerArgumentType.integer(1, 180))
+                                                        .executes(ctx -> adminExtendZone(ctx.getSource(), StringArgumentType.getString(ctx, "target"), IntegerArgumentType.getInteger(ctx, "days")))))))
                         .then(Commands.literal("reload")
                                 .requires(LhtrkAccessMod::hasStaffAccess)
                                 .executes(ctx -> {
                                     reloadConfig();
+                                    COOP_MANAGER.reload();
                                     cleanupExpiredZones();
                                     syncBlueMap();
                                     ctx.getSource().sendSuccess(() -> Component.literal("✦ Конфіг зон перезавантажено (" + config.zones.size() + ") і синхронізовано з BlueMap.").withColor(0x00F5D4), true);
                                     return 1;
                                 })));
+            }
+
+            // Leaderless cooperatives: /coop and /кооп
+            for (String coopRoot : new String[]{"coop", "кооп"}) {
+                dispatcher.register(Commands.literal(coopRoot)
+                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
+                                || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
+                        .executes(ctx -> showCoopInfo(ctx.getSource().getPlayerOrException()))
+                        .then(Commands.literal("info")
+                                .executes(ctx -> showCoopInfo(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.literal("invite")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
+                                        .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), null))
+                                        .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "name").trim())))))
+                        .then(Commands.literal("accept")
+                                .executes(ctx -> coopAccept(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.literal("kick")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(ctx -> coopKick(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player")))))
+                        .then(Commands.literal("vote")
+                                .then(Commands.argument("decision", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("yes", "no", "так", "ні"), builder))
+                                        .executes(ctx -> coopVote(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "decision")))))
+                        .then(Commands.literal("leave")
+                                .executes(ctx -> coopLeave(ctx.getSource().getPlayerOrException()))));
             }
         });
     }
@@ -536,23 +656,43 @@ public class LhtrkZonesMod implements ModInitializer {
             player.sendSystemMessage(Component.literal("◇ Назва регіону має бути від 2 до 32 символів.").withColor(0xFF5555));
             return false;
         }
-        ZoneEntry existing = findByOwner(player.getUUID());
-        if (existing != null) {
-            player.sendSystemMessage(Component.literal("◇ У тебе вже є зона «" + existing.name + "» (1 зона на 1 гравця). Використай /zone move, /zone rename або /zone delete.").withColor(0xFF5555));
+        List<ZoneEntry> owned = findAllByOwner(player.getUUID());
+        int maxAllowed = canCreateSecondZone(owned) ? 2 : 1;
+        if (owned.size() >= maxAllowed) {
+            ZoneEntry first = owned.get(0);
+            String hint = maxAllowed == 1
+                    ? " (2-га тимчасова зона відкривається на Рівні 2)."
+                    : " (максимум 2 зони на гравця).";
+            player.sendSystemMessage(Component.literal("◇ У тебе вже є зона «" + first.name + "»" + hint + " Використай /zone move, /zone rename або /zone delete.").withColor(0xFF5555));
             return false;
         }
-        ZoneEntry memberOf = findAnyZoneByMember(player.getName().getString());
-        if (memberOf != null) {
-            player.sendSystemMessage(Component.literal("◇ Ти вже є учасником регіону «" + memberOf.name + "» (1 зона на 1 гравця). Спочатку вийди з нього: /zone leave").withColor(0xFF5555));
-            return false;
+        if (owned.isEmpty()) {
+            ZoneEntry memberOf = findAnyZoneByMember(player.getName().getString());
+            if (memberOf != null) {
+                player.sendSystemMessage(Component.literal("◇ Ти вже є учасником регіону «" + memberOf.name + "». Спочатку вийди з нього: /zone leave").withColor(0xFF5555));
+                return false;
+            }
         }
         int bx = player.getBlockX();
         int bz = player.getBlockZ();
+        if (!owned.isEmpty() && config.minSecondZoneDistanceBlocks > 0) {
+            for (ZoneEntry z : owned) {
+                double dist = Math.hypot(bx - z.resolvedCenterBlockX(), bz - z.resolvedCenterBlockZ());
+                if (dist < config.minSecondZoneDistanceBlocks) {
+                    player.sendSystemMessage(Component.literal("◇ Друга зона має бути щонайменше за " + config.minSecondZoneDistanceBlocks + " бл. від «" + z.name + "» (зараз: " + (int) dist + " бл.).").withColor(0xFF5555));
+                    return false;
+                }
+            }
+        }
         int size = getDefaultSizeBlocks();
         return checkRectPlacementAllowed(player, bx - size / 2.0, bx + size / 2.0, bz - size / 2.0, bz + size / 2.0, null);
     }
 
     public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType) {
+        createZoneFromGui(player, name, style, baseType, null);
+    }
+
+    public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType, String purpose) {
         name = sanitizeZoneName(name);
         if (!validateCreatePreconditions(player, name)) return;
 
@@ -567,6 +707,11 @@ public class LhtrkZonesMod implements ModInitializer {
         entry.ownerName = player.getName().getString();
         entry.name = name;
         entry.style = style.id;
+        entry.purpose = (purpose != null && !purpose.isBlank()) ? purpose.trim() : null;
+        entry.level = 0;
+        entry.isGrant = false;
+        entry.renewCount = 0;
+        entry.reminded48h = false;
         entry.baseType = baseType;
         entry.openToNeighbors = "open".equalsIgnoreCase(baseType);
         entry.centerBlockX = bx;
@@ -588,8 +733,9 @@ public class LhtrkZonesMod implements ModInitializer {
         syncBlueMap();
         startPreviewForZone(player, entry);
 
-        player.sendSystemMessage(Component.literal("✦ Зону «" + name + "» (" + size + "×" + size + " бл., стиль: " + style.displayName + ") позначено на BlueMap на " + config.tempDurationDays + " днів!").withColor(0x00F5D4));
-        player.sendSystemMessage(Component.literal("◇ Щоб закріпити зону назавжди або розширити — подай заявку в ").withColor(0xAAAAAA).append(discordLink()));
+        String purposeSuffix = entry.purpose != null ? (", призначення: " + entry.purpose) : "";
+        player.sendSystemMessage(Component.literal("✦ Зону «" + name + "» (Рівень 0, " + size + "×" + size + " бл., стиль: " + style.displayName + purposeSuffix + ") позначено на BlueMap на " + config.tempDurationDays + " днів!").withColor(0x00F5D4));
+        player.sendSystemMessage(Component.literal("◇ Щоб підвищити рівень або закріпити зону назавжди — подай заявку в ").withColor(0xAAAAAA).append(discordLink()));
     }
 
     private static int moveOwnZone(ServerPlayer player) {
@@ -781,33 +927,29 @@ public class LhtrkZonesMod implements ModInitializer {
             player.sendSystemMessage(Component.literal("◇ Суб-зону можна ставити лише у світі Маяк!").withColor(0xFF5555));
             return 0;
         }
-        if (findByOwner(player.getUUID()) != null) {
-            player.sendSystemMessage(Component.literal("◇ У тебе вже є власна зона. Суб-зона доступна лише учасникам чужого тимчасового регіону.").withColor(0xFF5555));
-            return 0;
-        }
-        ZoneEntry parent = findTempZoneByMember(player.getName().getString());
-        if (parent == null) {
-            player.sendSystemMessage(Component.literal("◇ Тебе не додано до жодного тимчасового регіону (власник має прописати /zone add " + player.getName().getString() + ").").withColor(0xFF5555));
-            return 0;
-        }
-        if (parent.subZones == null) parent.subZones = new ArrayList<>();
-
         String pName = player.getName().getString();
         String pUuid = player.getUUID().toString();
         long now = System.currentTimeMillis();
-
-        List<SubZone> mySubs = new ArrayList<>();
-        for (SubZone s : parent.subZones) {
-            if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
-                mySubs.add(s);
-            }
-        }
-
         int subSize = Math.max(16, config.subZoneSizeBlocks);
         int bx = player.getBlockX();
         int bz = player.getBlockZ();
 
-        // Map player's position to one of the 12 outer 32x32 slots in the 4x4 grid around the 64x64 main zone
+        // 1) Find a permanent Level 1+ zone (owned by player, coop mate, or legacy member) whose outer ring contains player
+        ZoneEntry parent = findExpandableZoneNearPlayer(player.getUUID(), pName, bx, bz, subSize, now);
+        boolean isLegacyTempMember = false;
+        if (parent == null) {
+            // 2) Legacy fallback: member of a temporary zone
+            if (findByOwner(player.getUUID()) == null) {
+                parent = findTempZoneByMember(pName);
+                isLegacyTempMember = (parent != null);
+            }
+        }
+        if (parent == null) {
+            player.sendSystemMessage(Component.literal("◇ Стань у вільному слоті 32×32 навколо своєї постійної зони (Рівень 1+) або зони кооперативу, щоб розширити її.").withColor(0xFF5555));
+            return 0;
+        }
+        if (parent.subZones == null) parent.subZones = new ArrayList<>();
+
         double gridOriginX = parent.minBlockX() - subSize;
         double gridOriginZ = parent.minBlockZ() - subSize;
         int col = (int) Math.floor((bx + 0.5 - gridOriginX) / subSize);
@@ -816,25 +958,40 @@ public class LhtrkZonesMod implements ModInitializer {
         boolean inOuterRing = col >= 0 && col <= 3 && row >= 0 && row <= 3
                 && !((col == 1 || col == 2) && (row == 1 || row == 2));
         if (!inOuterRing) {
-            player.sendSystemMessage(Component.literal("◇ Стань в одному з 12 сірих квадратів (32×32 бл.) навколо основної зони «" + parent.name + "»!").withColor(0xFF5555));
+            player.sendSystemMessage(Component.literal("◇ Стань в одному з 12 сірих квадратів (" + subSize + "×" + subSize + " бл.) навколо зони «" + parent.name + "»!").withColor(0xFF5555));
             return 0;
         }
 
         // Check if this slot is already occupied
         for (SubZone s : parent.subZones) {
+            if (!s.isPermanent() && s.expiresAtMs > 0 && s.expiresAtMs <= now) continue;
             if (s.slotCol == col && s.slotRow == row) {
                 if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
-                    player.sendSystemMessage(Component.literal("◇ Ти вже зайняв цей квадрат 32×32! Стань в іншому вільному сірому квадраті.").withColor(0xAAAAAA));
+                    player.sendSystemMessage(Component.literal("◇ Цей слот вже зайнятий тобою! Стань в іншому вільному сірому квадраті.").withColor(0xAAAAAA));
                 } else {
-                    player.sendSystemMessage(Component.literal("◇ Цей квадрат суб-зони вже зайнятий гравцем " + s.memberName + "!").withColor(0xFF5555));
+                    player.sendSystemMessage(Component.literal("◇ Цей слот вже зайнятий гравцем " + s.memberName + "!").withColor(0xFF5555));
                 }
                 return 0;
             }
         }
 
-        if (mySubs.size() >= MAX_SUBZONES_PER_MEMBER) {
-            player.sendSystemMessage(Component.literal("◇ Ти вже зайняв максимум " + MAX_SUBZONES_PER_MEMBER + "/" + MAX_SUBZONES_PER_MEMBER + " квадратів (32×32) у регіоні «" + parent.name + "». Стань у непотрібному квадраті й пропиши /zone sub delete.").withColor(0xFF5555));
-            return 0;
+        if (isLegacyTempMember) {
+            long myCount = parent.subZones.stream()
+                    .filter(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName))
+                    .count();
+            if (myCount >= MAX_SUBZONES_PER_MEMBER) {
+                player.sendSystemMessage(Component.literal("◇ Ти вже зайняв максимум " + MAX_SUBZONES_PER_MEMBER + "/" + MAX_SUBZONES_PER_MEMBER + " квадратів у «" + parent.name + "».").withColor(0xFF5555));
+                return 0;
+            }
+        } else {
+            int maxSlots = maxSubSlotsForLevel(parent.resolvedLevel());
+            long activeSubs = parent.subZones.stream()
+                    .filter(s -> s.isPermanent() || s.expiresAtMs == 0 || s.expiresAtMs > now)
+                    .count();
+            if (activeSubs >= maxSlots) {
+                player.sendSystemMessage(Component.literal("◇ Досягнуто ліміт слотів розширення для Рівня " + parent.resolvedLevel() + " (" + activeSubs + "/" + maxSlots + "). Підвищ рівень зони через Discord!").withColor(0xFF5555));
+                return 0;
+            }
         }
 
         double minX = gridOriginX + col * (double) subSize;
@@ -857,55 +1014,58 @@ public class LhtrkZonesMod implements ModInitializer {
         sub.centerBlockZ = sz;
         sub.sizeBlocks = subSize;
         sub.createdAtMs = now;
+        sub.permanent = false;
+        sub.expiresAtMs = now + (long) Math.max(1, config.subTempDurationDays) * DAY_MS;
+        sub.renewCount = 0;
+        sub.reminded48h = false;
         parent.subZones.add(sub);
 
         saveConfig();
         syncBlueMap();
         startPreviewForZone(player, parent);
-        int count = mySubs.size() + 1;
-        player.sendSystemMessage(Component.literal("✦ Квадрат 32×32 бл. (" + count + "/" + MAX_SUBZONES_PER_MEMBER + ") приєднано до регіону «" + parent.name + "»!").withColor(0x00F5D4));
+        int maxSlots = isLegacyTempMember ? MAX_SUBZONES_PER_MEMBER : maxSubSlotsForLevel(parent.resolvedLevel());
+        player.sendSystemMessage(Component.literal("✦ Тимчасовий слот розширення " + subSize + "×" + subSize + " бл. (" + parent.subZones.size() + "/" + maxSlots + ") приєднано до «" + parent.name + "» на " + config.subTempDurationDays + " днів!").withColor(0x00F5D4));
         return 1;
     }
 
     private static int deleteOwnSubZone(ServerPlayer player) {
-        ZoneEntry parent = findTempZoneByMember(player.getName().getString());
-        if (parent == null || parent.subZones == null) {
-            player.sendSystemMessage(Component.literal("◇ У тебе немає активної суб-зони.").withColor(0xFF5555));
-            return 0;
-        }
         String pName = player.getName().getString();
         String pUuid = player.getUUID().toString();
         int bx = player.getBlockX();
         int bz = player.getBlockZ();
 
-        // If standing inside one of own sub-zone squares, remove only that square
-        SubZone standingSub = null;
-        int ownTotal = 0;
-        for (SubZone s : parent.subZones) {
-            if (pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)) {
-                ownTotal++;
-                if (player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM) && s.containsBlock(bx, bz)) {
-                    standingSub = s;
+        // Check own permanent/temp zones first, then member zones
+        List<ZoneEntry> candidates = new ArrayList<>(findAllByOwner(player.getUUID()));
+        ZoneEntry memberParent = findAnyZoneByMember(pName);
+        if (memberParent != null && !candidates.contains(memberParent)) {
+            candidates.add(memberParent);
+        }
+        ZoneEntry standingParent = player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)
+                ? findZoneAt(bx, bz, System.currentTimeMillis()) : null;
+        if (standingParent != null && canManageZoneSubs(player.getUUID(), pName, standingParent) && !candidates.contains(standingParent)) {
+            candidates.add(0, standingParent);
+        }
+
+        for (ZoneEntry parent : candidates) {
+            if (parent.subZones == null || parent.subZones.isEmpty()) continue;
+            for (SubZone s : parent.subZones) {
+                boolean ownsSub = pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName)
+                        || pUuid.equalsIgnoreCase(parent.ownerUuid);
+                if (ownsSub && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM) && s.containsBlock(bx, bz)) {
+                    if (s.isPermanent() && !isOp(player)) {
+                        player.sendSystemMessage(Component.literal("◇ Затверджений постійний слот може видалити лише адмін.").withColor(0xFEE440));
+                        return 0;
+                    }
+                    parent.subZones.remove(s);
+                    saveConfig();
+                    syncBlueMap();
+                    player.sendSystemMessage(Component.literal("◇ Слот 32×32 прибрано з регіону «" + parent.name + "».").withColor(0xFEE440));
+                    return 1;
                 }
             }
         }
-        if (ownTotal == 0) {
-            player.sendSystemMessage(Component.literal("◇ У тебе немає активних суб-зон.").withColor(0xFF5555));
-            return 0;
-        }
-        if (standingSub != null) {
-            parent.subZones.remove(standingSub);
-            saveConfig();
-            syncBlueMap();
-            int left = ownTotal - 1;
-            player.sendSystemMessage(Component.literal("◇ Цей квадрат 32×32 прибрано з регіону «" + parent.name + "» (залишилось: " + left + "/" + MAX_SUBZONES_PER_MEMBER + ").").withColor(0xFEE440));
-            return 1;
-        }
-        parent.subZones.removeIf(s -> pUuid.equalsIgnoreCase(s.memberUuid) || pName.equalsIgnoreCase(s.memberName));
-        saveConfig();
-        syncBlueMap();
-        player.sendSystemMessage(Component.literal("◇ Усі твої суб-зони (" + ownTotal + ") прибрано з регіону «" + parent.name + "».").withColor(0xFEE440));
-        return 1;
+        player.sendSystemMessage(Component.literal("◇ Стань усередині тимчасового слоту розширення, який хочеш видалити, і пропиши /zone sub delete.").withColor(0xFF5555));
+        return 0;
     }
 
     private static int leaveZone(ServerPlayer player) {
@@ -1072,22 +1232,31 @@ public class LhtrkZonesMod implements ModInitializer {
             return 1;
         }
         ZoneStyle style = ZoneStyle.fromId(z.style);
+        int level = z.resolvedLevel();
         String status = z.permanent
-                ? "✦ Постійний регіон"
-                : ("⏳ Тимчасова до " + DATE_FMT.format(Instant.ofEpochMilli(z.expiresAtMs)));
+                ? ((level >= 3 ? "★ " : "✦ ") + "Рівень " + level + " · " + levelDisplayName(level))
+                : ("⏳ " + (z.isGrant ? ("Грант Рів. " + level) : "Рівень 0 · Тимчасова") + " до " + DATE_FMT.format(Instant.ofEpochMilli(z.expiresAtMs)));
         player.sendSystemMessage(Component.literal("✦ Регіон: " + z.name).withColor(style.colorRgb));
-        player.sendSystemMessage(Component.literal(" • Власник: " + z.ownerName + " | Стиль: " + style.displayName + " | Розмір: " + z.sizeChunks + "×" + z.sizeChunks + " чанки").withColor(0xE2E8F0));
+        String purposePart = (z.purpose != null && !z.purpose.isBlank()) ? (" | Призначення: " + z.purpose) : "";
+        player.sendSystemMessage(Component.literal(" • Власник: " + z.ownerName + " | Стиль: " + style.displayName + purposePart + " | Розмір: " + z.resolvedSizeBlocks() + "×" + z.resolvedSizeBlocks() + " бл.").withColor(0xE2E8F0));
         String baseTypeLabel = switch (z.resolvedBaseType()) {
             case "open" -> "Відкритий для сусідів";
             case "proposals" -> "Відкритий до пропозицій";
             default -> "Особиста база";
         };
         player.sendSystemMessage(Component.literal(" • Статус: " + status + " | " + baseTypeLabel).withColor(0xAAAAAA));
+        if (z.permanent && level >= 1) {
+            int maxSlots = maxSubSlotsForLevel(level);
+            int curSubs = z.subZones != null ? z.subZones.size() : 0;
+            long tempSubs = z.subZones != null ? z.subZones.stream().filter(s -> !s.isPermanent()).count() : 0;
+            String tempPart = tempSubs > 0 ? (" (тимчасових: " + tempSubs + ")") : "";
+            player.sendSystemMessage(Component.literal(" • Слоти розширення: " + curSubs + "/" + maxSlots + tempPart).withColor(0xCBD5E1));
+        }
         if (z.members != null && !z.members.isEmpty()) {
             player.sendSystemMessage(Component.literal(" • Учасники (" + z.members.size() + "/" + MAX_MEMBERS_PER_ZONE + "): " + String.join(", ", z.members)).withColor(0xCBD5E1));
         }
         if (!z.permanent) {
-            player.sendSystemMessage(Component.literal(" • Постійна зона / розширення — через заявку в ").withColor(0x94A3B8).append(discordLink()));
+            player.sendSystemMessage(Component.literal(" • Самопродовження (+7 дн.): /zone renew | Постійна зона — через ").withColor(0x94A3B8).append(discordLink()));
         }
         return 1;
     }
@@ -1133,20 +1302,27 @@ public class LhtrkZonesMod implements ModInitializer {
             return 0;
         }
         z.permanent = permanent;
+        if (permanent) {
+            z.level = Math.max(1, z.resolvedLevel());
+            z.isGrant = false;
+            z.expiresAtMs = 0L;
+        } else {
+            z.level = 0;
+            z.isGrant = false;
+            z.expiresAtMs = System.currentTimeMillis() + (long) Math.max(1, config.tempDurationDays) * DAY_MS;
+            z.reminded48h = false;
+        }
         if (newSize != null && newSize >= 3) {
             z.sizeChunks = newSize;
             z.sizeBlocks = newSize * 16;
             z.invalidateBounds();
         }
-        if (!permanent) {
-            z.expiresAtMs = System.currentTimeMillis() + (long) Math.max(1, config.tempDurationDays) * DAY_MS;
-        }
         saveConfig();
         syncBlueMap();
         int sb = z.resolvedSizeBlocks();
         String msg = permanent
-                ? ("✦ Зону «" + z.name + "» (" + z.ownerName + ") закріплено назавжди (" + sb + "×" + sb + " бл.)!")
-                : ("◇ Зону «" + z.name + "» повернено у тимчасові (" + config.tempDurationDays + " днів).");
+                ? ("✦ Зону «" + z.name + "» (" + z.ownerName + ") закріплено назавжди (Рівень " + z.level + ", " + sb + "×" + sb + " бл.)!")
+                : ("◇ Зону «" + z.name + "» повернено у тимчасові (Рівень 0, " + config.tempDurationDays + " днів).");
         src.sendSuccess(() -> Component.literal(msg).withColor(0x00F5D4), true);
         return 1;
     }
@@ -1210,7 +1386,9 @@ public class LhtrkZonesMod implements ModInitializer {
         }
 
         long now = System.currentTimeMillis();
-        double playerBuf = getPlayerBufferBlocks();
+        // Requirement #4: grey buffer zones can overlap existing zones and do NOT conflict unless bufferBlocksConflict=true!
+        double playerBuf = config.bufferBlocksConflict ? getPlayerBufferBlocks() : 0.0;
+        double subBufCfg = config.bufferBlocksConflict ? getSubZoneBufferBlocks() : 0.0;
         for (ZoneEntry other : config.zones) {
             if (ignoreZoneId != null && ignoreZoneId.equals(other.id)) continue;
             if (!other.permanent && other.expiresAtMs > 0 && other.expiresAtMs <= now) continue;
@@ -1220,8 +1398,9 @@ public class LhtrkZonesMod implements ModInitializer {
             boolean hit = rangesOverlapD(minX, maxX, other.minBlockX() - buf, other.maxBlockX() + buf)
                     && rangesOverlapD(minZ, maxZ, other.minBlockZ() - buf, other.maxBlockZ() + buf);
             if (!hit && other.subZones != null) {
-                double subBuf = isSystem ? 0.0 : getSubZoneBufferBlocks();
+                double subBuf = isSystem ? 0.0 : subBufCfg;
                 for (SubZone sub : other.subZones) {
+                    if (!sub.isPermanent() && sub.expiresAtMs > 0 && sub.expiresAtMs <= now) continue;
                     if (rangesOverlapD(minX, maxX, sub.minBlockX() - subBuf, sub.maxBlockX() + subBuf)
                             && rangesOverlapD(minZ, maxZ, sub.minBlockZ() - subBuf, sub.maxBlockZ() + subBuf)) {
                         hit = true;
@@ -1232,7 +1411,7 @@ public class LhtrkZonesMod implements ModInitializer {
             if (hit) {
                 String reason = buf > 0
                         ? ("◇ Занадто близько до зони «" + other.name + "» (" + other.ownerName + ") — потрібна буферна відстань " + (int) buf + " бл.!")
-                        : ("◇ Територія перетинається із зоною «" + other.name + "»!");
+                        : ("◇ Територія перетинається із зайнятою зоною «" + other.name + "» (" + other.ownerName + ")!");
                 player.sendSystemMessage(Component.literal(reason).withColor(0xFF5555));
                 return false;
             }
@@ -1444,11 +1623,699 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private static boolean cleanupExpiredZones() {
         long now = System.currentTimeMillis();
-        boolean removed = config.zones.removeIf(z -> !z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now);
-        if (removed) {
+        boolean removedZones = config.zones.removeIf(z -> !z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now);
+        boolean removedSubs = false;
+        for (ZoneEntry z : config.zones) {
+            if (z.subZones != null && z.subZones.removeIf(s -> !s.isPermanent() && s.expiresAtMs > 0 && s.expiresAtMs <= now)) {
+                removedSubs = true;
+            }
+        }
+        boolean changed = removedZones || removedSubs;
+        if (changed) {
             saveConfig();
         }
-        return removed;
+        return changed;
+    }
+
+    static boolean migrateLoadedConfig(ZonesConfig cfg) {
+        if (cfg == null) return false;
+        boolean changed = false;
+        if (cfg.zones == null) {
+            cfg.zones = new ArrayList<>();
+            changed = true;
+        }
+        if (cfg.infraPois == null) {
+            cfg.infraPois = new ArrayList<>();
+            changed = true;
+        }
+        if (cfg.purposes == null || cfg.purposes.isEmpty()) {
+            cfg.purposes = new ArrayList<>(ZonePurpose.DEFAULT_PURPOSES);
+            changed = true;
+        }
+        if (cfg.level1MaxSubs <= 0) cfg.level1MaxSubs = 3;
+        if (cfg.level2MaxSubs <= 0) cfg.level2MaxSubs = 6;
+        if (cfg.level3MaxSubs <= 0) cfg.level3MaxSubs = 12;
+        if (cfg.subTempDurationDays <= 0) cfg.subTempDurationDays = 14;
+        if (cfg.renewAddDays <= 0) cfg.renewAddDays = 7;
+        if (cfg.renewWindowMaxDays <= 0) cfg.renewWindowMaxDays = 5;
+        if (cfg.maxSelfRenews <= 0) cfg.maxSelfRenews = 1;
+        if (cfg.grantDefaultDays <= 0) cfg.grantDefaultDays = 30;
+        if (cfg.coopMaxMembers < 2) cfg.coopMaxMembers = 4;
+        if (cfg.coopLeaveCooldownDays <= 0) cfg.coopLeaveCooldownDays = 7;
+        if (cfg.coopNewbieMinDays <= 0) cfg.coopNewbieMinDays = 7;
+        if (cfg.coopVoteHours <= 0) cfg.coopVoteHours = 24;
+
+        for (ZoneEntry z : cfg.zones) {
+            if (z.level < 0) {
+                z.level = z.permanent ? 1 : 0;
+                changed = true;
+            }
+            if (z.subZones != null) {
+                for (SubZone s : z.subZones) {
+                    if (s.permanent == null) {
+                        s.permanent = true;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    public static int maxSubSlotsForLevel(int level) {
+        return switch (Math.max(0, Math.min(3, level))) {
+            case 1 -> Math.max(0, config.level1MaxSubs);
+            case 2 -> Math.max(0, config.level2MaxSubs);
+            case 3 -> Math.max(0, config.level3MaxSubs);
+            default -> 0;
+        };
+    }
+
+    public static String levelDisplayName(int level) {
+        return switch (Math.max(0, Math.min(3, level))) {
+            case 1 -> "Постійна";
+            case 2 -> "Розвинена";
+            case 3 -> "Центр";
+            default -> "Тимчасова";
+        };
+    }
+
+    public static int getSubZoneSizeBlocks() {
+        return Math.max(16, config.subZoneSizeBlocks);
+    }
+
+    public static List<String> getConfiguredPurposes() {
+        if (config.purposes == null || config.purposes.isEmpty()) {
+            return ZonePurpose.DEFAULT_PURPOSES;
+        }
+        return List.copyOf(config.purposes);
+    }
+
+    private static boolean canCreateSecondZone(List<ZoneEntry> owned) {
+        if (owned == null || owned.isEmpty()) return false;
+        for (ZoneEntry z : owned) {
+            if (z.permanent && z.resolvedLevel() >= 2) return true;
+        }
+        return false;
+    }
+
+    private static List<ZoneEntry> findAllByOwner(UUID ownerUuid) {
+        List<ZoneEntry> out = new ArrayList<>();
+        if (ownerUuid == null) return out;
+        String u = ownerUuid.toString();
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (u.equalsIgnoreCase(z.ownerUuid)) out.add(z);
+        }
+        return out;
+    }
+
+    private static boolean canManageZoneSubs(UUID playerUuid, String playerName, ZoneEntry z) {
+        if (z == null || playerUuid == null) return false;
+        if (playerUuid.toString().equalsIgnoreCase(z.ownerUuid)) return true;
+        if (z.members != null && z.members.stream().anyMatch(m -> m.equalsIgnoreCase(playerName))) return true;
+        if (z.ownerUuid != null && !"server".equalsIgnoreCase(z.ownerUuid)) {
+            try {
+                return COOP_MANAGER.areCoopMates(playerUuid, UUID.fromString(z.ownerUuid));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return false;
+    }
+
+    private static ZoneEntry findExpandableZoneNearPlayer(UUID playerUuid, String playerName, int bx, int bz, int subSize, long now) {
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent || z.resolvedLevel() < 1) continue;
+            if (z.polygon != null && z.polygon.size() >= 3) continue;
+            if (!canManageZoneSubs(playerUuid, playerName, z)) continue;
+            double originX = z.minBlockX() - subSize;
+            double originZ = z.minBlockZ() - subSize;
+            int col = (int) Math.floor((bx + 0.5 - originX) / subSize);
+            int row = (int) Math.floor((bz + 0.5 - originZ) / subSize);
+            if (col >= 0 && col <= 3 && row >= 0 && row <= 3 && !((col == 1 || col == 2) && (row == 1 || row == 2))) {
+                return z;
+            }
+        }
+        return null;
+    }
+
+    private static int changeOwnPurpose(ServerPlayer player, String rawPurpose) {
+        ZoneEntry zone = findByOwner(player.getUUID());
+        if (zone == null) {
+            player.sendSystemMessage(Component.literal("◇ У тебе ще немає зони.").withColor(0xFF5555));
+            return 0;
+        }
+        if (!checkEditCooldown(player, zone)) return 0;
+        String matched = ZonePurpose.matchConfigured(rawPurpose, getConfiguredPurposes());
+        if (matched == null) {
+            player.sendSystemMessage(Component.literal("◇ Доступні призначення: " + String.join(", ", getConfiguredPurposes()) + " (або clear).").withColor(0xFF5555));
+            return 0;
+        }
+        zone.purpose = matched.isEmpty() ? null : matched;
+        zone.lastEditedAtMs = System.currentTimeMillis();
+        saveConfig();
+        syncBlueMap();
+        String msg = zone.purpose == null
+                ? ("◇ Призначення зони «" + zone.name + "» очищено.")
+                : ("✦ Призначення зони «" + zone.name + "» змінено на: " + zone.purpose);
+        player.sendSystemMessage(Component.literal(msg).withColor(0x00F5D4));
+        return 1;
+    }
+
+    static boolean canRenewNow(long expiresAtMs, int renewCount, int maxRenews, int minDays, int maxDays, long nowMs) {
+        if (expiresAtMs <= nowMs) return false;
+        if (renewCount >= Math.max(1, maxRenews)) return false;
+        long leftMs = expiresAtMs - nowMs;
+        long maxMs = Math.max(1L, maxDays) * DAY_MS;
+        long minMs = Math.max(0L, minDays) * DAY_MS;
+        return leftMs <= maxMs && leftMs >= minMs;
+    }
+
+    private static int renewOwnZoneOrSub(ServerPlayer player, String optionalName) {
+        long now = System.currentTimeMillis();
+        String pUuid = player.getUUID().toString();
+        String pName = player.getName().getString();
+
+        // 1) If standing inside a temporary sub-slot of own/coop zone, renew that sub-slot!
+        if (optionalName == null && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            int bx = player.getBlockX();
+            int bz = player.getBlockZ();
+            for (ZoneEntry z : config.zones) {
+                if (z.subZones == null || !canManageZoneSubs(player.getUUID(), pName, z)) continue;
+                for (SubZone s : z.subZones) {
+                    if (!s.isPermanent() && s.containsBlock(bx, bz)) {
+                        if (s.renewCount >= config.maxSelfRenews) {
+                            player.sendSystemMessage(Component.literal("◇ Цей слот розширення вже продовжувався максимум (" + config.maxSelfRenews + ") раз.").withColor(0xFF5555));
+                            return 0;
+                        }
+                        if (!canRenewNow(s.expiresAtMs, s.renewCount, config.maxSelfRenews, config.renewWindowMinDays, config.renewWindowMaxDays, now)) {
+                            long leftDays = Math.max(1L, (s.expiresAtMs - now) / DAY_MS);
+                            player.sendSystemMessage(Component.literal("◇ Продовжити слот можна, коли залишиться <= " + config.renewWindowMaxDays + " дн. (зараз залишилось ~" + leftDays + " дн.).").withColor(0xFEE440));
+                            return 0;
+                        }
+                        s.expiresAtMs += (long) Math.max(1, config.renewAddDays) * DAY_MS;
+                        s.renewCount++;
+                        s.reminded48h = false;
+                        saveConfig();
+                        syncBlueMap();
+                        player.sendSystemMessage(Component.literal("✦ Слот розширення у «" + z.name + "» продовжено на +" + config.renewAddDays + " дн. (до " + DATE_FMT.format(Instant.ofEpochMilli(s.expiresAtMs)) + ")!").withColor(0x00F5D4));
+                        return 1;
+                    }
+                }
+            }
+        }
+
+        // 2) Otherwise renew player's own temporary zone
+        List<ZoneEntry> owned = findAllByOwner(player.getUUID());
+        ZoneEntry target = null;
+        for (ZoneEntry z : owned) {
+            if (z.permanent) continue;
+            if (optionalName == null || z.name.equalsIgnoreCase(optionalName)) {
+                target = z;
+                break;
+            }
+        }
+        if (target == null) {
+            player.sendSystemMessage(Component.literal("◇ У тебе немає тимчасової зони для продовження (або стань усередині тимчасового слоту розширення).").withColor(0xFF5555));
+            return 0;
+        }
+        if (target.renewCount >= config.maxSelfRenews) {
+            player.sendSystemMessage(Component.literal("◇ Зону «" + target.name + "» вже продовжували максимум (" + config.maxSelfRenews + ") раз. Щоб закріпити назавжди — подай заявку в ").withColor(0xFF5555).append(discordLink()));
+            return 0;
+        }
+        if (!canRenewNow(target.expiresAtMs, target.renewCount, config.maxSelfRenews, config.renewWindowMinDays, config.renewWindowMaxDays, now)) {
+            long leftDays = Math.max(1L, (target.expiresAtMs - now) / DAY_MS);
+            player.sendSystemMessage(Component.literal("◇ Самопродовження «" + target.name + "» доступне, коли залишиться <= " + config.renewWindowMaxDays + " дн. (зараз ~" + leftDays + " дн.).").withColor(0xFEE440));
+            return 0;
+        }
+        target.expiresAtMs += (long) Math.max(1, config.renewAddDays) * DAY_MS;
+        target.renewCount++;
+        target.reminded48h = false;
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("✦ Зону «" + target.name + "» продовжено на +" + config.renewAddDays + " дн. (до " + DATE_FMT.format(Instant.ofEpochMilli(target.expiresAtMs)) + ")!").withColor(0x00F5D4));
+        return 1;
+    }
+
+    private static int adminPromoteZone(net.minecraft.commands.CommandSourceStack src, String target) {
+        ZoneEntry z = findByOwnerOrName(target);
+        if (z == null) {
+            src.sendFailure(Component.literal("◇ Зону '" + target + "' не знайдено."));
+            return 0;
+        }
+        int nextLevel = Math.min(3, z.isGrant ? Math.max(1, z.resolvedLevel()) : (z.resolvedLevel() + 1));
+        z.level = nextLevel;
+        z.permanent = nextLevel >= 1;
+        z.isGrant = false;
+        z.expiresAtMs = 0L;
+        saveConfig();
+        syncBlueMap();
+        src.sendSuccess(() -> Component.literal("✦ Зону «" + z.name + "» (" + z.ownerName + ") підвищено до Рівня " + z.level + " (" + levelDisplayName(z.level) + ", до " + maxSubSlotsForLevel(z.level) + " слотів)!").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int adminSetZoneLevel(net.minecraft.commands.CommandSourceStack src, String target, int level) {
+        ZoneEntry z = findByOwnerOrName(target);
+        if (z == null) {
+            src.sendFailure(Component.literal("◇ Зону '" + target + "' не знайдено."));
+            return 0;
+        }
+        int clamped = Math.max(0, Math.min(3, level));
+        z.level = clamped;
+        z.isGrant = false;
+        if (clamped >= 1) {
+            z.permanent = true;
+            z.expiresAtMs = 0L;
+        } else {
+            z.permanent = false;
+            z.expiresAtMs = System.currentTimeMillis() + (long) Math.max(1, config.tempDurationDays) * DAY_MS;
+            z.reminded48h = false;
+        }
+        saveConfig();
+        syncBlueMap();
+        src.sendSuccess(() -> Component.literal("✦ Для зони «" + z.name + "» встановлено Рівень " + clamped + " (" + levelDisplayName(clamped) + ").").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int adminApproveSubs(net.minecraft.commands.CommandSourceStack src, String target) {
+        ZoneEntry z = findByOwnerOrName(target);
+        if (z == null) {
+            src.sendFailure(Component.literal("◇ Зону '" + target + "' не знайдено."));
+            return 0;
+        }
+        int count = 0;
+        if (z.subZones != null) {
+            for (SubZone s : z.subZones) {
+                if (!s.isPermanent()) {
+                    s.permanent = true;
+                    s.expiresAtMs = 0L;
+                    count++;
+                }
+            }
+        }
+        if (count == 0) {
+            src.sendFailure(Component.literal("◇ У зони «" + z.name + "» немає тимчасових слотів для затвердження."));
+            return 0;
+        }
+        saveConfig();
+        syncBlueMap();
+        final int approved = count;
+        src.sendSuccess(() -> Component.literal("✦ Затверджено " + approved + " тимчасових слотів розширення у зоні «" + z.name + "»!").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int adminGrantZone(net.minecraft.commands.CommandSourceStack src, String playerName, int level, int days, String zoneName) {
+        ServerPlayer targetPlayer = src.getServer().getPlayerList().getPlayerByName(playerName);
+        if (targetPlayer == null) {
+            src.sendFailure(Component.literal("◇ Гравець '" + playerName + "' має бути онлайн у світі Маяк, щоб видати грант на його координатах."));
+            return 0;
+        }
+        if (!targetPlayer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            src.sendFailure(Component.literal("◇ Гравець " + playerName + " має перебувати у світі Маяк."));
+            return 0;
+        }
+        String cleanName = sanitizeZoneName(zoneName);
+        if (cleanName.length() < 2 || cleanName.length() > 32) {
+            src.sendFailure(Component.literal("◇ Назва зони має бути 2–32 символи."));
+            return 0;
+        }
+        int clampedLvl = Math.max(2, Math.min(3, level));
+        int validDays = Math.max(1, days > 0 ? days : config.grantDefaultDays);
+        int bx = targetPlayer.getBlockX();
+        int bz = targetPlayer.getBlockZ();
+        int size = getDefaultSizeBlocks();
+        long now = System.currentTimeMillis();
+
+        ZoneEntry entry = new ZoneEntry();
+        entry.id = UUID.randomUUID().toString().substring(0, 8);
+        entry.ownerUuid = targetPlayer.getUUID().toString();
+        entry.ownerName = targetPlayer.getName().getString();
+        entry.name = cleanName;
+        entry.style = ZoneStyle.MEDIEVAL.id;
+        entry.level = clampedLvl;
+        entry.isGrant = true;
+        entry.permanent = false;
+        entry.baseType = "private";
+        entry.centerBlockX = bx;
+        entry.centerBlockZ = bz;
+        entry.sizeBlocks = size;
+        entry.centerChunkX = Math.floorDiv(bx, 16);
+        entry.centerChunkZ = Math.floorDiv(bz, 16);
+        entry.sizeChunks = Math.max(1, size / 16);
+        entry.markerY = (float) targetPlayer.getY();
+        entry.createdAtMs = now;
+        entry.expiresAtMs = now + (long) validDays * DAY_MS;
+        entry.lastMovedAtMs = now;
+        entry.lastEditedAtMs = now;
+        entry.invalidateBounds();
+
+        config.zones.add(entry);
+        saveConfig();
+        syncBlueMap();
+        startPreviewForZone(targetPlayer, entry);
+        targetPlayer.sendSystemMessage(Component.literal("✦ Тобі видано грант на проєкт «" + cleanName + "» (Рівень " + clampedLvl + ", " + validDays + " дн.)!").withColor(0xFEE440));
+        src.sendSuccess(() -> Component.literal("✦ Видано грант «" + cleanName + "» гравцю " + entry.ownerName + " (Рівень " + clampedLvl + ", " + validDays + " дн.).").withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    private static int adminExtendZone(net.minecraft.commands.CommandSourceStack src, String target, int days) {
+        ZoneEntry z = findByOwnerOrName(target);
+        if (z == null) {
+            src.sendFailure(Component.literal("◇ Зону '" + target + "' не знайдено."));
+            return 0;
+        }
+        long addMs = (long) Math.max(1, days) * DAY_MS;
+        int extendedSubs = 0;
+        if (!z.permanent) {
+            z.expiresAtMs = Math.max(System.currentTimeMillis(), z.expiresAtMs) + addMs;
+            z.reminded48h = false;
+        } else if (z.subZones != null) {
+            for (SubZone s : z.subZones) {
+                if (!s.isPermanent()) {
+                    s.expiresAtMs = Math.max(System.currentTimeMillis(), s.expiresAtMs) + addMs;
+                    s.reminded48h = false;
+                    extendedSubs++;
+                }
+            }
+            if (extendedSubs == 0) {
+                src.sendFailure(Component.literal("◇ Зона «" + z.name + "» вже постійна і не має тимчасових слотів."));
+                return 0;
+            }
+        }
+        saveConfig();
+        syncBlueMap();
+        final int extSubs = extendedSubs;
+        String msg = !z.permanent
+                ? ("✦ Таймер зони «" + z.name + "» продовжено на +" + days + " дн. (до " + DATE_FMT.format(Instant.ofEpochMilli(z.expiresAtMs)) + ").")
+                : ("✦ Продовжено " + extSubs + " тимчасових слотів у зоні «" + z.name + "» на +" + days + " дн.");
+        src.sendSuccess(() -> Component.literal(msg).withColor(0x00F5D4), true);
+        return 1;
+    }
+
+    // ==================== /coop COMMANDS ====================
+
+    private static int showCoopInfo(ServerPlayer player) {
+        long now = System.currentTimeMillis();
+        COOP_MANAGER.cleanupExpired(now);
+        CoopManager.CoopEntry coop = COOP_MANAGER.findByMember(player.getUUID());
+        if (coop == null) {
+            CoopManager.PendingInvite inv = COOP_MANAGER.getPendingInvite(player.getUUID(), now);
+            player.sendSystemMessage(Component.literal("◇ Ти не перебуваєш у кооперативі. Створити: /coop invite <нік> <назва>").withColor(0xAAAAAA));
+            if (inv != null) {
+                player.sendSystemMessage(Component.literal("✦ У тебе є активне запрошення до «" + inv.coopName + "» від " + inv.inviterName + "! Прийняти: /coop accept").withColor(0x00F5D4));
+            }
+            return 1;
+        }
+        int effLvl = getEffectiveZoneLevel(player.getUUID());
+        List<String> names = new ArrayList<>();
+        for (String u : coop.memberUuids) {
+            names.add(coop.displayNameOf(u));
+        }
+        player.sendSystemMessage(Component.literal("✦ Кооператив: " + coop.name + " (" + coop.memberUuids.size() + "/" + config.coopMaxMembers + ")").withColor(0xC77DFF));
+        player.sendSystemMessage(Component.literal(" • Учасники (рівні права): " + String.join(", ", names)).withColor(0xE2E8F0));
+        player.sendSystemMessage(Component.literal(" • Ефективний рівень зони: " + (effLvl < 0 ? "немає зон" : ("Рівень " + effLvl + " · " + levelDisplayName(effLvl)))).withColor(0x00F5D4));
+        if (coop.activeVotes != null && !coop.activeVotes.isEmpty()) {
+            for (CoopManager.CoopVote v : coop.activeVotes) {
+                int req = "KICK".equals(v.type) ? (coop.memberUuids.size() - 1) : coop.memberUuids.size();
+                String action = "INVITE".equals(v.type) ? ("запрошення " + v.targetName) : ("виключення " + v.targetName);
+                player.sendSystemMessage(Component.literal(" • Активне голосування: " + action + " (" + v.yesVotes.size() + "/" + req + ") — /coop vote yes|no").withColor(0xFEE440));
+            }
+        }
+        return 1;
+    }
+
+    private static int coopInvite(ServerPlayer inviter, String targetName, String coopName) {
+        MinecraftServer server = inviter.level().getServer();
+        ServerPlayer target = server.getPlayerList().getPlayerByName(targetName);
+        if (target == null) {
+            inviter.sendSystemMessage(Component.literal("◇ Гравець '" + targetName + "' має бути онлайн, щоб надіслати запрошення.").withColor(0xFF5555));
+            return 0;
+        }
+        if (!LhtrkAccessMod.isFullPlayer(target)) {
+            inviter.sendSystemMessage(Component.literal("◇ Запрошувати в кооператив можна лише повноправних гравців.").withColor(0xFF5555));
+            return 0;
+        }
+        long now = System.currentTimeMillis();
+        COOP_MANAGER.recordFirstSeen(target.getUUID(), target.getName().getString(), now, readProfileFirstJoinMs(target.getUUID()));
+        int coopMaxLvl = getEffectiveZoneLevel(inviter.getUUID());
+        CoopManager.ActionResult res = COOP_MANAGER.invite(
+                inviter.getUUID(), inviter.getName().getString(),
+                target.getUUID(), target.getName().getString(),
+                coopName, config.coopMaxMembers, config.coopVoteHours, config.coopNewbieMinDays,
+                coopMaxLvl, now
+        );
+        inviter.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+        if (res.ok() && res.invite() != null) {
+            target.sendSystemMessage(Component.literal("✦ " + inviter.getName().getString() + " запрошує тебе в кооператив «" + res.invite().coopName + "»! Прийняти: /coop accept").withColor(0xC77DFF));
+        } else if (res.ok() && res.coop() != null && res.vote() != null) {
+            notifyCoopMembers(server, res.coop(), inviter.getUUID(),
+                    "✦ " + inviter.getName().getString() + " запустив голосування за запрошення " + target.getName().getString() + " до «" + res.coop().name + "» — /coop vote yes|no");
+        }
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int coopAccept(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        long now = System.currentTimeMillis();
+        CoopManager.PendingInvite inv = COOP_MANAGER.getPendingInvite(player.getUUID(), now);
+        int coopMaxLvl = -1;
+        if (inv != null) {
+            if (inv.coopId != null) {
+                CoopManager.CoopEntry existing = COOP_MANAGER.findById(inv.coopId);
+                coopMaxLvl = getCoopMaxZoneLevel(existing);
+            } else if (inv.inviterUuid != null) {
+                try {
+                    coopMaxLvl = getOwnMaxZoneLevel(UUID.fromString(inv.inviterUuid));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        }
+        CoopManager.ActionResult res = COOP_MANAGER.acceptInvite(
+                player.getUUID(), player.getName().getString(),
+                config.coopMaxMembers, config.coopNewbieMinDays, coopMaxLvl, now
+        );
+        player.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+        if (res.ok() && res.coop() != null) {
+            notifyCoopMembers(server, res.coop(), player.getUUID(),
+                    "✦ " + player.getName().getString() + " приєднався до кооперативу «" + res.coop().name + "»!");
+            syncBlueMap();
+        }
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int coopKick(ServerPlayer initiator, String targetName) {
+        MinecraftServer server = initiator.level().getServer();
+        long now = System.currentTimeMillis();
+        CoopManager.ActionResult res = COOP_MANAGER.startKickVote(initiator.getUUID(), targetName, config.coopVoteHours, now);
+        initiator.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0xFEE440 : 0xFF5555));
+        if (res.ok() && res.coop() != null && res.vote() != null) {
+            notifyCoopMembers(server, res.coop(), initiator.getUUID(),
+                    "◇ Запущено голосування за виключення " + res.vote().targetName + " з «" + res.coop().name + "» — /coop vote yes|no");
+        }
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int coopVote(ServerPlayer voter, String decisionRaw) {
+        String d = decisionRaw == null ? "" : decisionRaw.trim().toLowerCase(Locale.ROOT);
+        boolean approve;
+        if (d.equals("yes") || d.equals("так") || d.equals("y")) {
+            approve = true;
+        } else if (d.equals("no") || d.equals("ні") || d.equals("n")) {
+            approve = false;
+        } else {
+            voter.sendSystemMessage(Component.literal("◇ Використай /coop vote yes або /coop vote no.").withColor(0xFF5555));
+            return 0;
+        }
+        MinecraftServer server = voter.level().getServer();
+        long now = System.currentTimeMillis();
+        CoopManager.ActionResult res = COOP_MANAGER.castVote(
+                voter.getUUID(), approve, config.coopMaxMembers, config.coopLeaveCooldownDays, config.coopVoteHours, now
+        );
+        voter.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+        if (res.ok() && res.invite() != null) {
+            try {
+                ServerPlayer target = server.getPlayerList().getPlayer(UUID.fromString(res.invite().targetUuid));
+                if (target != null) {
+                    target.sendSystemMessage(Component.literal("✦ Кооператив «" + res.invite().coopName + "» одноголосно запрошує тебе! Прийняти: /coop accept").withColor(0xC77DFF));
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        if (res.ok() && res.coop() != null) {
+            syncBlueMap();
+        }
+        return res.ok() ? 1 : 0;
+    }
+
+    private static int coopLeave(ServerPlayer player) {
+        MinecraftServer server = player.level().getServer();
+        CoopManager.ActionResult res = COOP_MANAGER.leave(player.getUUID(), config.coopLeaveCooldownDays, System.currentTimeMillis());
+        player.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0xFEE440 : 0xFF5555));
+        if (res.ok() && res.coop() != null) {
+            notifyCoopMembers(server, res.coop(), player.getUUID(),
+                    "◇ " + player.getName().getString() + " покинув кооператив «" + res.coop().name + "».");
+            syncBlueMap();
+        }
+        return res.ok() ? 1 : 0;
+    }
+
+    private static void notifyCoopMembers(MinecraftServer server, CoopManager.CoopEntry coop, UUID excludeUuid, String msg) {
+        if (server == null || coop == null || coop.memberUuids == null) return;
+        for (String u : coop.memberUuids) {
+            try {
+                UUID id = UUID.fromString(u);
+                if (id.equals(excludeUuid)) continue;
+                ServerPlayer sp = server.getPlayerList().getPlayer(id);
+                if (sp != null) {
+                    sp.sendSystemMessage(Component.literal(msg).withColor(0xC77DFF));
+                }
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private static void notifyExpiringForPlayer(ServerPlayer player, long now, boolean onlyOnceFlag) {
+        if (player == null) return;
+        boolean changed = false;
+        for (ZoneEntry z : findAllByOwner(player.getUUID())) {
+            if (!z.permanent && z.expiresAtMs > now && (z.expiresAtMs - now) <= 2L * DAY_MS) {
+                if (!onlyOnceFlag || !z.reminded48h) {
+                    long hoursLeft = Math.max(1L, (z.expiresAtMs - now) / 3_600_000L);
+                    Component msg = Component.literal("◇ Твоя зона «" + z.name + "» зникне через ~" + hoursLeft + " год! Продовжити: /zone renew або закріпити в ")
+                            .withColor(0xFEE440)
+                            .append(discordLink());
+                    player.sendSystemMessage(msg);
+                    if (!z.reminded48h) {
+                        z.reminded48h = true;
+                        changed = true;
+                    }
+                }
+            }
+            if (z.subZones != null) {
+                for (SubZone s : z.subZones) {
+                    if (!s.isPermanent() && s.expiresAtMs > now && (s.expiresAtMs - now) <= 2L * DAY_MS) {
+                        if (!onlyOnceFlag || !s.reminded48h) {
+                            long hoursLeft = Math.max(1L, (s.expiresAtMs - now) / 3_600_000L);
+                            player.sendSystemMessage(Component.literal("◇ Тимчасовий слот розширення у «" + z.name + "» зникне через ~" + hoursLeft + " год! Стань у слоті й пропиши /zone renew.").withColor(0xFEE440));
+                            if (!s.reminded48h) {
+                                s.reminded48h = true;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) saveConfig();
+    }
+
+    private static long readProfileFirstJoinMs(UUID uuid) {
+        if (serverDir == null || uuid == null) return 0L;
+        Path p = serverDir.resolve("world").resolve("lhtrk_profiles").resolve(uuid + ".json");
+        if (!Files.exists(p)) return 0L;
+        try {
+            String raw = Files.readString(p, StandardCharsets.UTF_8);
+            int idx = raw.indexOf("\"firstJoinedMs\"");
+            if (idx < 0) return 0L;
+            int colon = raw.indexOf(':', idx);
+            if (colon < 0) return 0L;
+            int i = colon + 1;
+            while (i < raw.length() && Character.isWhitespace(raw.charAt(i))) i++;
+            int start = i;
+            while (i < raw.length() && Character.isDigit(raw.charAt(i))) i++;
+            if (i > start) return Long.parseLong(raw.substring(start, i));
+        } catch (Exception ignored) {
+        }
+        return 0L;
+    }
+
+    // ==================== API HELPERS ====================
+
+    public static int getOwnMaxZoneLevel(UUID playerUuid) {
+        if (playerUuid == null) return -1;
+        int max = -1;
+        for (ZoneEntry z : findAllByOwner(playerUuid)) {
+            max = Math.max(max, z.resolvedLevel());
+        }
+        return max;
+    }
+
+    private static int getCoopMaxZoneLevel(CoopManager.CoopEntry coop) {
+        if (coop == null || coop.memberUuids == null) return -1;
+        int max = -1;
+        for (String u : coop.memberUuids) {
+            try {
+                max = Math.max(max, getOwnMaxZoneLevel(UUID.fromString(u)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return max;
+    }
+
+    public static int getEffectiveZoneLevel(UUID playerUuid) {
+        if (playerUuid == null) return -1;
+        int max = getOwnMaxZoneLevel(playerUuid);
+        CoopManager.CoopEntry coop = COOP_MANAGER.findByMember(playerUuid);
+        if (coop != null) {
+            max = Math.max(max, getCoopMaxZoneLevel(coop));
+        }
+        return max;
+    }
+
+    public static MayakZonesAPI.PlayerRegionSummary getPlayerRegionSummary(UUID playerUuid, String playerName) {
+        if (playerUuid == null) return null;
+        CoopManager.CoopEntry coop = COOP_MANAGER.findByMember(playerUuid);
+        String coopName = coop != null ? coop.name : null;
+        int effLvl = getEffectiveZoneLevel(playerUuid);
+
+        // Prefer highest-level own zone
+        ZoneEntry bestOwn = null;
+        for (ZoneEntry z : findAllByOwner(playerUuid)) {
+            if (bestOwn == null || z.resolvedLevel() > bestOwn.resolvedLevel()) {
+                bestOwn = z;
+            }
+        }
+        if (bestOwn != null) {
+            return new MayakZonesAPI.PlayerRegionSummary(
+                    bestOwn.id, bestOwn.name, bestOwn.resolvedLevel(), bestOwn.permanent,
+                    true, bestOwn.purpose, coopName, Math.max(effLvl, bestOwn.resolvedLevel())
+            );
+        }
+
+        // Next check legacy zone membership
+        if (playerName != null && !playerName.isBlank()) {
+            ZoneEntry memberOf = findAnyZoneByMember(playerName);
+            if (memberOf != null) {
+                return new MayakZonesAPI.PlayerRegionSummary(
+                        memberOf.id, memberOf.name, memberOf.resolvedLevel(), memberOf.permanent,
+                        false, memberOf.purpose, coopName, Math.max(effLvl, memberOf.resolvedLevel())
+                );
+            }
+        }
+
+        // Next check coop mates' highest-level zone
+        if (coop != null && coop.memberUuids != null) {
+            ZoneEntry bestCoopZone = null;
+            for (String u : coop.memberUuids) {
+                try {
+                    for (ZoneEntry z : findAllByOwner(UUID.fromString(u))) {
+                        if (bestCoopZone == null || z.resolvedLevel() > bestCoopZone.resolvedLevel()) {
+                            bestCoopZone = z;
+                        }
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            if (bestCoopZone != null) {
+                return new MayakZonesAPI.PlayerRegionSummary(
+                        bestCoopZone.id, bestCoopZone.name, bestCoopZone.resolvedLevel(), bestCoopZone.permanent,
+                        false, bestCoopZone.purpose, coopName, Math.max(effLvl, bestCoopZone.resolvedLevel())
+                );
+            }
+            return new MayakZonesAPI.PlayerRegionSummary(null, null, -1, false, false, null, coopName, -1);
+        }
+        return null;
     }
 
     private static ZoneEntry findByOwner(UUID ownerUuid) {
@@ -1570,9 +2437,11 @@ public class LhtrkZonesMod implements ModInitializer {
         try (Reader reader = Files.newBufferedReader(configPath, StandardCharsets.UTF_8)) {
             ZonesConfig loaded = GSON.fromJson(reader, ZonesConfig.class);
             if (loaded != null) {
-                if (loaded.zones == null) loaded.zones = new ArrayList<>();
-                if (loaded.infraPois == null) loaded.infraPois = new ArrayList<>();
+                boolean migrated = migrateLoadedConfig(loaded);
                 config = loaded;
+                if (migrated) {
+                    saveConfig();
+                }
             }
         } catch (IOException | JsonParseException e) {
             LOGGER.error("Помилка читання config/lhtrk_zones.json", e);

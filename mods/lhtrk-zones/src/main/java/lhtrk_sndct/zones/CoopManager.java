@@ -1,0 +1,511 @@
+package lhtrk_sndct.zones;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonParseException;
+import lhtrk_sndct.core.LhtrkJson;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Leaderless cooperative system (/coop):
+ * - Up to maxMembers (default 4) players, 1 coop per player, NO leader.
+ * - 2-player creation via /coop invite + /coop accept.
+ * - Adding 3rd/4th member or /coop kick requires unanimous vote among existing members (24h TTL).
+ * - Leave / kick applies configurable cooldown (default 7 days).
+ * - New players (< newbieMinDays since first join) cannot join a coop whose max zone level > 1.
+ */
+public final class CoopManager {
+    private static final Logger LOGGER = LoggerFactory.getLogger("lhtrk_zones_coop");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final long DAY_MS = 86_400_000L;
+    private static final long HOUR_MS = 3_600_000L;
+
+    public static class CoopsState {
+        public List<CoopEntry> coops = new ArrayList<>();
+        public Map<String, Long> leaveCooldowns = new HashMap<>(); // uuid -> expiresAtMs
+        public Map<String, Long> firstSeenMs = new HashMap<>();    // uuid -> first join timestamp
+    }
+
+    public static class CoopEntry {
+        public String id;
+        public String name;
+        public long createdAtMs;
+        public List<String> memberUuids = new ArrayList<>();
+        public Map<String, String> memberNames = new LinkedHashMap<>();
+        public List<CoopVote> activeVotes = new ArrayList<>();
+
+        public boolean hasMember(UUID uuid) {
+            return uuid != null && memberUuids != null && memberUuids.contains(uuid.toString());
+        }
+
+        public String displayNameOf(String uuidStr) {
+            if (memberNames != null && memberNames.containsKey(uuidStr)) {
+                return memberNames.get(uuidStr);
+            }
+            return uuidStr;
+        }
+    }
+
+    public static class CoopVote {
+        public String id;
+        public String type; // "INVITE" or "KICK"
+        public String targetUuid;
+        public String targetName;
+        public String initiatorUuid;
+        public long createdAtMs;
+        public long expiresAtMs;
+        public Set<String> yesVotes = new HashSet<>();
+        public Set<String> noVotes = new HashSet<>();
+    }
+
+    public static class PendingInvite {
+        public String coopId; // null if creating a new 2-player coop
+        public String coopName;
+        public String inviterUuid;
+        public String inviterName;
+        public String targetUuid;
+        public String targetName;
+        public long expiresAtMs;
+    }
+
+    public record ActionResult(boolean ok, String message, CoopEntry coop, CoopVote vote, PendingInvite invite) {
+        public static ActionResult fail(String msg) {
+            return new ActionResult(false, msg, null, null, null);
+        }
+
+        public static ActionResult ok(String msg) {
+            return new ActionResult(true, msg, null, null, null);
+        }
+
+        public static ActionResult ok(String msg, CoopEntry coop) {
+            return new ActionResult(true, msg, coop, null, null);
+        }
+    }
+
+    private Path storagePath;
+    private CoopsState state = new CoopsState();
+    private final Map<String, PendingInvite> pendingInvitesByTarget = new HashMap<>();
+
+    public synchronized void init(Path path) {
+        this.storagePath = path;
+        this.pendingInvitesByTarget.clear();
+        reload();
+    }
+
+    public synchronized void reload() {
+        if (storagePath == null) return;
+        if (!Files.exists(storagePath)) {
+            save();
+            return;
+        }
+        try (Reader reader = Files.newBufferedReader(storagePath, StandardCharsets.UTF_8)) {
+            CoopsState loaded = GSON.fromJson(reader, CoopsState.class);
+            if (loaded != null) {
+                if (loaded.coops == null) loaded.coops = new ArrayList<>();
+                if (loaded.leaveCooldowns == null) loaded.leaveCooldowns = new HashMap<>();
+                if (loaded.firstSeenMs == null) loaded.firstSeenMs = new HashMap<>();
+                for (CoopEntry c : loaded.coops) {
+                    if (c.memberUuids == null) c.memberUuids = new ArrayList<>();
+                    if (c.memberNames == null) c.memberNames = new LinkedHashMap<>();
+                    if (c.activeVotes == null) c.activeVotes = new ArrayList<>();
+                }
+                this.state = loaded;
+            }
+        } catch (IOException | JsonParseException e) {
+            LOGGER.error("Помилка читання config/lhtrk_coops.json", e);
+        }
+    }
+
+    public synchronized void save() {
+        if (storagePath == null) return;
+        LhtrkJson.writeAtomic(storagePath, state, GSON, LOGGER, "config/lhtrk_coops.json");
+    }
+
+    public synchronized void recordFirstSeen(UUID uuid, String name, long nowMs, long externalFirstJoinedMs) {
+        if (uuid == null) return;
+        String u = uuid.toString();
+        boolean changed = false;
+        long existing = state.firstSeenMs.getOrDefault(u, 0L);
+        long candidate = externalFirstJoinedMs > 0 ? externalFirstJoinedMs : nowMs;
+        if (existing <= 0L || (externalFirstJoinedMs > 0 && externalFirstJoinedMs < existing)) {
+            state.firstSeenMs.put(u, candidate);
+            changed = true;
+        }
+        CoopEntry coop = findByMember(uuid);
+        if (coop != null && name != null && !name.isBlank() && !name.equals(coop.memberNames.get(u))) {
+            coop.memberNames.put(u, name);
+            changed = true;
+        }
+        if (changed) save();
+    }
+
+    public synchronized long getFirstSeenMs(UUID uuid) {
+        if (uuid == null) return 0L;
+        return state.firstSeenMs.getOrDefault(uuid.toString(), 0L);
+    }
+
+    public synchronized long getLeaveCooldownRemainingMs(UUID uuid, long nowMs) {
+        if (uuid == null) return 0L;
+        long until = state.leaveCooldowns.getOrDefault(uuid.toString(), 0L);
+        return Math.max(0L, until - nowMs);
+    }
+
+    public synchronized CoopEntry findByMember(UUID uuid) {
+        if (uuid == null) return null;
+        String u = uuid.toString();
+        for (CoopEntry c : state.coops) {
+            if (c.memberUuids != null && c.memberUuids.contains(u)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    public synchronized CoopEntry findById(String id) {
+        if (id == null) return null;
+        for (CoopEntry c : state.coops) {
+            if (id.equals(c.id)) return c;
+        }
+        return null;
+    }
+
+    public synchronized List<CoopEntry> getCoopsSnapshot() {
+        return List.copyOf(state.coops);
+    }
+
+    public synchronized boolean areCoopMates(UUID a, UUID b) {
+        if (a == null || b == null) return false;
+        if (a.equals(b)) return true;
+        CoopEntry ca = findByMember(a);
+        return ca != null && ca.hasMember(b);
+    }
+
+    public synchronized boolean cleanupExpired(long nowMs) {
+        boolean changed = false;
+        for (CoopEntry c : state.coops) {
+            if (c.activeVotes != null && c.activeVotes.removeIf(v -> v.expiresAtMs > 0 && v.expiresAtMs <= nowMs)) {
+                changed = true;
+            }
+        }
+        pendingInvitesByTarget.entrySet().removeIf(e -> e.getValue().expiresAtMs <= nowMs);
+        if (state.leaveCooldowns.entrySet().removeIf(e -> e.getValue() <= nowMs)) {
+            changed = true;
+        }
+        if (changed) save();
+        return changed;
+    }
+
+    public synchronized ActionResult invite(
+            UUID inviterUuid, String inviterName,
+            UUID targetUuid, String targetName,
+            String requestedCoopName,
+            int maxMembers, int voteHours, int newbieMinDays,
+            int coopMaxZoneLevel, long nowMs
+    ) {
+        cleanupExpired(nowMs);
+        if (inviterUuid.equals(targetUuid)) {
+            return ActionResult.fail("◇ Не можна запросити самого себе в кооператив.");
+        }
+        if (findByMember(targetUuid) != null) {
+            return ActionResult.fail("◇ Гравець " + targetName + " вже перебуває в іншому кооперативі.");
+        }
+        long targetCd = getLeaveCooldownRemainingMs(targetUuid, nowMs);
+        if (targetCd > 0) {
+            long days = Math.max(1L, (targetCd + DAY_MS - 1) / DAY_MS);
+            return ActionResult.fail("◇ У гравця " + targetName + " діє кулдаун після виходу з кооперативу (~" + days + " дн.).");
+        }
+
+        CoopEntry existing = findByMember(inviterUuid);
+        if (existing == null) {
+            long inviterCd = getLeaveCooldownRemainingMs(inviterUuid, nowMs);
+            if (inviterCd > 0) {
+                long days = Math.max(1L, (inviterCd + DAY_MS - 1) / DAY_MS);
+                return ActionResult.fail("◇ У тебе діє кулдаун після виходу з кооперативу (~" + days + " дн.).");
+            }
+            String cleanName = requestedCoopName == null ? "" : requestedCoopName.trim();
+            if (cleanName.length() < 2 || cleanName.length() > 32) {
+                return ActionResult.fail("◇ Вкажи назву нового кооперативу (2–32 символи): /coop invite <нік> <назва>");
+            }
+            if (coopMaxZoneLevel > 1 && isNewbie(targetUuid, newbieMinDays, nowMs)) {
+                return ActionResult.fail("◇ Гравець " + targetName + " ще новачок (< " + newbieMinDays + " дн. на сервері) і не може вступити в кооп із зоною рівня > 1.");
+            }
+            PendingInvite inv = new PendingInvite();
+            inv.coopId = null;
+            inv.coopName = cleanName;
+            inv.inviterUuid = inviterUuid.toString();
+            inv.inviterName = inviterName;
+            inv.targetUuid = targetUuid.toString();
+            inv.targetName = targetName;
+            inv.expiresAtMs = nowMs + Math.max(1, voteHours) * HOUR_MS;
+            pendingInvitesByTarget.put(targetUuid.toString(), inv);
+            return new ActionResult(true, "✦ Запрошення до нового кооперативу «" + cleanName + "» надіслано гравцю " + targetName + "!", null, null, inv);
+        }
+
+        // Existing coop (2+ members): requires unanimous vote to add 3rd/4th member!
+        if (existing.memberUuids.size() >= Math.max(2, maxMembers)) {
+            return ActionResult.fail("◇ У кооперативі вже максимум учасників (" + maxMembers + "/" + maxMembers + ").");
+        }
+        if (coopMaxZoneLevel > 1 && isNewbie(targetUuid, newbieMinDays, nowMs)) {
+            return ActionResult.fail("◇ Гравець " + targetName + " ще новачок (< " + newbieMinDays + " дн. на сервері) і не може вступити в кооп із зоною рівня > 1.");
+        }
+        for (CoopVote v : existing.activeVotes) {
+            if ("INVITE".equals(v.type) && targetUuid.toString().equals(v.targetUuid)) {
+                return ActionResult.fail("◇ Голосування щодо запрошення " + targetName + " вже триває.");
+            }
+        }
+
+        CoopVote vote = new CoopVote();
+        vote.id = UUID.randomUUID().toString().substring(0, 8);
+        vote.type = "INVITE";
+        vote.targetUuid = targetUuid.toString();
+        vote.targetName = targetName;
+        vote.initiatorUuid = inviterUuid.toString();
+        vote.createdAtMs = nowMs;
+        vote.expiresAtMs = nowMs + Math.max(1, voteHours) * HOUR_MS;
+        vote.yesVotes.add(inviterUuid.toString());
+        existing.activeVotes.add(vote);
+        save();
+        return new ActionResult(true,
+                "✦ Запущено голосування за запрошення " + targetName + " до «" + existing.name + "» (потрібно 100% голосів /coop vote yes).",
+                existing, vote, null);
+    }
+
+    public synchronized ActionResult startKickVote(
+            UUID initiatorUuid, String targetNameOrUuid, int voteHours, long nowMs
+    ) {
+        cleanupExpired(nowMs);
+        CoopEntry coop = findByMember(initiatorUuid);
+        if (coop == null) {
+            return ActionResult.fail("◇ Ти не перебуваєш у кооперативі.");
+        }
+        String targetUuidStr = resolveMemberUuid(coop, targetNameOrUuid);
+        if (targetUuidStr == null) {
+            return ActionResult.fail("◇ Гравця '" + targetNameOrUuid + "' немає в твоєму кооперативі.");
+        }
+        if (targetUuidStr.equals(initiatorUuid.toString())) {
+            return ActionResult.fail("◇ Щоб вийти самому, використай /coop leave.");
+        }
+        if (coop.memberUuids.size() <= 2) {
+            return ActionResult.fail("◇ У кооперативі лише 2 учасники — просто використай /coop leave, і кооператив розпуститься.");
+        }
+        for (CoopVote v : coop.activeVotes) {
+            if ("KICK".equals(v.type) && targetUuidStr.equals(v.targetUuid)) {
+                return ActionResult.fail("◇ Голосування щодо виключення " + coop.displayNameOf(targetUuidStr) + " вже триває.");
+            }
+        }
+        CoopVote vote = new CoopVote();
+        vote.id = UUID.randomUUID().toString().substring(0, 8);
+        vote.type = "KICK";
+        vote.targetUuid = targetUuidStr;
+        vote.targetName = coop.displayNameOf(targetUuidStr);
+        vote.initiatorUuid = initiatorUuid.toString();
+        vote.createdAtMs = nowMs;
+        vote.expiresAtMs = nowMs + Math.max(1, voteHours) * HOUR_MS;
+        vote.yesVotes.add(initiatorUuid.toString());
+        coop.activeVotes.add(vote);
+        save();
+        return new ActionResult(true,
+                "◇ Запущено голосування за виключення " + vote.targetName + " з «" + coop.name + "» (потрібна згода всіх інших учасників: /coop vote yes).",
+                coop, vote, null);
+    }
+
+    public synchronized ActionResult castVote(
+            UUID voterUuid, boolean approve, int maxMembers, int leaveCooldownDays, int voteHours, long nowMs
+    ) {
+        cleanupExpired(nowMs);
+        CoopEntry coop = findByMember(voterUuid);
+        if (coop == null) {
+            return ActionResult.fail("◇ Ти не перебуваєш у кооперативі.");
+        }
+        if (coop.activeVotes == null || coop.activeVotes.isEmpty()) {
+            return ActionResult.fail("◇ У твоєму кооперативі зараз немає активних голосувань.");
+        }
+        String voterStr = voterUuid.toString();
+        // Pick the first vote this player is eligible for
+        CoopVote vote = null;
+        for (CoopVote v : coop.activeVotes) {
+            if ("KICK".equals(v.type) && voterStr.equals(v.targetUuid)) continue;
+            vote = v;
+            break;
+        }
+        if (vote == null) {
+            return ActionResult.fail("◇ Немає голосувань, у яких ти можеш проголосувати.");
+        }
+
+        if (!approve) {
+            coop.activeVotes.remove(vote);
+            save();
+            return new ActionResult(true,
+                    "◇ Голосування (" + ("INVITE".equals(vote.type) ? "запрошення " : "виключення ") + vote.targetName + ") відхилено.",
+                    coop, vote, null);
+        }
+
+        vote.yesVotes.add(voterStr);
+        int required = "KICK".equals(vote.type) ? (coop.memberUuids.size() - 1) : coop.memberUuids.size();
+        if (vote.yesVotes.size() < required) {
+            save();
+            return new ActionResult(true,
+                    "✦ Твій голос «ЗА» враховано (" + vote.yesVotes.size() + "/" + required + ").",
+                    coop, vote, null);
+        }
+
+        // Unanimous approval reached!
+        coop.activeVotes.remove(vote);
+        if ("INVITE".equals(vote.type)) {
+            if (coop.memberUuids.size() >= Math.max(2, maxMembers)) {
+                save();
+                return ActionResult.fail("◇ Кооператив уже заповнений.");
+            }
+            PendingInvite inv = new PendingInvite();
+            inv.coopId = coop.id;
+            inv.coopName = coop.name;
+            inv.inviterUuid = vote.initiatorUuid;
+            inv.inviterName = coop.displayNameOf(vote.initiatorUuid);
+            inv.targetUuid = vote.targetUuid;
+            inv.targetName = vote.targetName;
+            inv.expiresAtMs = nowMs + Math.max(1, voteHours) * HOUR_MS;
+            pendingInvitesByTarget.put(vote.targetUuid, inv);
+            save();
+            return new ActionResult(true,
+                    "✦ Одноголосно схвалено! Запрошення до «" + coop.name + "» надіслано гравцю " + vote.targetName + ".",
+                    coop, vote, inv);
+        } else {
+            // Execute kick
+            coop.memberUuids.remove(vote.targetUuid);
+            coop.memberNames.remove(vote.targetUuid);
+            state.leaveCooldowns.put(vote.targetUuid, nowMs + Math.max(1, leaveCooldownDays) * DAY_MS);
+            boolean disbanded = false;
+            if (coop.memberUuids.size() <= 1) {
+                state.coops.remove(coop);
+                disbanded = true;
+            }
+            save();
+            String msg = "◇ Одноголосно схвалено: гравця " + vote.targetName + " виключено з «" + coop.name + "»."
+                    + (disbanded ? " Кооператив розпущено (залишився 1 учасник)." : "");
+            return new ActionResult(true, msg, coop, vote, null);
+        }
+    }
+
+    public synchronized ActionResult acceptInvite(
+            UUID targetUuid, String targetName, int maxMembers, int newbieMinDays,
+            int coopMaxZoneLevel, long nowMs
+    ) {
+        cleanupExpired(nowMs);
+        String tStr = targetUuid.toString();
+        PendingInvite inv = pendingInvitesByTarget.get(tStr);
+        if (inv == null) {
+            return ActionResult.fail("◇ У тебе немає активних запрошень у кооператив.");
+        }
+        if (findByMember(targetUuid) != null) {
+            pendingInvitesByTarget.remove(tStr);
+            return ActionResult.fail("◇ Ти вже перебуваєш у кооперативі.");
+        }
+        long cd = getLeaveCooldownRemainingMs(targetUuid, nowMs);
+        if (cd > 0) {
+            long days = Math.max(1L, (cd + DAY_MS - 1) / DAY_MS);
+            return ActionResult.fail("◇ У тебе діє кулдаун після виходу з кооперативу (~" + days + " дн.).");
+        }
+        if (coopMaxZoneLevel > 1 && isNewbie(targetUuid, newbieMinDays, nowMs)) {
+            return ActionResult.fail("◇ Ти ще новачок (< " + newbieMinDays + " дн. на сервері) і не можеш вступити в кооп із зоною рівня > 1.");
+        }
+
+        if (inv.coopId == null) {
+            // Create new 2-player coop
+            UUID inviterUuid = UUID.fromString(inv.inviterUuid);
+            if (findByMember(inviterUuid) != null) {
+                pendingInvitesByTarget.remove(tStr);
+                return ActionResult.fail("◇ Ініціатор " + inv.inviterName + " вже вступив до іншого кооперативу.");
+            }
+            CoopEntry coop = new CoopEntry();
+            coop.id = "coop_" + UUID.randomUUID().toString().substring(0, 8);
+            coop.name = inv.coopName;
+            coop.createdAtMs = nowMs;
+            coop.memberUuids.add(inv.inviterUuid);
+            coop.memberUuids.add(tStr);
+            coop.memberNames.put(inv.inviterUuid, inv.inviterName);
+            coop.memberNames.put(tStr, targetName);
+            state.coops.add(coop);
+            pendingInvitesByTarget.remove(tStr);
+            save();
+            return ActionResult.ok("✦ Кооператив «" + coop.name + "» створено! Учасники: " + inv.inviterName + ", " + targetName + ".", coop);
+        }
+
+        CoopEntry coop = findById(inv.coopId);
+        if (coop == null) {
+            pendingInvitesByTarget.remove(tStr);
+            return ActionResult.fail("◇ Цей кооператив більше не існує.");
+        }
+        if (coop.memberUuids.size() >= Math.max(2, maxMembers)) {
+            pendingInvitesByTarget.remove(tStr);
+            return ActionResult.fail("◇ У кооперативі «" + coop.name + "» вже максимум учасників.");
+        }
+        coop.memberUuids.add(tStr);
+        coop.memberNames.put(tStr, targetName);
+        pendingInvitesByTarget.remove(tStr);
+        save();
+        return ActionResult.ok("✦ Ти приєднався до кооперативу «" + coop.name + "» (" + coop.memberUuids.size() + "/" + maxMembers + ")!", coop);
+    }
+
+    public synchronized ActionResult leave(UUID playerUuid, int leaveCooldownDays, long nowMs) {
+        cleanupExpired(nowMs);
+        CoopEntry coop = findByMember(playerUuid);
+        if (coop == null) {
+            return ActionResult.fail("◇ Ти не перебуваєш у кооперативі.");
+        }
+        String u = playerUuid.toString();
+        coop.memberUuids.remove(u);
+        coop.memberNames.remove(u);
+        if (coop.activeVotes != null) {
+            coop.activeVotes.removeIf(v -> u.equals(v.targetUuid));
+        }
+        state.leaveCooldowns.put(u, nowMs + Math.max(1, leaveCooldownDays) * DAY_MS);
+        boolean disbanded = false;
+        if (coop.memberUuids.size() <= 1) {
+            state.coops.remove(coop);
+            disbanded = true;
+        }
+        save();
+        String msg = "◇ Ти вийшов із кооперативу «" + coop.name + "» (кулдаун на вступ: " + leaveCooldownDays + " дн.)."
+                + (disbanded ? " Кооператив розпущено." : "");
+        return ActionResult.ok(msg, coop);
+    }
+
+    public synchronized PendingInvite getPendingInvite(UUID targetUuid, long nowMs) {
+        cleanupExpired(nowMs);
+        return targetUuid == null ? null : pendingInvitesByTarget.get(targetUuid.toString());
+    }
+
+    public synchronized boolean isNewbie(UUID uuid, int newbieMinDays, long nowMs) {
+        if (newbieMinDays <= 0) return false;
+        long first = getFirstSeenMs(uuid);
+        if (first <= 0L) return true;
+        return (nowMs - first) < (long) newbieMinDays * DAY_MS;
+    }
+
+    private static String resolveMemberUuid(CoopEntry coop, String query) {
+        if (query == null || query.isBlank()) return null;
+        String q = query.trim();
+        for (String u : coop.memberUuids) {
+            if (u.equalsIgnoreCase(q)) return u;
+            String n = coop.memberNames.get(u);
+            if (n != null && n.equalsIgnoreCase(q)) return u;
+        }
+        return null;
+    }
+}

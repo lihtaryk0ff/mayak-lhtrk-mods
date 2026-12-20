@@ -163,11 +163,28 @@ public class LhtrkAccessMod implements ModInitializer {
         public String creativeTargetServer = "creative";
         public String survivalTargetServer = "mayak";
         public int creativeDamageCooldownSeconds = 60;
+        public int creativeMinAdvancements = 150;
+        public boolean creativeRequireZoneOrCoop = true;
         public String msgCreativeNoAccess = "◇ Креатив доступний лише гравцям із доступом Гравця! Отримати доступ: ";
         public String msgCreativeCombatWait = "◇ Ти нещодавно отримав урон! Зачекай ще {sec} сек. перед телепортацією на Креатив.";
         public String msgCreativeTeleport = "✎ Телепортація на Креатив...";
         public String msgSurvivalTeleport = "☀ Повернення на Маяк (основа)...";
         public String msgCreativeKickGuest = "◇ Креатив доступний лише гравцям із доступом Гравця!\nОтримати доступ: https://discord.gg/gxEgpubfqa";
+    }
+
+    private static volatile java.util.function.Predicate<ServerPlayer> creativeZoneCheck = null;
+    private static volatile java.util.function.Predicate<ServerPlayer> testModeCheck = null;
+
+    public static void setCreativeAccessZoneCheck(java.util.function.Predicate<ServerPlayer> check) {
+        creativeZoneCheck = check;
+    }
+
+    public static void setTestModeCheck(java.util.function.Predicate<ServerPlayer> check) {
+        testModeCheck = check;
+    }
+
+    public static boolean isInTestMode(ServerPlayer player) {
+        return player != null && testModeCheck != null && testModeCheck.test(player);
     }
 
     public static class MayakSpawnConfig {
@@ -467,8 +484,13 @@ public class LhtrkAccessMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String crCmd : new String[]{"creative", "креатив", "cr"}) {
                 dispatcher.register(Commands.literal(crCmd)
+                        .requires(src -> src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            if (!isInTestMode(player)) {
+                                player.sendSystemMessage(Component.literal("◇ Телепортація на Креатив доступна лише у тест-моді.").withColor(0xFF5555));
+                                return 0;
+                            }
                             if (accessConfig.creativeServerMode) {
                                 player.sendSystemMessage(Component.literal("✎ Ти вже на Креативі! Повернутись на основу: ")
                                         .withColor(0xFFD166)
@@ -487,6 +509,25 @@ public class LhtrkAccessMod implements ModInitializer {
                                         .withColor(0xFF2A85)
                                         .append(discordLink));
                                 return 0;
+                            }
+                            if (!hasStaffAccess(ctx.getSource())) {
+                                int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
+                                int doneAdv = (int) getDoneAdvancementsCount(ctx.getSource().getServer(), player);
+                                boolean hasAdv = doneAdv >= minAdv;
+                                boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
+                                        || creativeZoneCheck == null
+                                        || creativeZoneCheck.test(player);
+                                if (!hasAdv || !hasZone) {
+                                    StringBuilder reason = new StringBuilder("◇ Для входу на Креатив потрібно:");
+                                    if (!hasAdv) {
+                                        reason.append("\n • щонайменше ").append(minAdv).append(" досягнень (у тебе: ").append(doneAdv).append("/").append(minAdv).append(")");
+                                    }
+                                    if (!hasZone) {
+                                        reason.append("\n • мати зону на карті (/zone create) або бути в кооперативі (/coop)");
+                                    }
+                                    player.sendSystemMessage(Component.literal(reason.toString()).withColor(0xFF5555));
+                                    return 0;
+                                }
                             }
                             long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
                             if (cooldownMs > 0) {
@@ -511,6 +552,8 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String svCmd : new String[]{"survival", "основа", "маяк", "hub", "виживання", "назад"}) {
                 dispatcher.register(Commands.literal(svCmd)
+                        .requires(src -> accessConfig.creativeServerMode
+                                || (src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             if (!accessConfig.creativeServerMode) {

@@ -80,6 +80,7 @@ public class LhtrkAdminMod implements ModInitializer {
             reloadAdminConfig();
             RestartScheduler.init(server, LOGGER);
             TestModeManager.init(server);
+            LhtrkAccessMod.setTestModeCheck(TestModeManager::isInTestMode);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             RestartScheduler.onServerTick(server);
