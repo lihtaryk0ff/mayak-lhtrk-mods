@@ -1128,12 +1128,12 @@ public final class ProfileDialog {
             }
         }
 
-        // Line 22-23: Left Coop sub-line (if player has BOTH zone & coop) + First Joined Date cleanly inside Info Card!
+        // Line 22: Left Coop sub-line (if player has BOTH zone & coop) or clean breathing room above divider
+        // Line 23: Left First Joined Date (always 1 line lower, cleanly below divider inside Info Card!)
         MutableComponent leftJoined = data.firstJoinedMs > 0
                 ? styledText("На Маяку з " + DATE_SHORT.format(Instant.ofEpochMilli(data.firstJoinedMs)), theme, theme.mutedText(), false, false)
                 : null;
         MutableComponent leftLine22 = null;
-        MutableComponent leftLine23 = leftJoined;
         if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()
                 && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
@@ -1141,12 +1141,9 @@ public final class ProfileDialog {
                     .append(styledText("◈", theme, coopColor, false, false))
                     .append(noShadowShift(2))
                     .append(styledText(" " + trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
-        } else {
-            leftLine22 = leftJoined;
-            leftLine23 = null;
         }
         rows[22] = withWallMiniAvatar(twoColLine(LEFT_PAD, leftLine22, RIGHT_HDR_X, null), wallAvatars[0]);
-        rows[23] = twoColLine(LEFT_PAD, leftLine23, RIGHT_NOTE_X, wallTop[0]);
+        rows[23] = twoColLine(LEFT_PAD, leftJoined, RIGHT_NOTE_X, wallTop[0]);
 
         // Line 24: Left bottom padding inside Info Card + Right Wall Comment #1 bottom
         rows[24] = twoColLine(LEFT_PAD, null, RIGHT_NOTE_X, wallBot[0]);
