@@ -216,14 +216,8 @@ public final class RestartScheduler {
 
         server.saveEverything(false, true, true);
 
-        Component disconnectMsg = isTech
-                ? Component.literal(config.techDisconnect).withColor(0xFF2A85)
-                : Component.literal(config.scheduledDisconnect).withColor(0x00F5D4);
-
-        for (ServerPlayer player : server.getPlayerList().getPlayers().stream().toList()) {
-            player.connection.disconnect(disconnectMsg);
-        }
-
+        // Do NOT send explicit player.connection.disconnect(...) before shutdown:
+        // let the proxy restart-hold catch the backend shutdown cleanly just like a panel restart!
         if (config.pelicanApiUrl != null && !config.pelicanApiUrl.isBlank()
                 && config.pelicanServerId != null && !config.pelicanServerId.isBlank()
                 && config.pelicanApiToken != null && !config.pelicanApiToken.isBlank()) {
