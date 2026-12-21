@@ -9,6 +9,7 @@ import lhtrk_sndct.core.LhtrkJson;
 import lhtrk_sndct.core.LhtrkPerms;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -366,6 +367,17 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         });
 
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+            if (!accessConfig.creativeServerMode && destination.dimension().equals(MAYAK_DIM)) {
+                MinecraftServer srv = destination.getServer();
+                srv.execute(() -> {
+                    if (!player.isRemoved()) {
+                        enforceMayakMinAdvancements(player, srv);
+                    }
+                });
+            }
+        });
+
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             if (accessConfig.creativeServerMode) return;
             if (!alive && !isFullPlayer(newPlayer)) {
@@ -510,9 +522,6 @@ public class LhtrkAccessMod implements ModInitializer {
 
                 if (isFullPlayer(player)) {
                     OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
-                    if (tickCount % 20 == 0) {
-                        enforceMayakMinAdvancements(player, server);
-                    }
                     continue;
                 }
 
