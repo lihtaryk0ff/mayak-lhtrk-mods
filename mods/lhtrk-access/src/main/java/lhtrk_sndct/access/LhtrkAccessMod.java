@@ -164,7 +164,9 @@ public class LhtrkAccessMod implements ModInitializer {
         public String survivalTargetServer = "mayak";
         public int creativeDamageCooldownSeconds = 60;
         public int creativeMinAdvancements = 150;
+        public int mayakMinAdvancements = 100;
         public boolean creativeRequireZoneOrCoop = true;
+        public String msgMayakAdvancementsRequired = "◇ Доступ на Маяк для гравців відкривається від {required} досягнень (у тебе {current}). Тебе переміщено на Великі Землі!";
         public String msgCreativeNoAccess = "◇ Креатив доступний лише гравцям із доступом Гравця! Отримати доступ: ";
         public String msgCreativeCombatWait = "◇ Ти нещодавно отримав урон! Зачекай ще {sec} сек. перед телепортацією на Креатив.";
         public String msgCreativeTeleport = "✎ Телепортація на Креатив...";
@@ -351,6 +353,7 @@ public class LhtrkAccessMod implements ModInitializer {
                 if (isMedia(player)) {
                     MediaStreamTracker.checkOnJoin(server, player, accessConfig, getMediaEntry(player));
                 }
+                enforceMayakMinAdvancements(player, server);
             } else {
                 player.removeTag("subscriber");
                 enforceGuestAdventureMode(player);
@@ -376,6 +379,8 @@ public class LhtrkAccessMod implements ModInitializer {
                         newPlayer.teleportTo(mayakLevel, getMayakSpawnX(), getMayakSpawnY(), getMayakSpawnZ(), Set.of(), newPlayer.getYRot(), newPlayer.getXRot(), true);
                     }
                 }
+            } else if (!alive) {
+                enforceMayakMinAdvancements(newPlayer, newPlayer.level().getServer());
             }
         });
 
@@ -505,6 +510,9 @@ public class LhtrkAccessMod implements ModInitializer {
 
                 if (isFullPlayer(player)) {
                     OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
+                    if (tickCount % 20 == 0) {
+                        enforceMayakMinAdvancements(player, server);
+                    }
                     continue;
                 }
 
@@ -669,7 +677,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                         }
                                         onlinePlayer.sendSystemMessage(Component.literal(accessConfig.msgSubGranted)
                                                 .withColor(0x00F5D4));
-                                        if (countDoneAdvancements(server, onlinePlayer) < 100) {
+                                        if (countDoneAdvancements(server, onlinePlayer) < Math.max(0, accessConfig.mayakMinAdvancements)) {
                                             teleportToOverworldSpawn(onlinePlayer, server);
                                         }
                                     }
@@ -1483,6 +1491,27 @@ public class LhtrkAccessMod implements ModInitializer {
         }
         ADVANCEMENT_COUNT_CACHE.put(uuid, new CachedAdvancements(done, now));
         return done;
+    }
+
+    private static boolean enforceMayakMinAdvancements(ServerPlayer player, MinecraftServer server) {
+        if (player == null || server == null || accessConfig.creativeServerMode) return false;
+        int minAdv = Math.max(0, accessConfig.mayakMinAdvancements);
+        if (minAdv <= 0) return false;
+        if (!player.level().dimension().equals(MAYAK_DIM)) return false;
+        if (!isFullPlayer(player)) return false;
+        if (isOp(server, player) || isModer(player) || player.isCreative() || player.isSpectator()) return false;
+        int done = getDoneAdvancementsCount(server, player);
+        if (done < minAdv) {
+            ADVANCEMENT_COUNT_CACHE.remove(player.getUUID());
+            done = getDoneAdvancementsCount(server, player);
+        }
+        if (done >= minAdv) return false;
+        teleportToOverworldSpawn(player, server);
+        String msg = accessConfig.msgMayakAdvancementsRequired
+                .replace("{required}", String.valueOf(minAdv))
+                .replace("{current}", String.valueOf(done));
+        player.sendSystemMessage(Component.literal(msg).withColor(0xFF2A85));
+        return true;
     }
 
     private static void teleportToOverworldSpawn(ServerPlayer player, MinecraftServer server) {
