@@ -9,7 +9,7 @@ import lhtrk_sndct.core.LhtrkJson;
 import lhtrk_sndct.core.LhtrkPerms;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -367,7 +367,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         });
 
-        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) -> {
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {
             if (!accessConfig.creativeServerMode && destination.dimension().equals(MAYAK_DIM)) {
                 MinecraftServer srv = destination.getServer();
                 srv.execute(() -> {
