@@ -107,6 +107,26 @@ public final class RegionGrid {
         return Math.abs(a.gx - b.gx) + Math.abs(a.gz - b.gz) == 1;
     }
 
+    /**
+     * Returns {@code true} iff {@code a} and {@code b} are the same cell or touch orthogonally/diagonally
+     * (Chebyshev distance &le; 1). Enforcing distance &ge; 2 between distinct regions guarantees at least
+     * one full empty {@code 32×32} ({@code 2×2}-chunk) cell between them — exactly 1 chunk of buffer
+     * from each side without ever overlapping or shifting off the global grid.
+     */
+    public static boolean isWithinBufferGap(GridCell a, GridCell b) {
+        if (a == null || b == null) return false;
+        return Math.abs(a.gx - b.gx) <= 1 && Math.abs(a.gz - b.gz) <= 1;
+    }
+
+    /** Returns {@code true} iff {@code candidate} is occupied by or touches (including diagonals) any cell in {@code otherCells}. */
+    public static boolean conflictsWithOtherCells(Collection<GridCell> otherCells, GridCell candidate) {
+        if (otherCells == null || otherCells.isEmpty() || candidate == null) return false;
+        for (GridCell c : otherCells) {
+            if (isWithinBufferGap(c, candidate)) return true;
+        }
+        return false;
+    }
+
     /** Returns {@code true} iff {@code candidate} is orthogonally adjacent to at least one cell in {@code existing}. */
     public static boolean isAdjacentToAny(Collection<GridCell> existing, GridCell candidate) {
         if (existing == null || existing.isEmpty() || candidate == null) return false;

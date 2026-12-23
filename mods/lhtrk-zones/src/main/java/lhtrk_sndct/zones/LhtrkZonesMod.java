@@ -1929,6 +1929,36 @@ public class LhtrkZonesMod implements ModInitializer {
         return null;
     }
 
+    /**
+     * Checks whether {@code cell} is occupied by or within the mandatory 1-cell ({@code 32×32} / {@code 2×2}-chunk)
+     * separation buffer of any OTHER active region ({@code z != selfZone}).
+     *
+     * <p>Enforcing at least one empty {@code 32×32} cell between distinct regions guarantees that
+     * each region's 1-chunk ({@code 16}-block) buffer fits cleanly into its half of the gap cell
+     * ({@code 16 + 16 = 32} blocks) with zero overlap and zero 1-chunk grid shift.
+     */
+    static ZoneEntry findConflictingOtherRegion(RegionGrid.GridCell cell, ZoneEntry selfZone) {
+        if (cell == null) return null;
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (z == selfZone) continue;
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.hasCells()) {
+                if (RegionGrid.conflictsWithOtherCells(z.cells, cell)) return z;
+            } else {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        RegionGrid.GridCell probe = new RegionGrid.GridCell(cell.gx + dx, cell.gz + dz);
+                        if (z.containsBlock(probe.centerBlockX(), probe.centerBlockZ())) {
+                            return z;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     static boolean isCellSpawnProtected(RegionGrid.GridCell cell) {
         if (cell == null || config.spawnProtectBlocks <= 0) return false;
         double sx = LhtrkAccessMod.getMayakSpawnX();
@@ -1968,6 +1998,10 @@ public class LhtrkZonesMod implements ModInitializer {
         ZoneEntry occupied = findZoneAtCell(cell);
         if (occupied != null) {
             return "Ця клітинка 32×32 вже належить регіону «" + occupied.name + "».";
+        }
+        ZoneEntry nearOther = findConflictingOtherRegion(cell, null);
+        if (nearOther != null) {
+            return "Надто близько до регіону «" + nearOther.name + "»! Між різними регіонами має бути мінімум 1 вільна клітинка 32×32 (по 1 чанку буфера з кожного боку).";
         }
         if (!isOp && !own.isEmpty()) {
             double minDist = Math.max(64, config.minSecondZoneDistanceBlocks);
@@ -2047,6 +2081,10 @@ public class LhtrkZonesMod implements ModInitializer {
         ZoneEntry occupied = findZoneAtCell(cell);
         if (occupied != null) {
             return "Ця клітинка вже зайнята регіоном «" + occupied.name + "».";
+        }
+        ZoneEntry nearOther = findConflictingOtherRegion(cell, zone);
+        if (nearOther != null) {
+            return "Надто близько до регіону «" + nearOther.name + "»! Між різними регіонами має бути мінімум 1 вільна клітинка 32×32 (по 1 чанку буфера з кожного боку).";
         }
         zone.cells.add(cell);
         zone.invalidateBounds();
@@ -2147,7 +2185,7 @@ public class LhtrkZonesMod implements ModInitializer {
             List<RegionGrid.GridCell> expansion = new ArrayList<>();
             if (zone.cells.size() < maxCellsForLevel(zone.resolvedLevel())) {
                 for (RegionGrid.GridCell adj : RegionGrid.getAdjacentExpansionCells(zone.cells)) {
-                    if (!isCellSpawnProtected(adj) && findZoneAtCell(adj) == null) {
+                    if (!isCellSpawnProtected(adj) && findZoneAtCell(adj) == null && findConflictingOtherRegion(adj, zone) == null) {
                         expansion.add(adj);
                     }
                 }

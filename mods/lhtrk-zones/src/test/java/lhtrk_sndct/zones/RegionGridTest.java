@@ -80,6 +80,24 @@ class RegionGridTest {
     }
 
     @Test
+    void bufferGapEnforcesFull32x32CellBetweenDistinctRegions() {
+        List<RegionGrid.GridCell> regionA = List.of(new RegionGrid.GridCell(0, 0));
+        // Same cell, orthogonal neighbors, and diagonal neighbors all conflict (buffer gap < 1 full cell)
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(0, 0)));
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(1, 0)));
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(-1, 0)));
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(0, 1)));
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(1, 1)));
+        assertTrue(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(-1, -1)));
+
+        // Leaving 1 full empty 32x32 cell (2x2 chunks = 1 chunk buffer per side) is allowed!
+        assertFalse(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(2, 0)));
+        assertFalse(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(0, -2)));
+        assertFalse(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(2, 1)));
+        assertFalse(RegionGrid.conflictsWithOtherCells(regionA, new RegionGrid.GridCell(-2, -2)));
+    }
+
+    @Test
     void snapRectToCellsCovers64x64AsFour32x32Cells() {
         List<RegionGrid.GridCell> cells = RegionGrid.snapRectToCells(0, 64, 0, 64);
         assertEquals(4, cells.size());

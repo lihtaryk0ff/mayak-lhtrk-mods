@@ -460,6 +460,7 @@ public final class RegionDialog {
         RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
         boolean inMayak = viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM);
         LhtrkZonesMod.ZoneEntry occ = inMayak ? LhtrkZonesMod.findZoneAtCell(cur) : null;
+        LhtrkZonesMod.ZoneEntry nearBuf = (inMayak && occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, null) : null;
         boolean spawnProt = inMayak && LhtrkZonesMod.isCellSpawnProtected(cur);
 
         List<MutableComponent> lines = new ArrayList<>();
@@ -473,6 +474,8 @@ public final class RegionDialog {
             lines.add(cardLine(plain("⚠ Ця клітинка надто близько до спавну Маяка.", errorCol(theme))));
         } else if (occ != null) {
             lines.add(cardLine(plain("⚠ Клітинка зайнята регіоном «" + occ.name + "».", errorCol(theme))));
+        } else if (nearBuf != null) {
+            lines.add(cardLine(plain("⚠ Буфер регіону «" + nearBuf.name + "» (потрібен проміжок 1 клітинка 32×32).", errorCol(theme))));
         } else {
             lines.add(cardLine(plain("✔ Поточна клітинка 32×32 вільна для старту!", theme.onlineColor())));
         }
@@ -645,8 +648,12 @@ public final class RegionDialog {
             cellInfoCol = errorCol(theme);
         } else {
             LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
+            LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, zone) : null;
             if (occ != null) {
                 cellInfo = "Зайнято регіоном «" + occ.name + "».";
+                cellInfoCol = errorCol(theme);
+            } else if (nearBuf != null) {
+                cellInfo = "Буфер «" + nearBuf.name + "» (потрібен проміжок 1 клітинка 32×32).";
                 cellInfoCol = errorCol(theme);
             } else if (zone != null && zone.hasCells() && RegionGrid.isAdjacentToAny(zone.cells, cur)) {
                 cellInfo = "✔ Сірий слот розширення! Натисни «Захопити клітинку».";
@@ -834,9 +841,10 @@ public final class RegionDialog {
                 RegionGrid.GridCell c = new RegionGrid.GridCell(center.gx + dc, center.gz + dr);
                 boolean isPlayer = (dc == 0 && dr == 0);
                 boolean isOwn = ownCells.contains(c);
-                boolean isAdj = !isOwn && adjCells.contains(c) && !LhtrkZonesMod.isCellSpawnProtected(c) && LhtrkZonesMod.findZoneAtCell(c) == null;
                 LhtrkZonesMod.ZoneEntry other = isOwn ? null : LhtrkZonesMod.findZoneAtCell(c);
+                LhtrkZonesMod.ZoneEntry otherBuf = (isOwn || other != null) ? null : LhtrkZonesMod.findConflictingOtherRegion(c, ownZone);
                 boolean isSpawn = LhtrkZonesMod.isCellSpawnProtected(c);
+                boolean isAdj = !isOwn && other == null && otherBuf == null && !isSpawn && adjCells.contains(c);
 
                 String sym;
                 int col;
@@ -852,6 +860,9 @@ public final class RegionDialog {
                 } else if (other != null || isSpawn) {
                     sym = "■";
                     col = otherCol;
+                } else if (otherBuf != null) {
+                    sym = "░";
+                    col = theme.lightBg() ? 0xB45309 : 0xF59E0B;
                 } else {
                     sym = "·";
                     col = freeCol;
@@ -863,11 +874,13 @@ public final class RegionDialog {
             }
             lines.add(cardLine(row));
         }
+        int bufCol = theme.lightBg() ? 0xB45309 : 0xF59E0B;
         MutableComponent legend = Component.empty()
-                .append(plain("◆", playerCol)).append(plain(" Ти  ", theme.mutedText()))
-                .append(plain("■", ownCol)).append(plain(" Свій  ", theme.mutedText()))
-                .append(plain("□", adjCol)).append(plain(" Доступно  ", theme.mutedText()))
-                .append(plain("■", otherCol)).append(plain(" Чужі  ", theme.mutedText()))
+                .append(plain("◆", playerCol)).append(plain(" Ти ", theme.mutedText()))
+                .append(plain("■", ownCol)).append(plain(" Свій ", theme.mutedText()))
+                .append(plain("□", adjCol)).append(plain(" Слот ", theme.mutedText()))
+                .append(plain("■", otherCol)).append(plain(" Чужі ", theme.mutedText()))
+                .append(plain("░", bufCol)).append(plain(" Буфер ", theme.mutedText()))
                 .append(plain("·", freeCol)).append(plain(" Вільно", theme.mutedText()));
         lines.add(cardLine(legend));
     }
