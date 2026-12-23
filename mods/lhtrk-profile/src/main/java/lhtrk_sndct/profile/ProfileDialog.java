@@ -1775,8 +1775,8 @@ public final class ProfileDialog {
         boolean usingDefault = (data.rpBio == null || data.rpBio.isBlank());
         String text = usingDefault ? DEFAULT_RP_BIO : data.rpBio;
 
-        // Full-page 380x234 Bio Card with pagination (19 lines per page -> zero hidden/clipped lines even for long or multi-paragraph bios!)
-        final int linesPerPage = 19;
+        // Full-page 380x234 Bio Card with pagination (21 lines per page -> fills the card cleanly with zero clipped lines!)
+        final int linesPerPage = 21;
         List<String> wrapped = wrapByPixels(text, 344, 400);
         int totalPages = Math.max(1, (wrapped.size() + linesPerPage - 1) / linesPerPage);
         int safePage = Math.min(Math.max(0, page), totalPages - 1);
