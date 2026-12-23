@@ -47,6 +47,52 @@ import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
 
+/**
+ * Server administration, operational safety, chat filtering/logging, and staff tooling module.
+ *
+ * <p><b>Purpose:</b> Centralizes operational admin features for LHTRK:
+ * <ul>
+ *   <li>Staff dimension teleports ({@code /mayak}, {@code /overworld}) and hub spawn management
+ *       ({@code /setmayakspawn}).</li>
+ *   <li>Unified config hot-reload ({@code /lhtrkreload}, {@code /lr}) across all LHTRK modules.</li>
+ *   <li>Scheduled daily &amp; on-demand technical restarts via {@link RestartScheduler}
+ *       ({@code /techrestart}, {@code /tr}).</li>
+ *   <li>Isolated OP sandbox testing via {@link TestModeManager} ({@code /testmode}, {@code /tm}).</li>
+ *   <li>Daily append-only chat/join/leave audit logs via {@link ChatLogger}.</li>
+ *   <li>Private Use Area (PUA) chat glyph filter preventing players from spoofing HUD/role icons.</li>
+ *   <li>Mayak world integrity: automatic stale heightmap repair on chunk load, batched
+ *       {@code /fixmayakmap} heightmap recalculation, and Wither Boss prevention/cleanup on Mayak.</li>
+ * </ul>
+ *
+ * <p><b>Owned config &amp; data files:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_admin.json} — world display names, reload/teleport messages, and
+ *       blocked PUA chat glyph settings.</li>
+ *   <li>{@code config/lhtrk_restart.json} — managed by {@link RestartScheduler}.</li>
+ *   <li>{@code config/lhtrk_testmode/} — managed by {@link TestModeManager}.</li>
+ *   <li>{@code logs/chat/YYYY-MM-DD.log} — managed by {@link ChatLogger}.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@link LhtrkAccessMod} for staff permission checks, {@link LhtrkAccessMod#MAYAK_DIM},
+ *       Mayak spawn coordinates, and registers {@link TestModeManager#isInTestMode} via
+ *       {@link LhtrkAccessMod#setTestModeCheck}.</li>
+ *   <li>Invokes {@code reloadConfig()} across peer LHTRK modules on {@code /lhtrkreload}.</li>
+ *   <li>Backed by 3 mixins in {@code lhtrk_sndct.admin.mixin}: {@code DistanceManagerMixin},
+ *       {@code PlayerAdvancementsMixin}, and {@code WitherSkullBlockMixin}.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>Chat and command messages containing Private Use Area codepoints ({@code U+E000..U+F8FF})
+ *       or configured {@code blockedChatChars} are cancelled before broadcast.</li>
+ *   <li>{@code /fixmayakmap} processes at most 16 chunks per server tick via {@link #HEIGHTMAP_QUEUE}
+ *       to avoid server watchdog stalls.</li>
+ *   <li>Any {@link WitherBoss} loaded in {@code mayak:mayak} is immediately discarded (paired with
+ *       {@code WitherSkullBlockMixin} blocking new spawns).</li>
+ * </ul>
+ */
 public class LhtrkAdminMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_admin";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -54,6 +100,7 @@ public class LhtrkAdminMod implements ModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static Path adminConfigPath;
     private static AdminConfig adminConfig = new AdminConfig();
+    // Chunk coordinate queue ([chunkX, chunkZ]) drained at 16 chunks/tick by /fixmayakmap.
     private static final java.util.ArrayDeque<long[]> HEIGHTMAP_QUEUE = new java.util.ArrayDeque<>();
     private static java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> heightmapReply;
     private static int heightmapDoneCount = 0;
@@ -272,6 +319,10 @@ public class LhtrkAdminMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Admin завантажено!");
     }
 
+    /**
+     * Heuristic check for imported/edited Mayak chunks whose {@code WORLD_SURFACE} heightmap was
+     * left stale (below Y=64) even though the chunk has non-empty sections at Y &gt;= 64.
+     */
     private static boolean hasStaleSurfaceHeightmap(LevelChunk chunk) {
         int secIdx = chunk.getHighestFilledSectionIndex();
         if (secIdx < 0) return false;
@@ -288,6 +339,9 @@ public class LhtrkAdminMod implements ModInitializer {
         return true;
     }
 
+    /**
+     * Enqueues a square grid of chunks centered on Mayak spawn for incremental heightmap repair.
+     */
     private static int fixMayakHeightmaps(MinecraftServer server, java.util.function.BiConsumer<java.util.function.Supplier<Component>, Boolean> reply, int radius) {
         ServerLevel mayak = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
         if (mayak == null) return 0;
@@ -310,6 +364,9 @@ public class LhtrkAdminMod implements ModInitializer {
         return 1;
     }
 
+    /**
+     * Drains up to 16 queued chunks per tick, priming all heightmap types and marking them dirty.
+     */
     private static void tickHeightmapQueue(MinecraftServer server) {
         if (HEIGHTMAP_QUEUE.isEmpty()) return;
         ServerLevel mayak = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
@@ -386,6 +443,10 @@ public class LhtrkAdminMod implements ModInitializer {
         LhtrkJson.writeAtomic(adminConfigPath, adminConfig, GSON, LOGGER, "config/lhtrk_admin.json");
     }
 
+    /**
+     * Returns {@code true} if {@code text} contains any Unicode Private Use Area glyph
+     * ({@code U+E000..U+F8FF}) or explicitly configured blocked UI character.
+     */
     private static boolean containsBlockedUiGlyph(String text) {
         if (text == null || text.isEmpty()) return false;
         String extra = adminConfig.blockedChatChars != null ? adminConfig.blockedChatChars : "";

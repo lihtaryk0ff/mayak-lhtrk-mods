@@ -8,10 +8,22 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * Hides Guest players from mob enemy-detection sensors.
+ *
+ * <p><b>Why it exists:</b> Goal-based and Brain-based mob targeting both consult
+ * {@code LivingEntity#canBeSeenAsEnemy()} (the same gate vanilla uses for Creative/Spectator
+ * players). Returning {@code false} prevents mobs from ever noticing Guests in the first place,
+ * complementing {@link MobTargetMixin}.
+ *
+ * <p><b>Target method:</b> {@code Player#canBeSeenAsEnemy()} at {@code HEAD}.
+ *
+ * <p><b>Invariant protected:</b> Guests are invisible to hostile mob aggro sensors.
+ */
 @Mixin(Player.class)
 public abstract class PlayerTargetMixin {
     /**
-     * Makes guests invisible as enemies to mob targeting AI (same as creative/spectator).
+     * Returns {@code false} for Guests so mob targeting AI ignores them like creative/spectator players.
      */
     @Inject(method = "canBeSeenAsEnemy", at = @At("HEAD"), cancellable = true)
     private void lhtrk$hideGuestFromMobs(CallbackInfoReturnable<Boolean> cir) {

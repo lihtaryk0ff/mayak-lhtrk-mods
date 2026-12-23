@@ -35,13 +35,62 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
+/**
+ * Cross-server messaging bridge over the Velocity / BungeeCord {@code bungeecord:main} plugin channel.
+ *
+ * <p><b>Purpose:</b> Connects the Survival ({@code mayak}) and Creative ({@code creative}) backend
+ * servers through the proxy without requiring a separate database or socket server. Handles:
+ * <ul>
+ *   <li>Player server transfers ({@code Connect} subchannel).</li>
+ *   <li>Cross-server TAB list snapshots ({@code lhtrk:tab_sync}).</li>
+ *   <li>Role/whitelist replication from Survival to Creative ({@code lhtrk:acl_sync}).</li>
+ *   <li>Advancement, playtime, and custom-bio metadata sync ({@code lhtrk:meta_sync}).</li>
+ *   <li>Cross-server global chat relay ({@code lhtrk:chat_sync}).</li>
+ * </ul>
+ *
+ * <p><b>Owned files:</b> {@code config/lhtrk_sync_cache.json} — persisted cross-server cache of
+ * advancement counts, survival/creative playtime ticks, and custom-bio flags so stats remain
+ * available across restarts and when players are offline.
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Initialized and configured by {@link LhtrkAccessMod} (ACL sync listener, chat sync
+ *       listener, shared secret, periodic meta/ACL broadcasts).</li>
+ *   <li>Used by {@code lhtrk-portals} (via {@link LhtrkAccessMod#transferToProxyServer}) for
+ *       portal-triggered server transfers, and by tab/HUD/stats modules querying
+ *       {@link #getRemotePlayers}, {@link #getTotalOnlineCount}, {@link #getRemoteAdvancements},
+ *       and playtime getters.</li>
+ *   <li>Uses {@link LhtrkJson#writeAtomic} and {@link LhtrkText#stripPua} from {@code lhtrk-core}.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Wire format:</b> Outbound broadcasts wrap UTF-8 JSON inside a BungeeCord
+ *       {@code Forward("ALL", subChannel, uint16 length, bytes)} frame piggybacked on an arbitrary
+ *       online carrier player's {@code bungeecord:main} connection. Inbound frames arrive as
+ *       {@code (subChannel, uint16 length, bytes)} and are bounded by {@link #MAX_RAW_BYTES} and
+ *       {@link #MAX_BODY_BYTES} before JSON parsing on the server thread (never on Netty IO).</li>
+ *   <li><b>Constant-time secret verification:</b> Because any malicious client can forge
+ *       serverbound {@code bungeecord:main} packets, every sync payload embeds {@code secret},
+ *       verified via {@link MessageDigest#isEqual} in {@link #secretMatches(String)}.</li>
+ *   <li><b>Sanitization &amp; anti-loop:</b> All incoming strings strip Private Use Area glyphs
+ *       (preventing custom icon spoofing), control characters, and oversized fields; messages whose
+ *       {@code server} matches this backend's own name are dropped so chat/tab never echoes back.</li>
+ *   <li><b>32 KB frame ceiling:</b> BungeeCord's {@code Forward} length field is a signed/unsigned
+ *       short; {@link #broadcastTabState} automatically strips skin textures if the serialized
+ *       payload exceeds 32,000 bytes.</li>
+ * </ul>
+ */
 public final class ProxyBridge {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SUB_TAB_SYNC = "lhtrk:tab_sync";
     private static final String SUB_ACL_SYNC = "lhtrk:acl_sync";
     private static final String SUB_META_SYNC = "lhtrk:meta_sync";
+    /** Public subchannel identifier for cross-server global chat messages. */
     public static final String SUB_CHAT_SYNC = "lhtrk:chat_sync";
+    // Remote server TAB snapshots expire after 7s if the peer stops broadcasting (e.g. empty or restarting).
     private static final long SNAPSHOT_TTL_MS = 7000L;
+    // Defensive wire-size and collection caps against malformed or forged plugin-channel packets.
     static final int MAX_RAW_BYTES = 40_000;
     static final int MAX_BODY_BYTES = 32_768;
     static final int MAX_REMOTE_PLAYERS = 256;
@@ -63,6 +112,10 @@ public final class ProxyBridge {
     private static volatile Consumer<AclSyncPayload> aclSyncListener;
     private static volatile Consumer<ChatSyncPayload> chatSyncListener;
 
+    /**
+     * Raw Fabric custom payload wrapper for the {@code bungeecord:main} plugin channel.
+     * Encodes and decodes opaque BungeeCord/Velocity binary frames verbatim.
+     */
     public record BungeePayload(byte[] data) implements CustomPacketPayload {
         public static final Type<BungeePayload> TYPE =
                 new Type<>(Identifier.fromNamespaceAndPath("bungeecord", "main"));
@@ -138,6 +191,13 @@ public final class ProxyBridge {
         }
     }
 
+    /**
+     * Registers the {@code bungeecord:main} payload codec (idempotently, tolerating prior
+     * registration by another mod) and installs the global serverbound receiver.
+     *
+     * @param onAclSync callback invoked on the server thread when a verified {@code lhtrk:acl_sync}
+     *                  snapshot arrives from another backend
+     */
     public static synchronized void init(Consumer<AclSyncPayload> onAclSync) {
         aclSyncListener = onAclSync;
         if (initialized) return;
@@ -171,6 +231,11 @@ public final class ProxyBridge {
         proxySecret = secret != null ? secret : "";
     }
 
+    /**
+     * Constant-time comparison of the payload's shared secret against {@link #proxySecret}.
+     * When {@link #proxySecret} is blank (unconfigured), all payloads are accepted (a startup
+     * warning is logged by {@link LhtrkAccessMod}).
+     */
     static boolean secretMatches(String provided) {
         String expected = proxySecret;
         if (expected == null || expected.isEmpty()) return true;
@@ -296,6 +361,11 @@ public final class ProxyBridge {
         return s.length() > max ? s.substring(0, max) : s;
     }
 
+    /**
+     * Parses and dispatches an inbound {@code bungeecord:main} frame on the main server thread.
+     * Validates subchannel, body length, shared secret, and self-server anti-loop before invoking
+     * any listener or mutating caches.
+     */
     private static void handleIncoming(byte[] raw) {
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
             String subChannel = in.readUTF();
@@ -367,6 +437,10 @@ public final class ProxyBridge {
         }
     }
 
+    /**
+     * Sends a BungeeCord/Velocity {@code Connect} instruction for {@code player} to switch them
+     * to {@code targetServer}.
+     */
     public static boolean sendConnect(ServerPlayer player, String targetServer) {
         if (player == null || targetServer == null || targetServer.isBlank()) return false;
         try {
@@ -383,6 +457,10 @@ public final class ProxyBridge {
         }
     }
 
+    /**
+     * Broadcasts this server's current online player snapshot to all peer backends for cross-server
+     * TAB rendering. Falls back to a skinless payload if serialized JSON exceeds 32,000 bytes.
+     */
     public static void broadcastTabState(MinecraftServer server, String selfServerName, List<RemotePlayerInfo> localPlayers) {
         if (server == null) return;
         ServerPlayer carrier = firstOnlinePlayer(server);
@@ -454,6 +532,10 @@ public final class ProxyBridge {
         return true;
     }
 
+    /**
+     * Wraps {@code body} in a BungeeCord {@code Forward("ALL", subChannel, short len, body)} frame
+     * and sends it through {@code carrier}'s connection to the proxy.
+     */
     private static void sendForwardAll(ServerPlayer carrier, String subChannel, byte[] body) {
         try {
             ByteArrayOutputStream baos = new ByteArrayOutputStream(body.length + 64);
@@ -479,6 +561,10 @@ public final class ProxyBridge {
         REMOTE_SERVERS.clear();
     }
 
+    /**
+     * Returns deduplicated remote players from all non-expired peer snapshots, excluding any UUID
+     * currently connected to {@code localServer} (avoids duplicates during server switches).
+     */
     public static List<RemotePlayerInfo> getRemotePlayers(MinecraftServer localServer) {
         long now = System.currentTimeMillis();
         REMOTE_SERVERS.entrySet().removeIf(e -> now - e.getValue().updatedAtMs > SNAPSHOT_TTL_MS);
@@ -503,6 +589,11 @@ public final class ProxyBridge {
         return result;
     }
 
+    /**
+     * Records a sanitized TAB snapshot from a peer server and opportunistically updates the
+     * persistent metadata caches (creative playtime from Creative; advancements, survival playtime,
+     * and custom-bio flags from Survival).
+     */
     static void recordTabSnapshot(String serverName, List<RemotePlayerInfo> players) {
         if (serverName == null || serverName.isBlank()) return;
         List<RemotePlayerInfo> clean = sanitizeRemotePlayers(players);
@@ -624,6 +715,9 @@ public final class ProxyBridge {
         if (prev == null || prev != count) syncCacheDirty = true;
     }
 
+    /**
+     * Loads persisted cross-server metadata from {@code config/lhtrk_sync_cache.json} on startup.
+     */
     public static synchronized void loadSyncCache(Path path) {
         syncCachePath = path;
         syncCacheDirty = false;
@@ -656,6 +750,9 @@ public final class ProxyBridge {
         }
     }
 
+    /**
+     * Atomically writes {@code config/lhtrk_sync_cache.json} only when cached metadata has changed.
+     */
     public static synchronized void saveSyncCacheIfDirty() {
         if (!syncCacheDirty || syncCachePath == null) return;
         syncCacheDirty = false;

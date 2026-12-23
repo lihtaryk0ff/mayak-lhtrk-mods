@@ -38,6 +38,41 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Adaptive, smooth night-skipping system spanning both the Overworld and the custom Mayak dimension.
+ *
+ * <p><b>Config/Data files owned:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_night_skipper.json} — adaptive percentage bounds/step, warp speed,
+ *       AFK exclusion, disconnect grace window, weather clearing, and localized messages.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@code lhtrk-core} ({@link LhtrkJson}, {@link LhtrkText}), {@code lhtrk-access}
+ *       ({@link LhtrkAccessMod#MAYAK_DIM}, {@link LhtrkAccessMod#isFullPlayer}, {@link ActionBarBus}),
+ *       and {@code lhtrk-afk} ({@link LhtrkAfkMod#isAfk}).</li>
+ *   <li>Called by {@code lhtrk-admin} ({@link #reloadConfig}) during config reloads.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>Vanilla instant night-skipping is permanently disabled by keeping gamerule
+ *       {@code playersSleepingPercentage} at {@code 101} in Overworld and Mayak.</li>
+ *   <li>Only non-spectator full players (and non-AFK when {@code ignoreAfkPlayers} is true) in
+ *       Overworld or Mayak count toward sleep quorum.</li>
+ *   <li><b>Disconnect grace:</b> eligible players who disconnect still count toward the denominator
+ *       for {@code disconnectGraceSeconds} so players cannot game the threshold by relogging.</li>
+ *   <li><b>Adaptive threshold:</b> successful night skips raise {@code currentSleepPercentage} by
+ *       {@code percentageStep} (up to {@code maxSleepPercentage}); an unsuccessful sleep attempt
+ *       lasting at least 100 ticks (5 s) lowers it by {@code percentageStep} (down to
+ *       {@code minSleepPercentage}), at most once per in-game day.</li>
+ *   <li><b>Clock warp:</b> advances {@link ServerClockManager} smoothly toward morning while
+ *       compensating for the server's natural +1 tick per tick, and mirrors the warp onto Mayak's
+ *       clock if it uses a distinct {@link WorldClock}. Daytime thunderstorm sleeps skip straight
+ *       to weather clear without warping ~22,000 ticks.</li>
+ * </ul>
+ */
 public class LhtrkNightSkipperMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_night_skipper";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -48,6 +83,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
     private static Path configPath;
     private static NightSkipperConfig config = new NightSkipperConfig();
 
+    /** Serializable configuration persisted to {@code config/lhtrk_night_skipper.json}. */
     public static class NightSkipperConfig {
         public double minSleepPercentage = 0.20;
         public double defaultSleepPercentage = 0.50;
@@ -64,12 +100,14 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         public String msgWarpingActionBar = "☀ Пропуск ночі...";
     }
 
+    // Adaptive sleep threshold state (server-thread only)
     private static double currentSleepPercentage = 0.50;
     private static boolean failedAttemptPending = false;
     private static boolean adjustedDownThisNight = false;
     private static int attemptSleepTicks = 0;
     private static long lastDayIndex = -1L;
 
+    // Smooth ServerClockManager warp & action-bar deduplication state
     private static boolean isWarping = false;
     private static long targetOverworldTotalTicks = 0L;
     private static long targetMayakTotalTicks = 0L;
@@ -77,6 +115,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
     private static boolean wasSleepOverlayActive = false;
     private static int lastActionBarSleeping = -1;
     private static int lastActionBarRequired = -1;
+    // Tracks eligible Overworld/Mayak players who disconnected within disconnectGraceSeconds
     private static final Map<UUID, Long> RECENTLY_DISCONNECTED = new HashMap<>();
 
     @Override
@@ -101,6 +140,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             }
         });
 
+        // Disable vanilla instant sleep-skip on startup (101% is unreachable by vanilla logic)
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             for (ServerLevel level : server.getAllLevels()) {
                 level.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
@@ -111,11 +151,16 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Night Skipper завантажено!");
     }
 
+    /**
+     * Per-tick state machine managing sleep quorum, adaptive threshold adjustments, and smooth
+     * dawn warping across Overworld and Mayak.
+     */
     private void handleSmoothSleep(MinecraftServer server) {
         ServerLevel overworld = server.getLevel(Level.OVERWORLD);
         if (overworld == null) return;
         ServerLevel mayakLevel = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
 
+        // Guard against manual /gamerule changes re-enabling vanilla instant night skip
         if (overworld.getGameRules().get(GameRules.PLAYERS_SLEEPING_PERCENTAGE) <= 100) {
             overworld.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
         }
@@ -123,6 +168,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             mayakLevel.getGameRules().set(GameRules.PLAYERS_SLEEPING_PERCENTAGE, 101, server);
         }
 
+        // --- 1. Gather eligible players and active sleepers across Overworld + Mayak ---
         List<ServerPlayer> eligiblePlayers = new ArrayList<>();
         int sleepingCount = 0;
 
@@ -146,6 +192,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             }
         }
 
+        // Expire disconnect-grace entries and drop anyone who has already reconnected
         long now = System.currentTimeMillis();
         long graceMs = Math.max(0, config.disconnectGraceSeconds) * 1000L;
         RECENTLY_DISCONNECTED.entrySet().removeIf(e -> now - e.getValue() >= graceMs);
@@ -158,6 +205,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             return;
         }
 
+        // --- 2. Resolve world clocks and reset per-day adaptive-decrease guard on day rollover ---
         Holder<WorldClock> overworldClock = overworld.dimensionType().defaultClock().orElse(null);
         if (overworldClock == null) return;
 
@@ -173,8 +221,11 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             adjustedDownThisNight = false;
         }
 
+        // --- 3. Idle / Quorum evaluation phase (not currently warping) ---
         if (!isWarping) {
             if (sleepingCount == 0) {
+                // Everyone got out of bed without reaching quorum: if the attempt lasted >= 5s (100 ticks),
+                // ease the threshold down once for this in-game day so future attempts are more achievable.
                 if (failedAttemptPending) {
                     failedAttemptPending = false;
                     if (!adjustedDownThisNight && attemptSleepTicks >= 100) {
@@ -196,6 +247,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 return;
             }
 
+            // Include recently disconnected players in the denominator to prevent relogging exploits
             int totalCount = eligiblePlayers.size() + RECENTLY_DISCONNECTED.size();
             int requiredCount = Math.max(1, (int) Math.ceil(totalCount * currentSleepPercentage));
             int neededMore = Math.max(0, requiredCount - sleepingCount);
@@ -204,6 +256,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 failedAttemptPending = true;
                 attemptSleepTicks++;
 
+                // Refresh action bar immediately on count change, or every 0.5s (10 ticks) to keep TTL alive
                 boolean changed = (sleepingCount != lastActionBarSleeping || requiredCount != lastActionBarRequired);
                 if (changed || server.getTickCount() % 10 == 0) {
                     lastActionBarSleeping = sleepingCount;
@@ -224,6 +277,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 return;
             }
 
+            // Quorum reached: compute target dawn timestamps, bump threshold upward, wake players, and start warp
             long currentOverworldTotal = clockManager.getInstance(overworldClock).totalTicks();
             long ticksToTarget = computeTicksToDawn(currentOverworldTotal);
             targetOverworldTotalTicks = currentOverworldTotal + ticksToTarget;
@@ -262,6 +316,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             }
         }
 
+        // --- 4. Active warp phase: advance ServerClockManager smoothly with fractional accumulation ---
         // Враховуємо природний тік (+1), який сервер уже зробив у цьому тіку, щоб не перелітати світанок
         int maxNightTicks = DAY_LENGTH - 12541 + config.targetMorningTime;
         double ticksPerServerTick = (double) maxNightTicks / Math.max(1, config.maxWarpDurationTicks);
@@ -301,16 +356,19 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         wasSleepOverlayActive = true;
     }
 
+    /** Formats a Ukrainian player count ("1 гравець", "2 гравці", "5 гравців"); package/public for unit tests. */
     public static String pluralPlayers(int count) {
         return LhtrkText.pluralUa(count, count + " гравець", count + " гравці", count + " гравців");
     }
 
+    /** Computes forward tick distance from {@code totalTicks} to the next {@code targetMorningTime} (never 0). */
     private static long computeTicksToDawn(long totalTicks) {
         long dayTime = Math.floorMod(totalTicks, DAY_LENGTH);
         long ticksToTarget = Math.floorMod(config.targetMorningTime - dayTime, DAY_LENGTH);
         return ticksToTarget == 0 ? DAY_LENGTH : ticksToTarget;
     }
 
+    /** Ends the warp, optionally clears rain/thunder in Overworld and Mayak, and clears the sleep action-bar channel. */
     private static void finishNightSkip(ServerLevel overworld, ServerLevel mayakLevel, List<ServerPlayer> eligiblePlayers) {
         resetWarpState();
 
@@ -328,6 +386,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         }
     }
 
+    /** Reloads {@code config/lhtrk_night_skipper.json} from disk, or writes defaults if missing. */
     public static synchronized void reloadConfig() {
         if (configPath == null) return;
         if (!Files.exists(configPath)) {
@@ -348,6 +407,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         LhtrkJson.writeAtomic(configPath, config, GSON, LOGGER, "config/lhtrk_night_skipper.json");
     }
 
+    /** Eligible for sleep quorum: non-spectator full player, and not AFK when {@code ignoreAfkPlayers} is enabled. */
     private static boolean isEligible(ServerPlayer p) {
         return !p.isSpectator()
                 && LhtrkAccessMod.isFullPlayer(p)

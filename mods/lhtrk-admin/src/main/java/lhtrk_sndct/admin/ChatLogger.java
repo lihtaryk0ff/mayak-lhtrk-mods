@@ -13,8 +13,24 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Clean daily append-only chat log under logs/chat/YYYY-MM-DD.log (Europe/Kyiv timezone).
- * Captures public chat, command whispers (/msg, /tell, /me, /say), and join/leave markers.
+ * Clean daily append-only audit logger for player chat and connection events.
+ *
+ * <p><b>Purpose:</b> Writes human-readable daily logs separating chat/whisper/join/leave activity
+ * from the noisy main {@code latest.log}, using the {@code Europe/Kyiv} timezone for both file
+ * rotation ({@code YYYY-MM-DD.log}) and per-line timestamps ({@code HH:mm:ss}).
+ *
+ * <p><b>Owned files:</b> {@code logs/chat/YYYY-MM-DD.log} (created on demand, appended in UTF-8).
+ *
+ * <p><b>Cross-module callers/dependencies:</b> Initialized and fed by {@link LhtrkAdminMod} from
+ * Fabric's {@code CHAT_MESSAGE}, {@code COMMAND_MESSAGE}, {@code JOIN}, and {@code DISCONNECT}
+ * events.
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>All appends are synchronized and strip CR/LF characters ({@link #sanitizeLine}) so a
+ *       player message can never forge fake multi-line log entries.</li>
+ *   <li>I/O errors are logged as warnings and never propagate to disrupt chat or connection handling.</li>
+ * </ul>
  */
 public final class ChatLogger {
     private static final ZoneId ZONE = ZoneId.of("Europe/Kyiv");

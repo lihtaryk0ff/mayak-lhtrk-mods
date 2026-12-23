@@ -54,6 +54,45 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Server-side Minecraft Dialog UI builder and custom-action router for {@code lhtrk-profile}.
+ *
+ * <p>Renders rich 2-column player profiles, RP biographies, pinned statistics, 5-slot advancement
+ * &amp; badge showcases, guestbook walls, friends directory, and live-refreshing Private Messages (ПП)
+ * using vanilla {@link MultiActionDialog} combined with custom resource-pack PUA glyphs.
+ *
+ * <p>Key design &amp; invariants:
+ * <ul>
+ *   <li><b>6 UI themes ({@link ThemeSpec}):</b> {@code dark} (Маяк Ніч, base {@code U+E1A0}),
+ *       {@code mayak_light} (Маяк Шовк, {@code U+E220}), {@code light} (Шовк, {@code U+E180}),
+ *       {@code midnight} (Ніч, {@code U+E1E0}), {@code book} (РП сувій, {@code U+E1C0}), and
+ *       {@code grimoire} (РП аметист, {@code U+E200}). Each theme owns a contiguous PUA block of
+ *       window frames, card backgrounds, and button skins.</li>
+ *   <li><b>PUA font glyph ranges &amp; base font:</b>
+ *       <ul>
+ *         <li>{@code U+E120..U+E127} / {@code U+E130..U+E138} &mdash; positive/negative pixel advance shifts.</li>
+ *         <li>{@code U+E140..U+E17C} &mdash; utility icons, theme icons, 10 custom badge icons,
+ *             32&times;32 advancement/badge frames, and 13px/16px header icons.</li>
+ *         <li>{@code U+E180..U+E23F} &mdash; 6 theme window/card/button glyph blocks.</li>
+ *         <li>{@code U+E300+} &mdash; 2&times;2 avatar bitmap pixel cells (emitted by {@link AvatarManager}).</li>
+ *       </ul>
+ *       All dialog text is wrapped with {@link #PROFILE_UI_FONT} ({@code mayak:profile_ui}) via
+ *       {@link #withProfileBaseFont} unless an explicit header/title/wall font is already set.</li>
+ *   <li><b>{@code boldHeaders} toggle:</b> Controlled per-profile via {@link #USE_REGULAR_FONT}
+ *       ({@code ThreadLocal}) set in {@link #themeOf}; when {@code boldHeaders == false}, header/title
+ *       glyphs fall back to regular text weight instead of custom bold header fonts.</li>
+ *   <li><b>4-row wall &amp; DM live-refresh:</b> Main profile shows up to 4 wall/note rows (full wall
+ *       paginates 5/page via {@value #WALL_PER_PAGE}; DM chat paginates {@value #DM_PER_PAGE}/page).
+ *       {@link #ACTIVE_DM_VIEWERS} tracks open DM dialogs along with player position/camera rotation so
+ *       incoming DMs or mirrored {@code /msg} whispers ({@link #mirrorChatMsgToDm}) live-refresh the
+ *       open dialog without stealing focus if the player pressed Esc and moved.</li>
+ *   <li><b>Cross-module bridges:</b> Reads optional region/coop info via {@link ZonesBridge}, checks
+ *       roles/staff via {@link LhtrkAccessMod}, notifies AFK activity via {@link LhtrkAfkMod}, and
+ *       receives dialog clicks from {@link lhtrk_sndct.profile.mixin.ServerCommonPacketListenerMixin}.</li>
+ *   <li><b>Sanitization:</b> User-supplied text passes through {@link #sanitizePua} to strip PUA
+ *       characters and prevent players from forging UI frames or icons.</li>
+ * </ul>
+ */
 public final class ProfileDialog {
     private static final String NS = "lhtrk_profile";
     private static final int MAX_SHOWCASE = 5;
@@ -161,6 +200,9 @@ public final class ProfileDialog {
     private static final Map<UUID, Long> DM_SEND_COOLDOWNS = new ConcurrentHashMap<>();
     private static final Map<UUID, Long> FRIEND_ADD_COOLDOWNS = new ConcurrentHashMap<>();
 
+    /**
+     * Clears the player's active DM live-refresh tracker and dialog rate-limit cooldowns on disconnect.
+     */
     public static void clearActiveDmViewer(UUID viewerUuid) {
         if (viewerUuid != null) {
             ACTIVE_DM_VIEWERS.remove(viewerUuid);
@@ -180,6 +222,9 @@ public final class ProfileDialog {
         return false;
     }
 
+    /**
+     * Plays a subtle private XP-orb chime directly to a single player (used for unread/incoming DM alerts).
+     */
     public static void playPrivateChime(ServerPlayer sp, float volume, float pitch) {
         if (sp == null || sp.connection == null) return;
         sp.connection.send(new ClientboundSoundPacket(
@@ -489,6 +534,10 @@ public final class ProfileDialog {
     private ProfileDialog() {
     }
 
+    /**
+     * Resolves the {@link ThemeSpec} for {@code data} and synchronizes {@link #USE_REGULAR_FONT}
+     * with the player's {@code boldHeaders} preference for the current render pass.
+     */
     private static ThemeSpec themeOf(ProfileStorage.ProfileData data) {
         USE_REGULAR_FONT.set(data != null && !data.boldHeaders);
         if (data == null || data.theme == null) return THEME_DARK;
@@ -544,6 +593,11 @@ public final class ProfileDialog {
 
     // ==================== ACTION ROUTER ====================
 
+    /**
+     * Central dispatcher for all {@code lhtrk_profile:<action>} custom click packets sent from
+     * Minecraft dialogs (invoked by {@link lhtrk_sndct.profile.mixin.ServerCommonPacketListenerMixin}).
+     * Enforces owner/staff authorization, cooldowns, and re-opens the appropriate dialog view.
+     */
     public static void handleAction(ServerPlayer viewer, String action, CompoundTag tag) {
         MinecraftServer server = viewer.level().getServer();
         if (server == null) return;
@@ -918,6 +972,11 @@ public final class ProfileDialog {
 
     // ==================== 2-COLUMN UNIFIED PROFILE (ALL 3 THEMES) ====================
 
+    /**
+     * Renders and opens the main 2-column profile dialog for {@code data} (left column: avatar,
+     * identity/role/region/coop, bio; right column: 5-slot advancement &amp; badge showcases,
+     * 4-row wall preview) with owner or visitor action buttons.
+     */
     public static void openProfile(ServerPlayer viewer, ProfileStorage.ProfileData data) {
         MinecraftServer server = viewer.level().getServer();
         UUID targetUuid = parseUuidOrNull(data.uuid);
@@ -1261,6 +1320,8 @@ public final class ProfileDialog {
         MutableComponent cleanTitle = titleText("Профіль • " + safeTitleName, theme, accSpec);
         showDialog(viewer, withOuterWindow(cleanTitle, theme, WindowKind.MAIN), body, List.of(), actions, 2, styledCloseBtn189(theme));
     }
+
+    // ==================== TYPOGRAPHY, 2-COLUMN LAYOUT & COMPONENT HELPERS ====================
 
     private static MutableComponent titleText(String text, ThemeSpec theme, String accentSpec) {
         return styledFontText(text, theme, accentSpec, theme.titleFont());
@@ -1944,6 +2005,7 @@ public final class ProfileDialog {
 
     // ==================== UNIFIED POSITIONAL SHOWCASES EDITOR (SLOTS 1..5) ====================
 
+    /** Opens the 5-slot advancement &amp; custom badge showcase editor for the profile owner. */
     public static void openShowcasesEditor(ServerPlayer viewer, ProfileStorage.ProfileData data) {
         MinecraftServer server = viewer.level().getServer();
         ThemeSpec theme = themeOf(data);
@@ -2085,6 +2147,7 @@ public final class ProfileDialog {
         showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), body, List.of(), actions, 2, backFooter);
     }
 
+    /** Opens the paginated guestbook wall dialog ({@value #WALL_PER_PAGE} comments per page). */
     private static void openWallDialog(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
         ThemeSpec theme = themeOf(data);
         String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
@@ -2437,6 +2500,10 @@ public final class ProfileDialog {
 
     // ==================== FRIENDS DIRECTORY & MUTUAL PRIVATE MESSAGES (ПП) ====================
 
+    /**
+     * Opens the paginated friends &amp; server player directory ({@value #FRIENDS_PER_PAGE} rows/page),
+     * sorted by incoming friend requests, mutual friends, outgoing requests, and online status.
+     */
     public static void openFriendsDialog(ServerPlayer viewer, ProfileStorage.ProfileData me, int page, boolean onlyFriends) {
         MinecraftServer server = viewer.level().getServer();
         ThemeSpec theme = themeOf(me);
@@ -2623,6 +2690,10 @@ public final class ProfileDialog {
         showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
     }
 
+    /**
+     * Opens the Private Messages (ПП) inbox listing mutual friends and senders with unread messages,
+     * sorted by unread count and most recent message timestamp.
+     */
     public static void openDmInboxDialog(ServerPlayer viewer, ProfileStorage.ProfileData me, int page) {
         MinecraftServer server = viewer.level().getServer();
         ThemeSpec theme = themeOf(me);
@@ -2744,6 +2815,11 @@ public final class ProfileDialog {
         showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
     }
 
+    /**
+     * Opens a 1-on-1 DM chat dialog ({@value #DM_PER_PAGE} messages/page), marks incoming messages
+     * as read (live-refreshing the partner's view if open), and registers {@link #ACTIVE_DM_VIEWERS}
+     * so subsequent messages auto-refresh the window in real time.
+     */
     public static void openDmChatDialog(ServerPlayer viewer, ProfileStorage.ProfileData partner, int page) {
         MinecraftServer server = viewer.level().getServer();
         ProfileStorage.ProfileData me = ProfileStorage.getOrCreate(viewer.getUUID(), viewer.getName().getString());
@@ -3286,6 +3362,12 @@ public final class ProfileDialog {
         return sb.toString();
     }
 
+    // ==================== PIXEL METRICS, DIALOG DISPATCH & SANITIZATION ====================
+
+    /**
+     * Opens a {@link MultiActionDialog} after applying {@link #PROFILE_UI_FONT} to all unset text
+     * styles and clearing any active DM live-refresh state for the viewer.
+     */
     private static void showDialog(
             ServerPlayer player,
             Component title,
@@ -3359,6 +3441,10 @@ public final class ProfileDialog {
         player.openDialog(Holder.direct(dialog));
     }
 
+    /**
+     * Applies {@link #PROFILE_UI_FONT} ({@code mayak:profile_ui}) to any component still using
+     * {@link FontDescription#DEFAULT} so PUA icons and spacing glyphs always resolve consistently.
+     */
     static Component withProfileBaseFont(Component component) {
         if (component == null) return null;
         // Style.getFont() never returns null: unset font is FontDescription.DEFAULT.
@@ -3418,6 +3504,10 @@ public final class ProfileDialog {
         }
     }
 
+    /**
+     * Strips Unicode Private Use Area (PUA) characters and ISO control chars (preserving newlines)
+     * from user input so players cannot spoof custom UI icons, frames, or pixel shifts.
+     */
     public static String sanitizePua(String raw) {
         String withoutPua = LhtrkText.stripPua(raw);
         StringBuilder sb = new StringBuilder(withoutPua.length());

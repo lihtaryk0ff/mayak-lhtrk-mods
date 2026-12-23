@@ -6,6 +6,14 @@ import net.minecraft.world.item.Items;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * Architectural &amp; thematic styles selectable for player zones in {@link ZoneMenuGui}
+ * and {@code /zone style <style>}.
+ *
+ * <p>Each constant defines its serialized config ID, Ukrainian display label, SGUI menu icon item,
+ * RGB/hex accent color (used for ActionBar notifications and BlueMap polygon fill/outline), and
+ * BlueMap SVG marker icon path under {@code assets/zones/}.
+ */
 public enum ZoneStyle {
     MEDIEVAL("medieval", "Середньовіччя", Items.STONE_BRICKS, 0xF4C430, "#F4C430", "assets/zones/medieval.svg"),
     FANTASY("fantasy", "Фентезі", Items.AMETHYST_CLUSTER, 0xA855F7, "#A855F7", "assets/zones/fantasy.svg"),

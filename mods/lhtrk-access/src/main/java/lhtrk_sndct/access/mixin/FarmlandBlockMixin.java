@@ -12,10 +12,22 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Prevents Guest players from trampling farmland into dirt.
+ *
+ * <p><b>Why it exists:</b> Adventure mode and Fabric block-break callbacks do not prevent
+ * {@link FarmlandBlock} from reverting to dirt when an entity jumps or falls onto it.
+ *
+ * <p><b>Target method:</b> {@code FarmlandBlock#fallOn(Level, BlockState, BlockPos, Entity, double)}
+ * at {@code HEAD}.
+ *
+ * <p><b>Invariant protected:</b> Server-side farmland blocks cannot be griefed by Guests
+ * jumping on crops.
+ */
 @Mixin(FarmlandBlock.class)
 public abstract class FarmlandBlockMixin {
     /**
-     * Prevents guests from trampling farmland when jumping or falling on crops.
+     * Cancels farmland trampling on the server when the falling entity is a Guest.
      */
     @Inject(method = "fallOn", at = @At("HEAD"), cancellable = true)
     private void lhtrk$preventGuestTrample(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance, CallbackInfo ci) {

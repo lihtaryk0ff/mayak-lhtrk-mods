@@ -34,6 +34,38 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Periodically checks each full player's completed displayable advancements and broadcasts a
+ * server-wide celebration message + tiered sound whenever a player crosses a configured milestone
+ * (every {@code step} advancements, default 50).
+ *
+ * <p><b>Config/Data files owned:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_milestones.json} — milestone step size, poll interval, sound
+ *       volume/pitch, and announcement template.</li>
+ *   <li>{@code config/lhtrk_milestones_state.json} — persisted map of {@code UUID -> highest
+ *       announced tier} ({@code done / step}) so milestones are never re-announced across restarts.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@code lhtrk-core} ({@link LhtrkJson}) and {@code lhtrk-access}
+ *       ({@link LhtrkAccessMod#isFullPlayer}).</li>
+ *   <li>Optionally reflects into {@code lhtrk_sndct.admin.TestModeManager#isInTestMode} (soft
+ *       dependency) so staff in admin test mode do not trigger or poison milestone tiers.</li>
+ *   <li>Called by {@code lhtrk-admin} ({@link #reloadConfig}) during config reloads.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>On player join, the player's current tier is silently baselined (if higher than stored)
+ *       without broadcasting, preventing retroactive spam when existing players first join after
+ *       installing or reconfiguring the module.</li>
+ *   <li>Only advancements with {@code display().isPresent()} are counted (excluding internal
+ *       recipe unlocks and hidden triggers).</li>
+ *   <li>Guests and players in admin test mode are skipped.</li>
+ * </ul>
+ */
 public class LhtrkMilestonesMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_milestones";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -45,6 +77,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
     private static MilestonesConfig config = new MilestonesConfig();
     private static final Map<UUID, Integer> ANNOUNCED_TIER = new HashMap<>();
 
+    /** Serializable configuration persisted to {@code config/lhtrk_milestones.json}. */
     public static class MilestonesConfig {
         public int step = 50;
         public int checkIntervalSeconds = 60;
@@ -63,6 +96,8 @@ public class LhtrkMilestonesMod implements ModInitializer {
             loadState();
         });
 
+        // Baseline the player's current tier on join without announcing, so pre-existing progress
+        // or offline advancement grants don't trigger retroactive milestone broadcasts.
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             ServerPlayer player = handler.getPlayer();
             if (isInTestMode(player)) return;
@@ -82,11 +117,16 @@ public class LhtrkMilestonesMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Milestones завантажено!");
     }
 
+    /**
+     * Polls online full players every {@code checkIntervalSeconds} (minimum 1 second) and
+     * announces whenever {@code done / step} advances past the player's last recorded tier.
+     */
     private void onServerTick(MinecraftServer server) {
         int intervalTicks = Math.max(20, config.checkIntervalSeconds * 20);
         if (server.getTickCount() % intervalTicks != 0) return;
 
         int step = Math.max(1, config.step);
+        // Copy player list to avoid concurrent modification if a broadcast/hook mutates online state
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
             if (!LhtrkAccessMod.isFullPlayer(player) || isInTestMode(player)) continue;
 
@@ -95,6 +135,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
             UUID uuid = player.getUUID();
             Integer prevTier = ANNOUNCED_TIER.get(uuid);
 
+            // First observation (e.g. if player was in test mode during JOIN): baseline silently
             if (prevTier == null) {
                 ANNOUNCED_TIER.put(uuid, tier);
                 saveState();
@@ -110,6 +151,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
         }
     }
 
+    /** Broadcasts the formatted milestone chat line and plays a tier-scaled sound at every online player's position. */
     private static void announceMilestone(MinecraftServer server, ServerPlayer achiever, int milestone) {
         String text = config.msgTemplate
                 .replace("{player}", achiever.getName().getString())
@@ -134,6 +176,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
         }
     }
 
+    /** Scales celebration fanfare with milestone magnitude: <100 orb, <200 levelup, <300 beacon select, <500 beacon activate, 500+ challenge toast. */
     private static net.minecraft.sounds.SoundEvent selectMilestoneSound(int milestone) {
         if (milestone < 100) {
             return SoundEvents.EXPERIENCE_ORB_PICKUP;
@@ -147,6 +190,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
         return SoundEvents.UI_TOAST_CHALLENGE_COMPLETE;
     }
 
+    /** Counts all visible (non-recipe) advancements completed by {@code player}. */
     private static int countDoneAdvancements(MinecraftServer server, ServerPlayer player) {
         int done = 0;
         for (AdvancementHolder holder : server.getAdvancements().getAllAdvancements()) {
@@ -157,6 +201,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
         return done;
     }
 
+    /** Reloads {@code config/lhtrk_milestones.json} from disk, or writes defaults if missing. */
     public static synchronized void reloadConfig() {
         if (configPath == null) return;
         if (!Files.exists(configPath)) {
@@ -205,9 +250,11 @@ public class LhtrkMilestonesMod implements ModInitializer {
     }
 
 
+    // Cached reflection handle for optional lhtrk-admin TestModeManager dependency (avoids hard compile/runtime coupling).
     private static volatile java.lang.reflect.Method testModeMethod;
     private static volatile boolean testModeLookupDone;
 
+    /** Returns {@code true} if {@code lhtrk-admin} is loaded and {@code player} is currently in admin test mode. */
     private static boolean isInTestMode(ServerPlayer player) {
         if (!testModeLookupDone) {
             try {

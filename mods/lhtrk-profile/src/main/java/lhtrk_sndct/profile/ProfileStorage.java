@@ -46,6 +46,35 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
+/**
+ * Persistence, in-memory cache, and social-graph storage for {@code lhtrk-profile}.
+ *
+ * <p>Files owned under the server's {@code config/} directory:
+ * <ul>
+ *   <li>{@code config/lhtrk_profiles/<uuid>.json} &mdash; per-player profile JSON (bio, RP bio,
+ *       theme, accent, showcases, friends, wall comments, stat snapshot). {@code avatarPixels} is
+ *       intentionally excluded from JSON serialization via {@link #GSON_PROFILE_SAVE}.</li>
+ *   <li>{@code config/lhtrk_profiles/<uuid>.rgb} &mdash; GZIP-compressed raw 256&times;256 RGB
+ *       avatar bitmap (3 bytes/pixel), written atomically on the dedicated {@code lhtrk-profile-io}
+ *       single-threaded daemon executor.</li>
+ *   <li>{@code config/lhtrk_profiles/index.json} &mdash; lowercase username &rarr; UUID lookup index.</li>
+ *   <li>{@code config/lhtrk_profiles/dms/<minUuid>_<maxUuid>.json} &mdash; canonical pair-sorted
+ *       DM thread history (capped at {@value #MAX_DM_MESSAGES} messages per thread).</li>
+ *   <li>{@code config/lhtrk_profile_badges.json} &mdash; staff-grantable badge definitions
+ *       (auto-seeded with 10 default Mayak badges).</li>
+ * </ul>
+ *
+ * <p>Key invariants:
+ * <ul>
+ *   <li>Stat snapshots ({@link #updateSnapshot}) are debounced to once per 10 s per player unless
+ *       forced (e.g., on disconnect), and also sync creative playtime / custom-bio flags with
+ *       {@link lhtrk_sndct.access.ProxyBridge}.</li>
+ *   <li>Unread DM counts ({@link #UNREAD_DM_CACHE}) and reverse friend requests ({@link #ADDED_BY})
+ *       are maintained in memory for O(1) UI badge rendering and rebuilt on server startup.</li>
+ *   <li>All disk writes are atomic via {@link LhtrkJson} or temp-file rename, and
+ *       {@link #flushAndShutdown()} drains pending async writes cleanly on server stop.</li>
+ * </ul>
+ */
 public final class ProfileStorage {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final Gson GSON_COMPACT = new GsonBuilder().disableHtmlEscaping().create();
@@ -89,6 +118,9 @@ public final class ProfileStorage {
     private ProfileStorage() {
     }
 
+    // ==================== DATA MODELS ====================
+
+    /** Single guestbook entry posted on a player's profile wall (stores a 64x64 avatar snapshot). */
     public static class WallComment {
         public String authorUuid = "";
         public String authorName = "";
@@ -97,6 +129,7 @@ public final class ProfileStorage {
         public String authorAvatar64 = ""; // Base64-encoded 64x64 RGB snapshot of author's avatar
     }
 
+    /** Single direct-message entry inside a {@link DmThread}. */
     public static class DmMessage {
         public String senderUuid = "";
         public String senderName = "";
@@ -106,12 +139,14 @@ public final class ProfileStorage {
         public String senderAvatar64 = "";
     }
 
+    /** Persistent 1-on-1 DM conversation between two canonically ordered player UUIDs. */
     public static class DmThread {
         public String userA = "";
         public String userB = "";
         public List<DmMessage> messages = new ArrayList<>();
     }
 
+    /** Snapshot of vanilla Minecraft statistics, role, and cross-server playtime for offline viewing. */
     public static class StatsSnapshot {
         public long playTimeMinutes = 0L;
         public long creativePlayTimeMinutes = 0L;
@@ -143,6 +178,7 @@ public final class ProfileStorage {
         public String lastWorld = "mayak:mayak";
     }
 
+    /** Root per-player profile document stored in {@code config/lhtrk_profiles/<uuid>.json}. */
     public static class ProfileData {
         public String uuid = "";
         public String name = "";
@@ -170,6 +206,7 @@ public final class ProfileStorage {
         public StatsSnapshot stats = new StatsSnapshot();
     }
 
+    /** Definition of a custom badge loaded from {@code config/lhtrk_profile_badges.json}. */
     public static class BadgeDef {
         public String id = "";
         public String name = "";
@@ -189,6 +226,12 @@ public final class ProfileStorage {
         }
     }
 
+    // ==================== LIFECYCLE & PROFILE LOOKUP ====================
+
+    /**
+     * Initializes storage directories, clears in-memory caches, loads badges and the name index,
+     * preloads existing profile JSONs (populating {@link #ADDED_BY}), and rebuilds {@link #UNREAD_DM_CACHE}.
+     */
     public static synchronized void init(MinecraftServer server, Logger logger) {
         Path configDir = server.getServerDirectory().resolve("config");
         profilesDir = configDir.resolve("lhtrk_profiles");
@@ -217,6 +260,10 @@ public final class ProfileStorage {
         }
     }
 
+    /**
+     * Returns the cached {@link ProfileData} for {@code uuid}, loading from disk or creating a
+     * new default profile if absent, normalizing 5-slot showcases and migrating inline avatars to {@code .rgb}.
+     */
     public static synchronized ProfileData getOrCreate(UUID uuid, String name) {
         ProfileData data = CACHE.get(uuid);
         if (data == null) {
@@ -300,10 +347,19 @@ public final class ProfileStorage {
         return new ArrayList<>(unique.values());
     }
 
+    // ==================== STATS SNAPSHOT & ATOMIC I/O ====================
+
+    /** Refreshes the player's cached stats snapshot subject to the 10-second debounce window. */
     public static synchronized void updateSnapshot(ServerPlayer player) {
         updateSnapshot(player, false);
     }
 
+    /**
+     * Collects vanilla stats, earned advancements (sorted challenges &rarr; goals &rarr; tasks),
+     * access role, and creative playtime into {@link ProfileData#stats} and queues an atomic save.
+     *
+     * @param force bypasses the {@value #SNAPSHOT_DEBOUNCE_MS} ms debounce (used on disconnect)
+     */
     public static synchronized void updateSnapshot(ServerPlayer player, boolean force) {
         MinecraftServer server = player.level().getServer();
         UUID uuid = player.getUUID();
@@ -419,6 +475,7 @@ public final class ProfileStorage {
         LAST_SNAPSHOT_MS.remove(uuid);
     }
 
+    /** Serializes {@code data} (excluding {@code avatarPixels}) and queues an atomic write to {@code <uuid>.json}. */
     public static synchronized void save(ProfileData data) {
         if (profilesDir == null || data.uuid == null || data.uuid.isEmpty()) return;
         Path file = profilesDir.resolve(data.uuid + ".json");
@@ -426,6 +483,7 @@ public final class ProfileStorage {
         submitIo(() -> LhtrkJson.writeStringAtomic(file, json, LhtrkProfileMod.LOGGER, "профілю " + data.uuid));
     }
 
+    /** Compresses and queues an atomic write of the 256&times;256 RGB avatar to {@code <uuid>.rgb}. */
     public static synchronized void saveAvatarPixels(ProfileData data) {
         if (profilesDir == null || data == null || data.uuid == null || data.uuid.isEmpty() || data.avatarPixels == null) return;
         UUID uuid = parseUuidOrNull(data.uuid);
@@ -459,6 +517,7 @@ public final class ProfileStorage {
         }
     }
 
+    /** Drains pending async I/O tasks on {@link #IO_EXECUTOR} (up to 10 s) during server shutdown. */
     public static void flushAndShutdown() {
         IO_EXECUTOR.shutdown();
         try {
@@ -471,6 +530,12 @@ public final class ProfileStorage {
         }
     }
 
+    // ==================== WALL COMMENTS, BADGES & SHOWCASES ====================
+
+    /**
+     * Returns remaining milliseconds before {@code authorUuid} may post another wall comment on
+     * {@code target}'s profile (enforcing the 24-hour {@link #WALL_COOLDOWN_MS} limit).
+     */
     public static synchronized long getRemainingWallCooldownMs(ProfileData target, UUID authorUuid) {
         if (target == null || authorUuid == null) return 0L;
         String key = authorUuid.toString();
@@ -494,6 +559,10 @@ public final class ProfileStorage {
         return h > 0 ? (h + " год " + m + " хв") : (m + " хв");
     }
 
+    /**
+     * Prepends a new wall comment with a 64&times;64 Base64 avatar snapshot, records the author's
+     * 24 h cooldown, trims the wall to {@value #MAX_WALL_COMMENTS} entries, and saves.
+     */
     public static synchronized void addWallComment(ProfileData target, ServerPlayer author, String text) {
         long now = System.currentTimeMillis();
         String authorId = author.getUUID().toString();
@@ -751,6 +820,10 @@ public final class ProfileStorage {
         LhtrkJson.writeAtomic(file, thread, GSON, LhtrkProfileMod.LOGGER, "ПП " + file.getFileName());
     }
 
+    /**
+     * Appends a DM to the canonical pair thread (trimmed to {@value #MAX_DM_MESSAGES}), persists it
+     * atomically, and increments {@link #UNREAD_DM_CACHE} for the recipient.
+     */
     public static synchronized DmMessage sendDm(ServerPlayer sender, ProfileData recipient, String text) {
         if (sender == null || recipient == null || recipient.uuid == null || text == null || text.isBlank()) return null;
         UUID senderUuid = sender.getUUID();
@@ -795,6 +868,7 @@ public final class ProfileStorage {
         }
     }
 
+    /** Marks all unread messages from {@code partner} to {@code reader} as read and clears the unread cache entry. */
     public static synchronized int markDmsRead(UUID reader, UUID partner) {
         if (reader == null || partner == null) return 0;
         DmThread thread = loadDmThread(reader, partner);
@@ -847,6 +921,8 @@ public final class ProfileStorage {
         }
         return sum;
     }
+
+    // ==================== INTERNAL PERSISTENCE & AVATAR .RGB MIGRATION ====================
 
     private static void rebuildUnreadDmCache() {
         UNREAD_DM_CACHE.clear();

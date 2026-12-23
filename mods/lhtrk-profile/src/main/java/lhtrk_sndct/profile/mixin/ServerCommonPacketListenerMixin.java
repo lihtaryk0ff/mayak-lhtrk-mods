@@ -14,6 +14,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Mixin into {@link ServerCommonPacketListenerImpl} that routes Minecraft's native Dialog
+ * custom click actions ({@link ServerboundCustomClickActionPacket}) in the
+ * {@code lhtrk_profile} namespace directly to {@link ProfileDialog#handleAction}.
+ *
+ * <p>Ensures packet execution is marshalled onto the main server thread via
+ * {@link PacketUtils#ensureRunningOnSameThread} and cancels vanilla handling once dispatched.
+ */
 @Mixin(ServerCommonPacketListenerImpl.class)
 public abstract class ServerCommonPacketListenerMixin {
 
@@ -21,6 +29,10 @@ public abstract class ServerCommonPacketListenerMixin {
     @Final
     protected MinecraftServer server;
 
+    /**
+     * Intercepts custom dialog button submissions for the {@code lhtrk_profile} namespace,
+     * extracts their {@link CompoundTag} payload, and forwards them to {@link ProfileDialog}.
+     */
     @Inject(method = "handleCustomClickAction", at = @At("HEAD"), cancellable = true)
     private void lhtrk$handleProfileDialogAction(ServerboundCustomClickActionPacket packet, CallbackInfo ci) {
         if (!"lhtrk_profile".equals(packet.id().getNamespace())) return;

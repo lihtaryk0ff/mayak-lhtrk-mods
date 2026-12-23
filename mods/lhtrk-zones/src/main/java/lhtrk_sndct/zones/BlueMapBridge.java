@@ -22,6 +22,23 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Optional BlueMap integration bridge for {@code lhtrk-zones}.
+ *
+ * <p>Translates zones, temporary/permanent expansion sub-slots, free 4&times;4 outer-ring
+ * expansion slots, and infrastructure POIs into 5 BlueMap {@link MarkerSet}s on the configured
+ * map ({@code blueMapId}, default {@code "mayak"}):
+ * <ul>
+ *   <li>{@value #TEMP_SET_ID} &mdash; Level 0 temporary zones, grants, and unapproved temporary sub-slots.</li>
+ *   <li>{@value #PERM_SET_ID} &mdash; Permanent Level 1&ndash;3 regions (unioning permanent sub-slots
+ *       via {@link Area} into seamless polygons with hole support; Level 3 gets a gold border &amp; ★).</li>
+ *   <li>{@value #BUFFER_SET_ID} &mdash; Grey 32&times;32 outer-ring expansion slot grid around player zones.</li>
+ *   <li>{@value #ICONS_SET_ID} &mdash; Center SVG {@link POIMarker} icons per region.</li>
+ *   <li>{@value #INFRA_SET_ID} &mdash; Staff-placed infrastructure POIs (bridges, metro stations, ports).</li>
+ * </ul>
+ *
+ * <p>Only loaded/invoked by {@link LhtrkZonesMod} when Fabric reports the {@code bluemap} mod is present.
+ */
 public final class BlueMapBridge {
     private static final String TEMP_SET_ID = "lhtrk_zones_temp";
     private static final String PERM_SET_ID = "lhtrk_zones_perm";
@@ -35,6 +52,7 @@ public final class BlueMapBridge {
     private BlueMapBridge() {
     }
 
+    /** Registers the {@link BlueMapAPI#onEnable} hook to perform an initial marker sync when BlueMap loads. */
     public static void init() {
         BlueMapAPI.onEnable(api -> syncWithApi(
                 api,
@@ -45,6 +63,7 @@ public final class BlueMapBridge {
         ));
     }
 
+    /** Pushes a full snapshot of zones, infrastructure POIs, and expansion slots to BlueMap if active. */
     public static void syncAll(String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
                                List<LhtrkZonesMod.InfraPoi> infra, int bufferBlocks) {
         BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones, infra, bufferBlocks));
@@ -312,6 +331,7 @@ public final class BlueMapBridge {
         map.getMarkerSets().put(INFRA_SET_ID, infraSet);
     }
 
+    /** Unions a zone's base rectangle with all its permanent expansion sub-slots using Java2D {@link Area}. */
     private static Area buildZoneArea(LhtrkZonesMod.ZoneEntry z, List<LhtrkZonesMod.SubZone> subs, double expandBlocks) {
         double minX = z.minBlockX() - expandBlocks;
         double minZ = z.minBlockZ() - expandBlocks;
@@ -329,6 +349,7 @@ public final class BlueMapBridge {
         return area;
     }
 
+    /** Extracts closed polygon rings from a unioned {@link Area}, sorted largest-area-first so outer shells precede holes. */
     private static List<List<Vector2d>> extractRingsFromArea(Area area) {
         List<List<Vector2d>> rings = new ArrayList<>();
         List<Vector2d> current = null;
@@ -405,6 +426,7 @@ public final class BlueMapBridge {
         return style.iconPath;
     }
 
+    /** Builds the sanitized HTML popup card shown in BlueMap when clicking a zone polygon or icon. */
     private static String buildDetailHtml(LhtrkZonesMod.ZoneEntry z, ZoneStyle style, String hex, long now) {
         String safeName = escapeHtml(z.name);
         String safeOwner = escapeHtml(z.ownerName);

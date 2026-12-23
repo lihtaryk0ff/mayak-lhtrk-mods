@@ -80,6 +80,55 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Core access-control, role hierarchy, guest sandbox, and cross-server proxy coordinator for LHTRK.
+ *
+ * <p><b>Purpose:</b> Enforces the 4-tier player role model (Guest &lt; Player/Subscriber &lt;
+ * Media &lt; Moder + OP/Console), sandboxes Guests inside the {@code mayak:mayak} hub dimension
+ * (adventure mode, hidden Mining Fatigue V, invulnerability, mob pacification, blocked world/item
+ * interactions), restricts elytra flight on Mayak, gates Creative and Mayak access by advancement
+ * thresholds, manages Twitch/YouTube stream tracking, and relays cross-server chat/ACL/metadata
+ * through {@link ProxyBridge}.
+ *
+ * <p><b>Owned config &amp; data files:</b>
+ * <ul>
+ *   <li>{@code subscribers.json} — full Player whitelist.</li>
+ *   <li>{@code media.json} — Media whitelist with optional Twitch/YouTube handles.</li>
+ *   <li>{@code moder.json} — Moderator whitelist (staff commands, subordinate to OP/Console).</li>
+ *   <li>{@code config/lhtrk_access.json} — runtime configuration (messages, cooldowns, thresholds,
+ *       Creative server mode flag, {@code proxySyncSecret}, stream polling).</li>
+ *   <li>{@code config/lhtrk_mayak.json} — persisted Mayak hub spawn coordinates.</li>
+ *   <li>{@code config/lhtrk_sync_cache.json} — managed via {@link ProxyBridge}.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Foundational dependency for {@code lhtrk-admin}, {@code lhtrk-portals}, and other LHTRK
+ *       modules via role predicates ({@link #isFullPlayer}, {@link #isModer}, {@link #hasStaffAccess}),
+ *       {@link #MAYAK_DIM}, {@link #canTransferToCreative}, {@link #transferToProxyServer}, and
+ *       hooks ({@link #setCreativeAccessZoneCheck}, {@link #setTestModeCheck}).</li>
+ *   <li>Backed by 7 mixins in {@code lhtrk_sndct.access.mixin} to block guest item/XP pickup,
+ *       farmland trampling, non-root advancements, mob aggro, and Mayak elytra gliding.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Event-only {@code mayakMinAdvancements=100} enforcement:</b> Full players (non-staff)
+ *       with fewer than {@code mayakMinAdvancements} completed display advancements are redirected
+ *       out of {@code mayak:mayak} to Overworld spawn ONLY on discrete entry events (JOIN,
+ *       dimension change, respawn, and {@code /sub} promotion), never in the per-tick loop.</li>
+ *   <li><b>Cache invalidation before kick:</b> {@link #enforceMayakMinAdvancements} checks the
+ *       15-second {@link #ADVANCEMENT_COUNT_CACHE}; if the cached count is below the threshold, it
+ *       invalidates the cache entry and recounts live before teleporting the player away, avoiding
+ *       false kicks right after a player earns their 100th advancement.</li>
+ *   <li><b>UUID-pinned whitelist lookups:</b> Once a whitelist entry binds a UUID on first join,
+ *       it matches strictly by UUID so username changes can never hijack another player's role.
+ *       Lookups run against lock-free immutable snapshot sets rebuilt on every mutation.</li>
+ *   <li><b>Combat-only Creative transfer cooldown:</b> {@link #LAST_DAMAGE_MS} is updated only by
+ *       combat damage types ({@link #isCombatDamage}) so environmental damage does not block
+ *       Creative transfers.</li>
+ * </ul>
+ */
 public class LhtrkAccessMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_access";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -99,9 +148,11 @@ public class LhtrkAccessMod implements ModInitializer {
     private static final Map<UUID, Integer> OUTSIDE_MAYAK_TICKS = new HashMap<>();
     private static final Map<UUID, Long> LAST_DAMAGE_MS = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile MinecraftServer proxyServer;
+    // Cached display-advancement counts (15s TTL) to avoid iterating all advancements on every check.
     private record CachedAdvancements(int count, long timestampMs) {}
     private static final Map<UUID, CachedAdvancements> ADVANCEMENT_COUNT_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     private static final long ADVANCEMENT_CACHE_TTL_MS = 15_000L;
+    // Temporary bypass set allowing staff /k to kill otherwise invulnerable Guest players.
     private static final Set<UUID> FORCE_KILL_BYPASS = new HashSet<>();
 
     private static final DustParticleOptions DENY_DUST = new DustParticleOptions(0xFF2A85, 1.3F);
@@ -175,21 +226,30 @@ public class LhtrkAccessMod implements ModInitializer {
         public String msgCreativeKickGuest = "◇ Креатив доступний лише гравцям із доступом Гравця!\nОтримати доступ: https://discord.gg/gxEgpubfqa";
     }
 
+    // Cross-module hooks registered at startup by zone/coop and admin (test-mode) modules.
     private static volatile java.util.function.Predicate<ServerPlayer> creativeZoneCheck = null;
     private static volatile java.util.function.Predicate<ServerPlayer> testModeCheck = null;
 
+    /** Registers the predicate verifying whether a player owns a zone or belongs to a coop. */
     public static void setCreativeAccessZoneCheck(java.util.function.Predicate<ServerPlayer> check) {
         creativeZoneCheck = check;
     }
 
+    /** Registers the predicate queried to check if a staff member is currently in admin test mode. */
     public static void setTestModeCheck(java.util.function.Predicate<ServerPlayer> check) {
         testModeCheck = check;
     }
 
+    /** Returns {@code true} if the player is currently in admin test mode (disables staff bypasses). */
     public static boolean isInTestMode(ServerPlayer player) {
         return player != null && testModeCheck != null && testModeCheck.test(player);
     }
 
+    /**
+     * Checks whether {@code player} satisfies all Creative server entry requirements:
+     * full-player role, minimum advancements, zone/coop ownership, and combat damage cooldown.
+     * Staff bypass advancement/zone/combat checks unless currently in test mode.
+     */
     public static boolean canTransferToCreative(ServerPlayer player, boolean sendReason) {
         if (player == null) return false;
         MinecraftServer server = player.level().getServer();
@@ -248,6 +308,10 @@ public class LhtrkAccessMod implements ModInitializer {
         return true;
     }
 
+    /**
+     * Flushes the player's latest advancements and playtime over {@link ProxyBridge} and sends
+     * a BungeeCord/Velocity {@code Connect} transfer packet to {@code targetServer}.
+     */
     public static void transferToProxyServer(ServerPlayer player, String targetServer) {
         if (player == null || targetServer == null || targetServer.isBlank()) return;
         MinecraftServer server = player.level().getServer();
@@ -367,6 +431,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         });
 
+        // Event-only Mayak advancement gate on dimension change; deferred 1 tick so the player is fully placed in destination.
         ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {
             if (!accessConfig.creativeServerMode && destination.dimension().equals(MAYAK_DIM)) {
                 MinecraftServer srv = destination.getServer();
@@ -442,6 +507,7 @@ public class LhtrkAccessMod implements ModInitializer {
             return InteractionResult.PASS;
         });
 
+        // Block firework-rocket boosting while airborne with elytra on Mayak (pairs with PlayerElytraMixin).
         UseItemCallback.EVENT.register((player, world, hand) -> {
             if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer && !isFullPlayer(serverPlayer)) {
                 sendGuestWarning(serverPlayer);
@@ -466,6 +532,7 @@ public class LhtrkAccessMod implements ModInitializer {
             return InteractionResult.PASS;
         });
 
+        // Guests are invulnerable to all damage except /kill (GENERIC_KILL) and staff /k (FORCE_KILL_BYPASS).
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
             if (entity instanceof ServerPlayer serverPlayer && !accessConfig.creativeServerMode && !isFullPlayer(serverPlayer)) {
                 return FORCE_KILL_BYPASS.contains(serverPlayer.getUUID()) || source.is(DamageTypes.GENERIC_KILL);
@@ -473,6 +540,7 @@ public class LhtrkAccessMod implements ModInitializer {
             return true;
         });
 
+        // Track last combat hit timestamp to enforce the Creative transfer combat cooldown.
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamageTaken, damageTaken, blocked) -> {
             if (entity instanceof ServerPlayer sp && damageTaken > 0.0f && !sp.isCreative() && !sp.isSpectator()
                     && isCombatDamage(source.typeHolder().unwrapKey().map(k -> k.identifier()).orElse(null))) {
@@ -480,6 +548,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
         });
 
+        // Block firework-rocket boosting while airborne with elytra on Mayak (pairs with PlayerElytraMixin).
         UseItemCallback.EVENT.register((player, world, hand) -> {
             if (!world.isClientSide() && player instanceof ServerPlayer sp
                     && sp.level().dimension().equals(MAYAK_DIM)
@@ -1484,6 +1553,10 @@ public class LhtrkAccessMod implements ModInitializer {
         return getDoneAdvancementsCount(server, player);
     }
 
+    /**
+     * Returns the count of completed display advancements for {@code player}, using a 15-second
+     * per-UUID cache to avoid scanning the full advancement registry repeatedly.
+     */
     public static int getDoneAdvancementsCount(MinecraftServer server, ServerPlayer player) {
         if (server == null || player == null) return 0;
         UUID uuid = player.getUUID();
@@ -1502,6 +1575,14 @@ public class LhtrkAccessMod implements ModInitializer {
         return done;
     }
 
+    /**
+     * Event-only enforcement of {@code mayakMinAdvancements} (default 100) for non-staff full
+     * players entering or spawning on {@link #MAYAK_DIM}.
+     *
+     * <p>Invariant: before teleporting a player out of Mayak, any cached count below the threshold
+     * is invalidated and recomputed live so a player who just unlocked their 100th advancement is
+     * never falsely kicked.
+     */
     private static boolean enforceMayakMinAdvancements(ServerPlayer player, MinecraftServer server) {
         if (player == null || server == null || accessConfig.creativeServerMode) return false;
         int minAdv = Math.max(0, accessConfig.mayakMinAdvancements);
@@ -1511,6 +1592,7 @@ public class LhtrkAccessMod implements ModInitializer {
         if (isOp(server, player) || isModer(player) || player.isCreative() || player.isSpectator()) return false;
         int done = getDoneAdvancementsCount(server, player);
         if (done < minAdv) {
+            // Invalidate stale cache before kicking so freshly earned advancements are respected.
             ADVANCEMENT_COUNT_CACHE.remove(player.getUUID());
             done = getDoneAdvancementsCount(server, player);
         }
@@ -1728,6 +1810,10 @@ public class LhtrkAccessMod implements ModInitializer {
         }
     }
 
+    /**
+     * Encodes a player's highest role into the numeric wire code used by {@link ProxyBridge}:
+     * {@code 0=guest, 1=player, 2=media, 3=media_live, 4=moder}.
+     */
     static int roleCode(ServerPlayer player) {
         if (player == null) return 0;
         if (isModer(player)) return 4;
@@ -1735,6 +1821,10 @@ public class LhtrkAccessMod implements ModInitializer {
         return isFullPlayer(player) ? 1 : 0;
     }
 
+    /**
+     * Returns {@code true} only for combat-related damage types (player/mob attacks, projectiles,
+     * magic, wither, sonic boom) so environmental damage does not trigger the Creative transfer cooldown.
+     */
     static boolean isCombatDamage(Identifier typeId) {
         if (typeId == null) return false;
         return switch (typeId.getPath()) {

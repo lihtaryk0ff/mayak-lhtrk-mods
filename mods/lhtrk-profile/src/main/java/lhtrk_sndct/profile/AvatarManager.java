@@ -31,6 +31,30 @@ import java.util.PriorityQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Asynchronous avatar fetcher, median-cut quantizer, and PUA-glyph renderer for {@code lhtrk-profile}.
+ *
+ * <p>Key design &amp; invariants:
+ * <ul>
+ *   <li><b>External RGB storage:</b> Full 256&times;256 RGB source pixels ({@value #SIZE}&times;{@value #SIZE})
+ *       are persisted outside profile JSON in gzip-compressed {@code config/lhtrk_profiles/<uuid>.rgb}
+ *       via {@link ProfileStorage#saveAvatarPixels}. Older 16&times;16 / 64&times;64 profiles are
+ *       seamlessly upscaled on read and upgraded asynchronously.</li>
+ *   <li><b>2&times;2 PUA bitmap quantization &amp; quad cap:</b> Full profile avatars are box-averaged
+ *       to {@value #GUI_SIZE}&times;{@value #GUI_SIZE} GUI pixels and median-cut quantized to at most
+ *       {@value #MAX_PALETTE_COLORS} colors. Each pixel is emitted as a solid PUA bitmap cell
+ *       ({@code U+E300 + row*15 + 14}, mask 15 of the 2&times;2 sub-pixel glyph grid) followed by
+ *       negative advance {@code U+E131} so every color layer has net horizontal width 0 px and stays
+ *       well below OpenGL's 65,536 uint16 vertex index limit.</li>
+ *   <li><b>Mini-avatars:</b> Wall comments store a 64&times;64 Base64 RGB snapshot (~12 KB) rendered
+ *       as 20&times;20 GUI-pixel layers (48-color median cut) in {@link #MINI_LAYER_CACHE}.</li>
+ *   <li><b>SSRF guard ({@link #downloadImageSafe}):</b> Allows only {@code https://} URLs (plus
+ *       {@code http://textures.minecraft.net} for Mojang skins), rejects control/whitespace chars,
+ *       resolves all DNS records and blocks loopback, link-local, site-local, multicast, IPv6 ULA
+ *       ({@code fc00::/7}), and IPv4 CGNAT ({@code 100.64.0.0/10}), manually follows at most 3
+ *       redirects with re-validation on every hop, and caps downloads at 5 MB with 5 s timeouts.</li>
+ * </ul>
+ */
 public final class AvatarManager {
     public static final int SIZE = 256;          // 256x256 stored HD source pixels
     public static final int GUI_SIZE = 112;      // 112x112 GUI px -> 100% flush inside all 5 ornate avatar frames (22..133, 16..127)!
@@ -106,6 +130,11 @@ public final class AvatarManager {
         });
     }
 
+    /**
+     * Asynchronously downloads, center-crops, super-samples to 256&times;256, and saves a custom
+     * avatar from an {@code https://} URL (or clears it back to the player's Minecraft skin when
+     * {@code rawUrl} is blank, {@code "clear"}, or {@code "reset"}).
+     */
     public static void setCustomAvatarFromUrlAsync(ProfileStorage.ProfileData data, String rawUrl, Runnable onSuccess, java.util.function.Consumer<String> onError) {
         if (rawUrl == null || rawUrl.isBlank() || rawUrl.equalsIgnoreCase("clear") || rawUrl.equalsIgnoreCase("reset")) {
             data.avatarUrl = "";
@@ -274,6 +303,10 @@ public final class AvatarManager {
         return getOrBuildMiniAvatarFromB64OrUuid(comment.authorAvatar64, comment.authorUuid, "w_" + comment.timestampMs, fallbackAccent);
     }
 
+    /**
+     * Builds (or retrieves from {@link #MINI_LAYER_CACHE}) 20&times;20 GUI-pixel mini-avatar layers
+     * directly from a player's current 256&times;256 profile avatar.
+     */
     public static List<Component> getOrBuildProfileMiniAvatarLayers(ProfileStorage.ProfileData profile, int fallbackAccent) {
         if (profile == null) return List.of();
         int[] full = getPixelsOrPlaceholder(profile, fallbackAccent);
@@ -286,6 +319,10 @@ public final class AvatarManager {
         return buildMini20Layers(src64, "p_" + profile.uuid);
     }
 
+    /**
+     * Decodes a Base64 64&times;64 RGB snapshot if present, falling back to the author's live
+     * profile avatar or a darkened accent placeholder, and returns cached 20&times;20 mini-avatar layers.
+     */
     public static List<Component> getOrBuildMiniAvatarFromB64OrUuid(String b64, String uuidStr, String cacheSuffix, int fallbackAccent) {
         int[] src64 = decodeSnapshot64(b64);
         if (src64 == null && uuidStr != null && !uuidStr.isEmpty()) {
@@ -396,6 +433,10 @@ public final class AvatarManager {
         }
     }
 
+    /**
+     * Encodes a horizontal cursor shift in GUI pixels using the custom PUA advance-space glyphs
+     * ({@code U+E120..U+E127} for +1..+128 px; {@code U+E130..U+E138} for -1..-256 px).
+     */
     private static String pxShift(int px) {
         if (px == 0) return "";
         StringBuilder sb = new StringBuilder();
@@ -423,6 +464,10 @@ public final class AvatarManager {
         return sb.toString();
     }
 
+    /**
+     * Returns the player's 256&times;256 RGB pixel buffer, seamlessly upscaling legacy 64&times;64
+     * or 16&times;16 buffers if present, or synthesizing a silhouette placeholder tinted with {@code accentRgb}.
+     */
     public static int[] getPixelsOrPlaceholder(ProfileStorage.ProfileData data, int accentRgb) {
         int[] out = new int[SIZE * SIZE];
         if (data.avatarPixels != null && data.avatarPixels.size() == SIZE * SIZE) {
@@ -549,6 +594,10 @@ public final class AvatarManager {
         return quantizeMedianCut(raw, MAX_PALETTE_COLORS);
     }
 
+    /**
+     * Runs median-cut color quantization on an RGB pixel array, splitting the highest-score
+     * {@link ColorBox} until {@code maxColors} buckets are formed and mapping each pixel to its bucket mean.
+     */
     private static List<Integer> quantizeMedianCut(int[] pixels, int maxColors) {
         List<int[]> pts = new ArrayList<>(pixels.length);
         for (int i = 0; i < pixels.length; i++) {
@@ -632,6 +681,13 @@ public final class AvatarManager {
         }
     }
 
+    /**
+     * SSRF-hardened HTTP image downloader.
+     *
+     * <p>Enforces scheme allow-list ({@code https://}, plus {@code http://textures.minecraft.net}),
+     * validates every resolved IP via {@link #isSafeRemoteAddress} on the initial URL and up to 3
+     * manual redirects, applies 5 s connect/read timeouts, and caps payload size at {@value #MAX_DOWNLOAD_BYTES} bytes.
+     */
     private static BufferedImage downloadImageSafe(String urlStr) throws Exception {
         if (urlStr == null) return null;
         String candidate = urlStr.trim();
@@ -694,6 +750,10 @@ public final class AvatarManager {
         }
     }
 
+    /**
+     * Rejects non-public/internal IP ranges (loopback, wildcard, link-local, site-local/RFC1918,
+     * multicast, IPv6 ULA {@code fc00::/7}, and IPv4 CGNAT {@code 100.64.0.0/10}) to prevent SSRF.
+     */
     private static boolean isSafeRemoteAddress(InetAddress addr) {
         if (addr.isLoopbackAddress() || addr.isAnyLocalAddress() || addr.isLinkLocalAddress()
                 || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {

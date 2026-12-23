@@ -17,9 +17,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.Collection;
 
+/**
+ * Mixin into vanilla {@link MsgCommand} ({@code /msg}, {@code /tell}, {@code /w}) that:
+ * <ul>
+ *   <li>Enforces mutual friendship ({@link ProfileStorage#isMutualFriend}) before allowing
+ *       player-to-player whispers. Console and command blocks bypass this check.</li>
+ *   <li>Prompts the sender with a clickable {@code /профіль <target>} link when a target
+ *       is not a mutual friend, cancelling the vanilla whisper.</li>
+ *   <li>Mirrors every delivered whisper into the Profile DM history and live-refreshes
+ *       the recipient's open DM dialog via {@link ProfileDialog#mirrorChatMsgToDm}.</li>
+ * </ul>
+ */
 @Mixin(MsgCommand.class)
 public abstract class MsgCommandMixin {
 
+    /**
+     * Intercepts {@code MsgCommand#sendMessage} at HEAD to validate mutual friendship
+     * across all non-self targets and mirror permitted whispers to Profile DMs.
+     */
     @Inject(method = "sendMessage", at = @At("HEAD"), cancellable = true)
     private static void lhtrk$enforceFriendsAndMirrorDm(
             CommandSourceStack source,

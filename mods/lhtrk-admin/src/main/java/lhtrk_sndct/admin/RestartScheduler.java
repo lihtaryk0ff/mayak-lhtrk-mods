@@ -34,7 +34,36 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
 /**
- * Handles both the daily 04:00 scheduled restart and /techrestart countdowns.
+ * Scheduled daily restart (default 04:00 {@code Europe/Kyiv}) and on-demand {@code /techrestart}
+ * countdown manager.
+ *
+ * <p><b>Purpose:</b> Coordinates player warnings (chat announcements, note-block bell, title banner,
+ * and {@link ActionBarBus} countdowns on {@link ActionBarBus#CH_RESTART}), saves world state, and
+ * triggers a clean restart either via the Pelican Panel client power API or {@code server.halt(false)}.
+ *
+ * <p><b>Owned config file:</b> {@code config/lhtrk_restart.json} — schedule hour/minute/timezone,
+ * localized countdown messages, and optional Pelican Panel API credentials.
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Initialized, ticked, reloaded, and commanded ({@code /techrestart}, {@code /trestart},
+ *       {@code /tr}) by {@link LhtrkAdminMod}.</li>
+ *   <li>Publishes highest-priority countdown HUD messages via {@link ActionBarBus}
+ *       ({@link ActionBarBus#CH_RESTART} / {@link ActionBarBus#PRIO_RESTART}).</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>No-kick proxy hold invariant:</b> {@link #executeRestart} saves all worlds/players and
+ *       halts (or signals Pelican) <em>without</em> calling {@code player.connection.disconnect(...)}.
+ *       Explicitly kicking players would drop them to the client disconnect screen instead of
+ *       letting the Velocity proxy's restart-hold plugin park and seamlessly reconnect them.</li>
+ *   <li><b>Pelican fallback:</b> If Pelican API credentials are configured but the HTTP call fails
+ *       or returns {@code >= 400}, shutdown falls back to {@code server.halt(false)} on the server
+ *       thread so a panel outage never hangs a restart.</li>
+ *   <li><b>Cancelling a scheduled warning:</b> Cancelling during a daily warning window advances
+ *       the next scheduled epoch to tomorrow so the countdown does not immediately re-trigger.</li>
+ * </ul>
  */
 public final class RestartScheduler {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -210,6 +239,12 @@ public final class RestartScheduler {
         }
     }
 
+    /**
+     * Saves all worlds and initiates server shutdown.
+     *
+     * <p><b>No-kick invariant:</b> Players are intentionally NOT disconnected before halt/Pelican
+     * signal so the upstream proxy's restart-hold catches the backend drop cleanly.
+     */
     private static void executeRestart(MinecraftServer server, boolean isTech) {
         restartTriggered = true;
         LhtrkAdminMod.LOGGER.info("Запуск безшовного перезавантаження (tech={})...", isTech);
@@ -227,6 +262,10 @@ public final class RestartScheduler {
         }
     }
 
+    /**
+     * Asynchronously sends {@code {"signal":"restart"}} to the configured Pelican Panel server
+     * endpoint, falling back to {@code server.halt(false)} on network or HTTP error.
+     */
     private static void triggerPelicanRestartAsync(MinecraftServer server) {
         try {
             String url = config.pelicanApiUrl.replaceAll("/+$", "")

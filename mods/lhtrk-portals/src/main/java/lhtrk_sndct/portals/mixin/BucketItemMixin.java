@@ -11,10 +11,27 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * Blocks emptying water/lava buckets into protected portal zones.
+ *
+ * <p><b>Registration note:</b> Kept in source for reference, but intentionally <b>NOT registered</b>
+ * in {@code lhtrk_portals.mixins.json} (player bucket placement is already blocked by
+ * {@code UseBlockCallback} in {@link LhtrkPortalsMod}, dispenser placement by
+ * {@link DispenserBlockMixin}, and fluid spread by {@link FlowingFluidMixin}).
+ *
+ * <p><b>Why it exists:</b> Originally designed to intercept direct {@link BucketItem#emptyContents}
+ * calls from both players and dispensers in one place.
+ *
+ * <p><b>Target method:</b> {@code BucketItem#emptyContents(LivingEntity, Level, BlockPos, BlockHitResult)}
+ * at {@code HEAD}.
+ *
+ * <p><b>Invariant protected (if registered):</b> No bucket can place fluid inside a portal's
+ * protected radius ({@link LhtrkPortalsMod#isProtectedBlock}).
+ */
 @Mixin(BucketItem.class)
 public abstract class BucketItemMixin {
     /**
-     * Не дає вилити воду/лаву з відра (гравцем або роздавачем) у захищену зону порталу.
+     * Short-circuits {@code emptyContents} with {@code false} if {@code pos} is inside a protected portal zone.
      */
     @Inject(method = "emptyContents", at = @At("HEAD"), cancellable = true)
     private void lhtrk$blockBucketIntoPortal(LivingEntity entity, Level level, BlockPos pos,
