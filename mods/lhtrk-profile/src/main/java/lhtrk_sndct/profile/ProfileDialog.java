@@ -1122,8 +1122,9 @@ public final class ProfileDialog {
         }
         rows[18] = twoColLineRightCentered(LEFT_PAD, leftStatus, rightLine18);
 
-        // Line 19: Left Role Badge
-        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role))
+        // Line 19: Left Role Badge (green diamond \u2736 when player wrote custom biography, matching TAB)
+        boolean hasCustomBio = data.rpBio != null && !data.rpBio.isBlank();
+        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role, hasCustomBio))
                 .append(styledText(" " + roleText(data.stats.role), theme, roleColor(data.stats.role, theme), false, false));
         rows[19] = twoColLine(LEFT_PAD, leftRole, RIGHT_HDR_X, null);
 
@@ -1838,7 +1839,7 @@ public final class ProfileDialog {
                         true,
                         current,
                         800,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(7), Optional.of(124)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(114)))
                 ))
         );
         List<ActionButton> actions = List.of(
@@ -2241,7 +2242,7 @@ public final class ProfileDialog {
                         true,
                         "",
                         160,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(3), Optional.of(60)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(60)))
                 ))
         );
         List<ActionButton> actions = List.of(
@@ -2288,7 +2289,7 @@ public final class ProfileDialog {
                         true,
                         currentBio,
                         300,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(5), Optional.of(88)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(84)))
                 )),
                 new Input("avatar_url", new TextInput(
                         348,
@@ -2986,7 +2987,7 @@ public final class ProfileDialog {
                         true,
                         "",
                         180,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(3), Optional.of(58)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(58)))
                 ))
         );
         CompoundTag sendTag = targetTag(me.uuid);
@@ -3537,11 +3538,11 @@ public final class ProfileDialog {
         return val.matches("grad:#[0-9A-Fa-f]{6}-#[0-9A-Fa-f]{6}");
     }
 
-    private static String roleIcon(String role) {
+    private static String roleIcon(String role, boolean hasCustomBio) {
         return switch (role) {
             case "moder" -> "\u2756";
             case "media" -> "\u25B6";
-            case "player" -> "\u2726";
+            case "player" -> hasCustomBio ? "\u2736" : "\u2726";
             default -> "\u25C7";
         };
     }
