@@ -1205,10 +1205,10 @@ public final class ProfileDialog {
         if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()
                 && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-            leftLine23 = noShadowShift(1)
+            leftLine23 = noShadowShift(3)
                     .append(styledText("◈", theme, coopColor, false, false))
-                    .append(noShadowShift(2))
-                    .append(styledText(" " + trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
+                    .append(noShadowShift(7))
+                    .append(styledText(trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
         }
         rows[23] = twoColLine(LEFT_PAD, leftLine23, RIGHT_NOTE_X, wallTop[0]);
 

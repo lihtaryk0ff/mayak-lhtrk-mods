@@ -2354,53 +2354,52 @@ public class LhtrkZonesMod implements ModInitializer {
         String coopName = coop != null ? coop.name : null;
         int effLvl = getEffectiveZoneLevel(playerUuid);
 
-        // Prefer highest-level own zone
+        // Gather highest-level own zone, legacy member zone, and coop mates' zones.
+        // Pick the strictly highest level overall; on equal level, prefer the player's OWN zone.
         ZoneEntry bestOwn = null;
         for (ZoneEntry z : findAllByOwner(playerUuid)) {
             if (bestOwn == null || z.resolvedLevel() > bestOwn.resolvedLevel()) {
                 bestOwn = z;
             }
         }
-        if (bestOwn != null) {
-            return new MayakZonesAPI.PlayerRegionSummary(
-                    bestOwn.id, bestOwn.name, bestOwn.resolvedLevel(), bestOwn.permanent,
-                    true, bestOwn.purpose, coopName, Math.max(effLvl, bestOwn.resolvedLevel())
-            );
-        }
 
-        // Next check legacy zone membership
+        ZoneEntry bestOther = null;
         if (playerName != null && !playerName.isBlank()) {
-            ZoneEntry memberOf = findAnyZoneByMember(playerName);
-            if (memberOf != null) {
-                return new MayakZonesAPI.PlayerRegionSummary(
-                        memberOf.id, memberOf.name, memberOf.resolvedLevel(), memberOf.permanent,
-                        false, memberOf.purpose, coopName, Math.max(effLvl, memberOf.resolvedLevel())
-                );
-            }
+            bestOther = findAnyZoneByMember(playerName);
         }
-
-        // Next check coop mates' highest-level zone
         if (coop != null && coop.memberUuids != null) {
-            ZoneEntry bestCoopZone = null;
             for (String u : coop.memberUuids) {
                 try {
-                    for (ZoneEntry z : findAllByOwner(UUID.fromString(u))) {
-                        if (bestCoopZone == null || z.resolvedLevel() > bestCoopZone.resolvedLevel()) {
-                            bestCoopZone = z;
+                    UUID memberUuid = UUID.fromString(u);
+                    if (memberUuid.equals(playerUuid)) continue;
+                    for (ZoneEntry z : findAllByOwner(memberUuid)) {
+                        if (bestOther == null || z.resolvedLevel() > bestOther.resolvedLevel()) {
+                            bestOther = z;
                         }
                     }
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-            if (bestCoopZone != null) {
-                return new MayakZonesAPI.PlayerRegionSummary(
-                        bestCoopZone.id, bestCoopZone.name, bestCoopZone.resolvedLevel(), bestCoopZone.permanent,
-                        false, bestCoopZone.purpose, coopName, Math.max(effLvl, bestCoopZone.resolvedLevel())
-                );
-            }
-            return new MayakZonesAPI.PlayerRegionSummary(null, null, -1, false, false, null, coopName, -1);
         }
-        return null;
+
+        ZoneEntry chosen;
+        boolean chosenIsOwner;
+        if (bestOwn != null && (bestOther == null || bestOwn.resolvedLevel() >= bestOther.resolvedLevel())) {
+            chosen = bestOwn;
+            chosenIsOwner = true;
+        } else if (bestOther != null) {
+            chosen = bestOther;
+            chosenIsOwner = false;
+        } else {
+            return coopName != null
+                    ? new MayakZonesAPI.PlayerRegionSummary(null, null, -1, false, false, null, coopName, -1)
+                    : null;
+        }
+
+        return new MayakZonesAPI.PlayerRegionSummary(
+                chosen.id, chosen.name, chosen.resolvedLevel(), chosen.permanent,
+                chosenIsOwner, chosen.purpose, coopName, Math.max(effLvl, chosen.resolvedLevel())
+        );
     }
 
     private static ZoneEntry findByOwner(UUID ownerUuid) {
