@@ -689,7 +689,7 @@ public final class ProfileDialog {
             }
             case "rp_bio_save" -> {
                 if (!isOwner) return;
-                target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 800);
+                target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 3000);
                 lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), !target.rpBio.isBlank());
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію оновлено!").withColor(0xEF7FAA));
@@ -1777,7 +1777,7 @@ public final class ProfileDialog {
 
         // Full-page 380x234 Bio Card with pagination (21 lines per page -> fills the card cleanly with zero clipped lines!)
         final int linesPerPage = 21;
-        List<String> wrapped = wrapByPixels(text, 344, 400);
+        List<String> wrapped = wrapByPixels(text, 344, 1500);
         int totalPages = Math.max(1, (wrapped.size() + linesPerPage - 1) / linesPerPage);
         int safePage = Math.min(Math.max(0, page), totalPages - 1);
         int startLine = safePage * linesPerPage;
@@ -1839,10 +1839,10 @@ public final class ProfileDialog {
         ThemeSpec theme = themeOf(data);
         int hdrAccent = headerAccentOf(data, theme);
         String current = (data.rpBio != null && !data.rpBio.isBlank()) ? data.rpBio : DEFAULT_RP_BIO;
-        if (current.length() > 800) current = current.substring(0, 800);
+        if (current.length() > 3000) current = current.substring(0, 3000);
 
         List<MutableComponent> guide = new ArrayList<>();
-        for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 800 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
+        for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 3000 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
             guide.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
         }
         MutableComponent bodyComp = Component.empty();
@@ -1857,7 +1857,7 @@ public final class ProfileDialog {
                         headerText("Біографія", theme, hdrAccent),
                         true,
                         current,
-                        800,
+                        3000,
                         Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(114)))
                 ))
         );
