@@ -683,7 +683,7 @@ public final class ProfileDialog {
                 }
                 openAccentPicker(viewer, target, page);
             }
-            case "rp_bio" -> openRpBioDialog(viewer, target);
+            case "rp_bio" -> openRpBioDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             case "rp_bio_edit" -> {
                 if (isOwner) openEditRpBioDialog(viewer, target);
             }
@@ -693,7 +693,7 @@ public final class ProfileDialog {
                 lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), !target.rpBio.isBlank());
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію оновлено!").withColor(0xEF7FAA));
-                openRpBioDialog(viewer, target);
+                openRpBioDialog(viewer, target, 0);
             }
             case "rp_bio_reset" -> {
                 if (!isOwner) return;
@@ -701,7 +701,7 @@ public final class ProfileDialog {
                 lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), false);
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
-                openRpBioDialog(viewer, target);
+                openRpBioDialog(viewer, target, 0);
             }
             case "wall" -> openWallDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             case "wall_write" -> {
@@ -1768,26 +1768,35 @@ public final class ProfileDialog {
 
     // ==================== THEMED SUB-MENUS ====================
 
-    private static void openRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+    private static void openRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
         ThemeSpec theme = themeOf(data);
         String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
         boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
         boolean usingDefault = (data.rpBio == null || data.rpBio.isBlank());
         String text = usingDefault ? DEFAULT_RP_BIO : data.rpBio;
 
-        // Full-page 380x234 Bio Card (27 lines -> pushes button cleanly down to the bottom of the window!)
-        List<String> wrapped = wrapByPixels(text, 348, 19);
+        // Full-page 380x234 Bio Card with pagination (19 lines per page -> zero hidden/clipped lines even for long or multi-paragraph bios!)
+        final int linesPerPage = 19;
+        List<String> wrapped = wrapByPixels(text, 344, 400);
+        int totalPages = Math.max(1, (wrapped.size() + linesPerPage - 1) / linesPerPage);
+        int safePage = Math.min(Math.max(0, page), totalPages - 1);
+        int startLine = safePage * linesPerPage;
+        int endLine = Math.min(wrapped.size(), startLine + linesPerPage);
+
         MutableComponent[] rows = new MutableComponent[28];
         rows[0] = fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW());
-        rows[1] = subCardLine(10, iconPrefix(ICON_HDR_RPBIO).append(headerText(" Історія мандрівника", theme, accSpec)));
+        MutableComponent hdrComp = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Історія мандрівника", theme, accSpec));
+        if (totalPages > 1) {
+            hdrComp.append(styledText("  (" + (safePage + 1) + "/" + totalPages + ")", theme, theme.secondaryText(), false, false));
+        }
+        rows[1] = subCardLine(10, hdrComp);
         rows[2] = blankGridLine();
 
         int lineIdx = 3;
-        for (String line : wrapped) {
-            if (lineIdx >= 24) break;
-            rows[lineIdx++] = subCardLine(14, styledText(line, theme, theme.primaryText(), false, usingDefault));
+        for (int i = startLine; i < endLine && lineIdx < 24; i++) {
+            rows[lineIdx++] = subCardLine(14, styledText(wrapped.get(i), theme, theme.primaryText(), false, usingDefault));
         }
-        if (usingDefault && lineIdx < 24) {
+        if (usingDefault && safePage == totalPages - 1 && lineIdx < 24) {
             rows[lineIdx++] = blankGridLine();
             String hint = isOwner
                     ? "Це стандартна історія — ти можеш змінити її кнопкою внизу."
@@ -1807,6 +1816,16 @@ public final class ProfileDialog {
         }
 
         List<ActionButton> actions = new ArrayList<>();
+        if (safePage > 0) {
+            CompoundTag prevTag = targetTag(data.uuid);
+            prevTag.putInt("page", safePage - 1);
+            actions.add(styledBtn189(theme, ICON_PREV, "Попередня (" + safePage + "/" + totalPages + ")", theme.btnTextPrimary(), "rp_bio", prevTag));
+        }
+        if (safePage < totalPages - 1) {
+            CompoundTag nextTag = targetTag(data.uuid);
+            nextTag.putInt("page", safePage + 1);
+            actions.add(styledBtn189(theme, ICON_NEXT, "Наступна (" + (safePage + 2) + "/" + totalPages + ")", theme.btnTextPrimary(), "rp_bio", nextTag));
+        }
         if (isOwner) {
             actions.add(styledBtn189(theme, ICON_PEN, "Редагувати біографію", theme.btnTextPrimary(), "rp_bio_edit", targetTag(data.uuid)));
         }
