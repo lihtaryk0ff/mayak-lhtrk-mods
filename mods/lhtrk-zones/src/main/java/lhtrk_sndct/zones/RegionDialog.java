@@ -815,7 +815,7 @@ public final class RegionDialog {
                 ? new LinkedHashSet<>(ownZone.cells) : Set.of();
         Set<RegionGrid.GridCell> adjCells = (!ownCells.isEmpty()
                 && ownCells.size() < LhtrkZonesMod.maxCellsForLevel(ownZone.resolvedLevel()))
-                ? RegionGrid.getAdjacentExpansionCells(ownCells) : Set.of();
+                ? new LinkedHashSet<>(RegionGrid.getAdjacentExpansionCells(ownCells)) : Set.of();
 
         int ownCol = ownZone != null
                 ? (theme.lightBg() ? clampForLightBg(ZoneStyle.fromId(ownZone.style).colorRgb) : ZoneStyle.fromId(ownZone.style).colorRgb)

@@ -40,7 +40,7 @@ class RegionGridTest {
     @Test
     void adjacentExpansionCellsCoverFourSidesOfSingleCellAndSixSidesOfDomino() {
         RegionGrid.GridCell a = new RegionGrid.GridCell(0, 0);
-        Set<RegionGrid.GridCell> singleAdj = RegionGrid.getAdjacentExpansionCells(List.of(a));
+        List<RegionGrid.GridCell> singleAdj = RegionGrid.getAdjacentExpansionCells(List.of(a));
         assertEquals(4, singleAdj.size());
         assertTrue(singleAdj.contains(new RegionGrid.GridCell(1, 0)));
         assertTrue(singleAdj.contains(new RegionGrid.GridCell(-1, 0)));
@@ -48,7 +48,7 @@ class RegionGridTest {
         assertTrue(singleAdj.contains(new RegionGrid.GridCell(0, -1)));
 
         RegionGrid.GridCell b = new RegionGrid.GridCell(1, 0);
-        Set<RegionGrid.GridCell> dominoAdj = RegionGrid.getAdjacentExpansionCells(List.of(a, b));
+        List<RegionGrid.GridCell> dominoAdj = RegionGrid.getAdjacentExpansionCells(List.of(a, b));
         assertEquals(6, dominoAdj.size());
         assertFalse(dominoAdj.contains(a));
         assertFalse(dominoAdj.contains(b));

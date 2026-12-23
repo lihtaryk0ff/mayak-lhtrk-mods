@@ -45,9 +45,12 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -2166,6 +2169,11 @@ public class LhtrkZonesMod implements ModInitializer {
 
     static int renewOwnZoneDirect(ServerPlayer owner) {
         return renewOwnZoneOrSub(owner, null);
+    }
+
+    private static String sanitizeName(String raw) {
+        if (raw == null) return "";
+        return LhtrkText.stripPua(raw).replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
     }
 
     private static String sanitizeOptionalText(String raw, int maxLen) {
