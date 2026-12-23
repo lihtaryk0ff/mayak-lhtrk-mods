@@ -57,6 +57,11 @@ public enum ZoneStyle {
         return MEDIEVAL;
     }
 
+    public static final List<ZoneStyle> CORE_10 = List.of(
+            MEDIEVAL, FANTASY, MODERN, EASTERN, NORDIC,
+            STEAMPUNK, GOTHIC, NATURE, NAUTICAL, CITY
+    );
+
     public static List<String> ids() {
         return Arrays.stream(values()).map(s -> s.id).toList();
     }
