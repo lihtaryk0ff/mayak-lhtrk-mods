@@ -683,17 +683,17 @@ public final class ProfileDialog {
                 }
                 openAccentPicker(viewer, target, page);
             }
-            case "rp_bio" -> openRpBioDialog(viewer, target);
+            case "rp_bio" -> openRpBioDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             case "rp_bio_edit" -> {
                 if (isOwner) openEditRpBioDialog(viewer, target);
             }
             case "rp_bio_save" -> {
                 if (!isOwner) return;
-                target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 800);
+                target.rpBio = sanitizeMultiline(tag.getStringOr("rp_bio", ""), 3000);
                 lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), !target.rpBio.isBlank());
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію оновлено!").withColor(0xEF7FAA));
-                openRpBioDialog(viewer, target);
+                openRpBioDialog(viewer, target, 0);
             }
             case "rp_bio_reset" -> {
                 if (!isOwner) return;
@@ -701,7 +701,7 @@ public final class ProfileDialog {
                 lhtrk_sndct.access.ProxyBridge.setCustomBio(viewer.getUUID(), false);
                 ProfileStorage.save(target);
                 viewer.sendSystemMessage(Component.literal("✦ Біографію скинуто до стандартної історії.").withColor(0xEF7FAA));
-                openRpBioDialog(viewer, target);
+                openRpBioDialog(viewer, target, 0);
             }
             case "wall" -> openWallDialog(viewer, target, Math.max(0, tag.getIntOr("page", 0)));
             case "wall_write" -> {
@@ -1122,8 +1122,9 @@ public final class ProfileDialog {
         }
         rows[18] = twoColLineRightCentered(LEFT_PAD, leftStatus, rightLine18);
 
-        // Line 19: Left Role Badge
-        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role))
+        // Line 19: Left Role Badge (green diamond \u2736 when player wrote custom biography, matching TAB)
+        boolean hasCustomBio = data.rpBio != null && !data.rpBio.isBlank();
+        MutableComponent leftRole = iconPrefix(roleIcon(data.stats.role, hasCustomBio))
                 .append(styledText(" " + roleText(data.stats.role), theme, roleColor(data.stats.role, theme), false, false));
         rows[19] = twoColLine(LEFT_PAD, leftRole, RIGHT_HDR_X, null);
 
@@ -1204,10 +1205,10 @@ public final class ProfileDialog {
         if (regionInfo != null && regionInfo.zoneName() != null && !regionInfo.zoneName().isBlank()
                 && regionInfo.coopName() != null && !regionInfo.coopName().isBlank()) {
             int coopColor = theme.lightBg() ? 0x7E22CE : 0xC77DFF;
-            leftLine23 = noShadowShift(1)
+            leftLine23 = noShadowShift(3)
                     .append(styledText("◈", theme, coopColor, false, false))
-                    .append(noShadowShift(2))
-                    .append(styledText(" " + trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
+                    .append(noShadowShift(7))
+                    .append(styledText(trimToPixels(regionInfo.coopName(), 106, false), theme, coopColor, false, false));
         }
         rows[23] = twoColLine(LEFT_PAD, leftLine23, RIGHT_NOTE_X, wallTop[0]);
 
@@ -1767,26 +1768,35 @@ public final class ProfileDialog {
 
     // ==================== THEMED SUB-MENUS ====================
 
-    private static void openRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data) {
+    private static void openRpBioDialog(ServerPlayer viewer, ProfileStorage.ProfileData data, int page) {
         ThemeSpec theme = themeOf(data);
         String accSpec = data.accentColor != null ? data.accentColor : "#EF7FAA";
         boolean isOwner = viewer.getUUID().toString().equals(data.uuid);
         boolean usingDefault = (data.rpBio == null || data.rpBio.isBlank());
         String text = usingDefault ? DEFAULT_RP_BIO : data.rpBio;
 
-        // Full-page 380x234 Bio Card (27 lines -> pushes button cleanly down to the bottom of the window!)
-        List<String> wrapped = wrapByPixels(text, 348, 19);
+        // Full-page 380x234 Bio Card with pagination (21 lines per page -> fills the card cleanly with zero clipped lines!)
+        final int linesPerPage = 21;
+        List<String> wrapped = wrapByPixels(text, 344, 1500);
+        int totalPages = Math.max(1, (wrapped.size() + linesPerPage - 1) / linesPerPage);
+        int safePage = Math.min(Math.max(0, page), totalPages - 1);
+        int startLine = safePage * linesPerPage;
+        int endLine = Math.min(wrapped.size(), startLine + linesPerPage);
+
         MutableComponent[] rows = new MutableComponent[28];
         rows[0] = fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW());
-        rows[1] = subCardLine(10, iconPrefix(ICON_HDR_RPBIO).append(headerText(" Історія мандрівника", theme, accSpec)));
+        MutableComponent hdrComp = iconPrefix(ICON_HDR_RPBIO).append(headerText(" Історія мандрівника", theme, accSpec));
+        if (totalPages > 1) {
+            hdrComp.append(styledText("  (" + (safePage + 1) + "/" + totalPages + ")", theme, theme.secondaryText(), false, false));
+        }
+        rows[1] = subCardLine(10, hdrComp);
         rows[2] = blankGridLine();
 
         int lineIdx = 3;
-        for (String line : wrapped) {
-            if (lineIdx >= 24) break;
-            rows[lineIdx++] = subCardLine(14, styledText(line, theme, theme.primaryText(), false, usingDefault));
+        for (int i = startLine; i < endLine && lineIdx < 24; i++) {
+            rows[lineIdx++] = subCardLine(14, styledText(wrapped.get(i), theme, theme.primaryText(), false, usingDefault));
         }
-        if (usingDefault && lineIdx < 24) {
+        if (usingDefault && safePage == totalPages - 1 && lineIdx < 24) {
             rows[lineIdx++] = blankGridLine();
             String hint = isOwner
                     ? "Це стандартна історія — ти можеш змінити її кнопкою внизу."
@@ -1806,6 +1816,16 @@ public final class ProfileDialog {
         }
 
         List<ActionButton> actions = new ArrayList<>();
+        if (safePage > 0) {
+            CompoundTag prevTag = targetTag(data.uuid);
+            prevTag.putInt("page", safePage - 1);
+            actions.add(styledBtn189(theme, ICON_PREV, "Попередня (" + safePage + "/" + totalPages + ")", theme.btnTextPrimary(), "rp_bio", prevTag));
+        }
+        if (safePage < totalPages - 1) {
+            CompoundTag nextTag = targetTag(data.uuid);
+            nextTag.putInt("page", safePage + 1);
+            actions.add(styledBtn189(theme, ICON_NEXT, "Наступна (" + (safePage + 2) + "/" + totalPages + ")", theme.btnTextPrimary(), "rp_bio", nextTag));
+        }
         if (isOwner) {
             actions.add(styledBtn189(theme, ICON_PEN, "Редагувати біографію", theme.btnTextPrimary(), "rp_bio_edit", targetTag(data.uuid)));
         }
@@ -1819,10 +1839,10 @@ public final class ProfileDialog {
         ThemeSpec theme = themeOf(data);
         int hdrAccent = headerAccentOf(data, theme);
         String current = (data.rpBio != null && !data.rpBio.isBlank()) ? data.rpBio : DEFAULT_RP_BIO;
-        if (current.length() > 800) current = current.substring(0, 800);
+        if (current.length() > 3000) current = current.substring(0, 3000);
 
         List<MutableComponent> guide = new ArrayList<>();
-        for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 800 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
+        for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 3000 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
             guide.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
         }
         MutableComponent bodyComp = Component.empty();
@@ -1837,8 +1857,8 @@ public final class ProfileDialog {
                         headerText("Біографія", theme, hdrAccent),
                         true,
                         current,
-                        800,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(7), Optional.of(124)))
+                        3000,
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(114)))
                 ))
         );
         List<ActionButton> actions = List.of(
@@ -2241,7 +2261,7 @@ public final class ProfileDialog {
                         true,
                         "",
                         160,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(3), Optional.of(60)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(60)))
                 ))
         );
         List<ActionButton> actions = List.of(
@@ -2288,7 +2308,7 @@ public final class ProfileDialog {
                         true,
                         currentBio,
                         300,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(5), Optional.of(88)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(84)))
                 )),
                 new Input("avatar_url", new TextInput(
                         348,
@@ -2986,7 +3006,7 @@ public final class ProfileDialog {
                         true,
                         "",
                         180,
-                        Optional.of(new TextInput.MultilineOptions(Optional.of(3), Optional.of(58)))
+                        Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(58)))
                 ))
         );
         CompoundTag sendTag = targetTag(me.uuid);
@@ -3537,11 +3557,11 @@ public final class ProfileDialog {
         return val.matches("grad:#[0-9A-Fa-f]{6}-#[0-9A-Fa-f]{6}");
     }
 
-    private static String roleIcon(String role) {
+    private static String roleIcon(String role, boolean hasCustomBio) {
         return switch (role) {
             case "moder" -> "\u2756";
             case "media" -> "\u25B6";
-            case "player" -> "\u2726";
+            case "player" -> hasCustomBio ? "\u2736" : "\u2726";
             default -> "\u25C7";
         };
     }
