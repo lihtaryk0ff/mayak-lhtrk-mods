@@ -23,12 +23,26 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Leaderless cooperative system (/coop):
- * - Up to maxMembers (default 4) players, 1 coop per player, NO leader.
- * - 2-player creation via /coop invite + /coop accept.
- * - Adding 3rd/4th member or /coop kick requires unanimous vote among existing members (24h TTL).
- * - Leave / kick applies configurable cooldown (default 7 days).
- * - New players (< newbieMinDays since first join) cannot join a coop whose max zone level > 1.
+ * Leaderless cooperative system ({@code /coop}, {@code /кооп}) owned by {@code lhtrk-zones}.
+ *
+ * <p><b>Data file owned:</b> {@code config/lhtrk_coops.json} (written atomically via {@link LhtrkJson}).
+ *
+ * <p><b>Key invariants &amp; anti-abuse rules:</b>
+ * <ul>
+ *   <li><b>Leaderless &amp; 1 coop per player:</b> Up to {@code maxMembers} (default 4) equal
+ *       members; no leader role exists. Disbands automatically if membership drops to &le; 1.</li>
+ *   <li><b>2-player creation vs. unanimous voting:</b> Creating a new 2-player coop uses a direct
+ *       in-memory {@link PendingInvite} ({@code /coop invite} &rarr; {@code /coop accept}).
+ *       Adding a 3rd/4th member or kicking a member ({@code /coop kick}) requires a 100% unanimous
+ *       {@link CoopVote} among all eligible members within {@code voteHours} (default 24 h);
+ *       any single {@code no} vote immediately cancels the proposal.</li>
+ *   <li><b>7-day anti-abuse cooldowns:</b> Leaving or being kicked applies a configurable
+ *       {@code leaveCooldownDays} (default 7 days) join cooldown in {@code leaveCooldowns}.
+ *       New players (&lt; {@code newbieMinDays}, default 7 days since {@code firstSeenMs}) cannot
+ *       join a cooperative whose effective max zone level exceeds Level 1.</li>
+ * </ul>
+ *
+ * <p>All state-mutating and query methods are {@code synchronized} on this manager instance.
  */
 public final class CoopManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("lhtrk_zones_coop");
@@ -36,12 +50,14 @@ public final class CoopManager {
     private static final long DAY_MS = 86_400_000L;
     private static final long HOUR_MS = 3_600_000L;
 
+    /** Persisted root state serialized to {@code config/lhtrk_coops.json}. */
     public static class CoopsState {
         public List<CoopEntry> coops = new ArrayList<>();
         public Map<String, Long> leaveCooldowns = new HashMap<>(); // uuid -> expiresAtMs
         public Map<String, Long> firstSeenMs = new HashMap<>();    // uuid -> first join timestamp
     }
 
+    /** Single cooperative record with equal-rights members and active unanimous votes. */
     public static class CoopEntry {
         public String id;
         public String name;
@@ -62,6 +78,7 @@ public final class CoopManager {
         }
     }
 
+    /** Active unanimous {@code INVITE} or {@code KICK} proposal with a 24 h default TTL. */
     public static class CoopVote {
         public String id;
         public String type; // "INVITE" or "KICK"
@@ -74,6 +91,7 @@ public final class CoopManager {
         public Set<String> noVotes = new HashSet<>();
     }
 
+    /** In-memory pending invite awaiting {@code /coop accept} from the target player. */
     public static class PendingInvite {
         public String coopId; // null if creating a new 2-player coop
         public String coopName;
@@ -211,6 +229,11 @@ public final class CoopManager {
         return changed;
     }
 
+    /**
+     * Initiates a direct 2-player invite (when inviter has no coop) or starts a unanimous
+     * {@code INVITE} vote (when inviter is already in a coop), enforcing member cap, 7-day
+     * leave cooldowns, and the 7-day newbie guard for coops with Level 2+ zones.
+     */
     public synchronized ActionResult invite(
             UUID inviterUuid, String inviterName,
             UUID targetUuid, String targetName,
@@ -286,6 +309,10 @@ public final class CoopManager {
                 existing, vote, null);
     }
 
+    /**
+     * Starts a unanimous {@code KICK} vote against an existing coop member (requires 3+ members;
+     * 2-member coops should use {@link #leave} instead).
+     */
     public synchronized ActionResult startKickVote(
             UUID initiatorUuid, String targetNameOrUuid, int voteHours, long nowMs
     ) {
@@ -325,6 +352,11 @@ public final class CoopManager {
                 coop, vote, null);
     }
 
+    /**
+     * Records a {@code yes}/{@code no} vote on the first eligible active vote. Any {@code no}
+     * immediately rejects the vote; reaching 100% {@code yes} either sends the {@link PendingInvite}
+     * or executes the kick (applying the 7-day leave cooldown and disbanding if &le; 1 remains).
+     */
     public synchronized ActionResult castVote(
             UUID voterUuid, boolean approve, int maxMembers, int leaveCooldownDays, int voteHours, long nowMs
     ) {
@@ -402,6 +434,10 @@ public final class CoopManager {
         }
     }
 
+    /**
+     * Accepts a pending cooperative invite, re-validating cooldowns, newbie protection, and
+     * capacity before creating a new 2-player coop or appending to an existing one.
+     */
     public synchronized ActionResult acceptInvite(
             UUID targetUuid, String targetName, int maxMembers, int newbieMinDays,
             int coopMaxZoneLevel, long nowMs
@@ -462,6 +498,10 @@ public final class CoopManager {
         return ActionResult.ok("✦ Ти приєднався до кооперативу «" + coop.name + "» (" + coop.memberUuids.size() + "/" + maxMembers + ")!", coop);
     }
 
+    /**
+     * Removes {@code playerUuid} from their coop, applies {@code leaveCooldownDays} (default 7 d),
+     * cancels any pending kick votes targeting them, and disbands the coop if &le; 1 member remains.
+     */
     public synchronized ActionResult leave(UUID playerUuid, int leaveCooldownDays, long nowMs) {
         cleanupExpired(nowMs);
         CoopEntry coop = findByMember(playerUuid);

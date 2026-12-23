@@ -14,6 +14,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
+/**
+ * Prevents pistons from pushing blocks into, out of, or destroying blocks inside protected portal zones.
+ *
+ * <p><b>Why it exists:</b> Pistons placed outside a portal's {@code protectRadius} could otherwise
+ * push blocks into the portal volume or pull/break the portal frame without triggering player
+ * block-break callbacks.
+ *
+ * <p><b>Target method:</b> {@code PistonStructureResolver#resolve()} at {@code RETURN}.
+ *
+ * <p><b>Invariant protected:</b> Any piston movement whose resolved {@code toPush} blocks, their
+ * pushed destinations ({@code pos.relative(pushDirection)}), or {@code toDestroy} blocks intersect
+ * {@link LhtrkPortalsMod#isProtectedBlock} fails resolution ({@code false}).
+ */
 @Mixin(PistonStructureResolver.class)
 public abstract class PistonStructureResolverMixin {
     @Shadow @Final private Level level;
@@ -21,6 +34,10 @@ public abstract class PistonStructureResolverMixin {
     @Shadow @Final private List<BlockPos> toPush;
     @Shadow @Final private List<BlockPos> toDestroy;
 
+    /**
+     * Overrides a successful piston resolution to {@code false} if any affected block or
+     * destination position lies inside a protected portal zone.
+     */
     @Inject(method = "resolve", at = @At("RETURN"), cancellable = true)
     private void lhtrk$protectPortalsFromPistons(CallbackInfoReturnable<Boolean> cir) {
         if (!cir.getReturnValue()) return;

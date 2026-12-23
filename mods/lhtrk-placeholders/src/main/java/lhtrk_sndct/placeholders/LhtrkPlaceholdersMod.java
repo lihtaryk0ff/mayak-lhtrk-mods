@@ -27,6 +27,40 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+/**
+ * Registers all {@code lhtrk:*} server placeholders (via Patbox Placeholder API) for StyledChat,
+ * StyledPlayerList (TAB), and HUD overlays, and initializes {@link CrossServerTabManager}.
+ *
+ * <p><b>Config/Data files owned:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_placeholders.json} — role badges, role hover labels, AFK/test badges,
+ *       world names/icons, and playtime unit labels.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@code lhtrk-core} ({@link LhtrkJson}), {@code lhtrk-access}
+ *       ({@link LhtrkAccessMod}, {@link MediaStreamTracker}, {@link ProxyBridge}), and
+ *       {@code lhtrk-afk} ({@link LhtrkAfkMod}).</li>
+ *   <li>Optionally reflects into {@code lhtrk_sndct.admin.TestModeManager#isInTestMode} for
+ *       {@code lhtrk:test_badge} and red test-mode TAB nicknames.</li>
+ *   <li>Called by {@code lhtrk-admin} ({@link #reloadConfig}) and {@link CrossServerTabManager}
+ *       ({@link #getConfig()}, {@link #getCachedAdvancements}, {@link #isInTestModePublic}).</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>Registered placeholders: {@code lhtrk:playtime_ua}, {@code lhtrk:sub_badge},
+ *       {@code lhtrk:role_hover}, {@code lhtrk:world_ua}, {@code lhtrk:world_icon},
+ *       {@code lhtrk:advancements}, {@code lhtrk:afk_badge}, {@code lhtrk:test_badge},
+ *       {@code lhtrk:tab_name}, {@code lhtrk:tab_advancements}, {@code lhtrk:advancements_badge},
+ *       {@code lhtrk:total_online}, and {@code lhtrk:online_players}.</li>
+ *   <li>Playtime combines local ticks with cross-server ticks cached in {@link ProxyBridge}
+ *       (Survival + Creative).</li>
+ *   <li>Badge/icon components intentionally use pure white ({@code 0xFFFFFF}) so custom resource-pack
+ *       glyph textures are not tinted by Minecraft's font renderer.</li>
+ * </ul>
+ */
 public class LhtrkPlaceholdersMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_placeholders";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -35,6 +69,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
     private static Path configPath;
     private static PlaceholdersConfig config = new PlaceholdersConfig();
 
+    /** Serializable configuration persisted to {@code config/lhtrk_placeholders.json}. */
     public static class PlaceholdersConfig {
         public String moderBadge = "❖";
         public String playerBadge = "✦";
@@ -71,6 +106,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             reloadConfig();
         });
 
+        // Combined cross-server playtime (local + peer server cached via ProxyBridge) in Ukrainian "X год Y хв".
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "playtime_ua"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
@@ -90,6 +126,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
             return PlaceholderResult.value(formatted);
         });
 
+        // Role/status prefix badge (white color preserves custom resource-pack icon colors; guest is gray).
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "sub_badge"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
@@ -191,6 +228,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
                     : PlaceholderResult.value(Component.empty());
         });
 
+        // StyledPlayerList nickname formatting with priority: AFK gray > TestMode red > Creative gold gradient > default.
         Placeholders.registerServer(Identifier.fromNamespaceAndPath("lhtrk", "tab_name"), (ctx, arg) -> {
             if (!(ctx.player() instanceof ServerPlayer player)) {
                 return PlaceholderResult.invalid("No player");
@@ -246,6 +284,7 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Placeholders завантажено!");
     }
 
+    /** Reloads {@code config/lhtrk_placeholders.json} from disk, or writes defaults if missing. */
     public static synchronized void reloadConfig() {
         if (configPath == null) return;
         if (!Files.exists(configPath)) {
@@ -266,13 +305,20 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         LhtrkJson.writeAtomic(configPath, config, GSON, LOGGER, "config/lhtrk_placeholders.json");
     }
 
+    // Cached reflection handle for optional lhtrk-admin TestModeManager dependency.
     private static volatile java.lang.reflect.Method testModeMethod;
     private static volatile boolean testModeLookupDone;
 
+    /** Returns the active in-memory {@link PlaceholdersConfig}. */
     public static PlaceholdersConfig getConfig() {
         return config;
     }
 
+    /**
+     * Builds the {@code [★ N]} advancement badge shown in TAB. On Creative, omits the badge when
+     * no positive synced Survival advancement count is available; on Survival, always shows {@code [★ N]}.
+     * Package-private for unit testing.
+     */
     static Component tabAdvancementsComponent(boolean creative, Integer syncedAdvancements, int localAdvancements) {
         if (creative) {
             int n = syncedAdvancements != null ? syncedAdvancements : 0;
@@ -301,12 +347,14 @@ public class LhtrkPlaceholdersMod implements ModInitializer {
         return tabAdvancementsComponent(creative, synced, local);
     }
 
+    /** Returns the cached completed-advancement count from {@link LhtrkAccessMod} (0 if server/player is null). */
     public static long getCachedAdvancements(ServerPlayer player) {
         if (player == null) return 0;
         MinecraftServer server = player.level().getServer();
         return server != null ? LhtrkAccessMod.getDoneAdvancementsCount(server, player) : 0;
     }
 
+    /** Public bridge to {@link #isInTestMode(ServerPlayer)} for {@link CrossServerTabManager}. */
     public static boolean isInTestModePublic(ServerPlayer player) {
         return isInTestMode(player);
     }

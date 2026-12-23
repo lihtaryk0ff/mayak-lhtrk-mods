@@ -36,7 +36,41 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Synchronizes cross-server TAB list entries ("ghost" players from peer backend servers) and
+ * dimension-based TAB sort ordering across the Mayak proxy network (Survival + Creative).
+ *
+ * <p><b>Config/Data files owned:</b> None directly; reads icons/badges from
+ * {@link LhtrkPlaceholdersMod#getConfig()} and exchanges snapshots via {@link ProxyBridge}.
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Initialized by {@link LhtrkPlaceholdersMod#onInitialize()}.</li>
+ *   <li>Depends on {@code lhtrk-access} ({@link LhtrkAccessMod}, {@link MediaStreamTracker},
+ *       {@link ProxyBridge}), {@code lhtrk-afk} ({@link LhtrkAfkMod}), and this module's mixins
+ *       ({@link PlayerInfoUpdatePacketAccessor}, {@code ServerPlayerTabOrderMixin}).</li>
+ *   <li>Called by {@link LhtrkPlaceholdersMod} ({@link #formatCreativeNick}) and
+ *       {@code ServerPlayerTabOrderMixin} ({@link #computeListOrder}).</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>TAB ordering:</b> Higher {@code listOrder} appears first in vanilla TAB:
+ *       Mayak (500) &gt; Overworld (400) &gt; Nether (300) &gt; End (200) &gt; Other (150) &gt; Creative (100).</li>
+ *   <li><b>Ghost deduplication on server switch:</b> When a player joins this server, any stale
+ *       remote ghost with their UUID is immediately removed (including its {@code ■SPL_OBJ} score)
+ *       so the client never sees duplicate TAB rows.</li>
+ *   <li><b>Diff-based packet sync:</b> Ghost {@code ClientboundPlayerInfoUpdatePacket} updates are
+ *       only resent when {@link #ghostStateHash} changes (with ping bucketed to 50 ms steps to avoid
+ *       churn), while {@code ■SPL_OBJ} right-column score packets are always re-sent so StyledPlayerList
+ *       creating the objective after JOIN cannot wipe them.</li>
+ *   <li><b>Skin &amp; display fidelity:</b> Ghost entries carry the remote player's signed
+ *       {@code textures} property and mirror local StyledPlayerList formatting (world icon, role/AFK/test
+ *       badges, gradient or status-colored nickname, and {@code [★ N]} right-column score).</li>
+ * </ul>
+ */
 public final class CrossServerTabManager {
+    // TAB sort priorities (higher value sorts closer to the top of the player list)
     public static final int ORDER_MAYAK = 500;
     public static final int ORDER_OVERWORLD = 400;
     public static final int ORDER_NETHER = 300;
@@ -44,12 +78,15 @@ public final class CrossServerTabManager {
     public static final int ORDER_OTHER = 150;
     public static final int ORDER_CREATIVE = 100;
 
+    // Per-player and per-viewer tracking caches (cleared on SERVER_STARTING and player DISCONNECT)
     private static final Map<UUID, Integer> LAST_LOCAL_ORDER = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> VIEWER_GHOSTS = new ConcurrentHashMap<>();
     private static final Map<UUID, Map<UUID, Integer>> VIEWER_GHOST_HASHES = new ConcurrentHashMap<>();
     private static final Map<UUID, Map<UUID, String>> VIEWER_GHOST_NAMES = new ConcurrentHashMap<>();
+    /** StyledPlayerList's internal right-column TAB scoreboard objective name ("■SPL_OBJ"). */
     private static final String SPL_OBJECTIVE_NAME = "\u25A0SPL_OBJ";
 
+    // Actions required when first introducing a remote ghost to a viewer's TAB list
     private static final EnumSet<ClientboundPlayerInfoUpdatePacket.Action> GHOST_ADD_ACTIONS = EnumSet.of(
             ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER,
             ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE,
@@ -60,6 +97,7 @@ public final class CrossServerTabManager {
             ClientboundPlayerInfoUpdatePacket.Action.UPDATE_HAT
     );
 
+    // Lighter action set for updating an already-added ghost without re-sending GameProfile/skin
     private static final EnumSet<ClientboundPlayerInfoUpdatePacket.Action> GHOST_UPDATE_ACTIONS = EnumSet.of(
             ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LISTED,
             ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LATENCY,
@@ -67,6 +105,7 @@ public final class CrossServerTabManager {
             ClientboundPlayerInfoUpdatePacket.Action.UPDATE_LIST_ORDER
     );
 
+    /** Registers lifecycle, connection, and 2-second (40-tick) sync hooks for cross-server TAB state. */
     public static void init() {
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LAST_LOCAL_ORDER.clear();
@@ -161,6 +200,7 @@ public final class CrossServerTabManager {
         });
     }
 
+    /** Computes the TAB {@code listOrder} for a local player (Creative always sorts at {@link #ORDER_CREATIVE}). */
     public static int computeListOrder(ServerPlayer player) {
         if (player == null) return ORDER_OTHER;
         if (LhtrkAccessMod.isCreativeServerMode()) {
@@ -170,6 +210,7 @@ public final class CrossServerTabManager {
         return computeListOrderByDim(dim);
     }
 
+    /** Maps a dimension identifier (or {@code "creative"}) to its TAB sort priority. */
     public static int computeListOrderByDim(String dim) {
         if (dim == null) return ORDER_OTHER;
         return switch (dim) {
@@ -182,11 +223,13 @@ public final class CrossServerTabManager {
         };
     }
 
+    /** Formats a Creative player's nickname with a warm gold-to-amber horizontal gradient. */
     public static Component formatCreativeNick(String name) {
         // Distinct warm gold -> amber gradient (#FFE66D -> #FF9F1C) so Creative players stand out cleanly in TAB
         return formatGradientNick(name, 0xFFE66D, 0xFF9F1C);
     }
 
+    /** Linearly interpolates RGB color per character across {@code name} from {@code startRgb} to {@code endRgb}. */
     private static Component formatGradientNick(String name, int startRgb, int endRgb) {
         if (name == null || name.isEmpty()) return Component.empty();
         int r1 = (startRgb >> 16) & 0xFF, g1 = (startRgb >> 8) & 0xFF, b1 = startRgb & 0xFF;
@@ -204,6 +247,11 @@ public final class CrossServerTabManager {
         return out;
     }
 
+    /**
+     * Serializes all currently online local players into {@link ProxyBridge.RemotePlayerInfo} records
+     * for broadcast over the proxy bridge (including role code, AFK/test flags, playtime, advancements,
+     * and signed skin textures).
+     */
     private static List<ProxyBridge.RemotePlayerInfo> buildLocalSnapshot(List<ServerPlayer> players) {
         boolean isCreative = LhtrkAccessMod.isCreativeServerMode();
         String selfServer = LhtrkAccessMod.getProxyServerName();
@@ -251,6 +299,10 @@ public final class CrossServerTabManager {
         return list;
     }
 
+    /**
+     * Computes a change-detection hash for a remote ghost's TAB appearance.
+     * Package-private for unit testing.
+     */
     static int ghostStateHash(ProxyBridge.RemotePlayerInfo rp) {
         if (rp == null) return 0;
         // Ping bucketed to 50ms steps: latency jitter alone must not resend UPDATE packets every sync.
@@ -258,11 +310,23 @@ public final class CrossServerTabManager {
                 rp.advancements, rp.hasCustomBio, Math.max(0, rp.ping) / 50);
     }
 
+    /**
+     * Reconciles the set of remote ghost players displayed in {@code viewer}'s TAB list:
+     * <ol>
+     *   <li>Removes departed ghosts and resets their {@code ■SPL_OBJ} scoreboard entries.</li>
+     *   <li>Resolves each ghost's advancement count (payload → ProxyBridge cache → local
+     *       {@code bac_advancements} scoreboard fallback) and prepares a {@link FixedFormat} score
+     *       packet for {@code ■SPL_OBJ}.</li>
+     *   <li>Batches newly appearing ghosts into {@code GHOST_ADD_ACTIONS} and hash-changed ghosts
+     *       into {@code GHOST_UPDATE_ACTIONS} via {@link PlayerInfoUpdatePacketAccessor}.</li>
+     * </ol>
+     */
     private static void syncGhostsToViewer(ServerPlayer viewer, List<ProxyBridge.RemotePlayerInfo> remotePlayers) {
         Set<UUID> shown = VIEWER_GHOSTS.computeIfAbsent(viewer.getUUID(), k -> ConcurrentHashMap.newKeySet());
         Map<UUID, Integer> hashes = VIEWER_GHOST_HASHES.computeIfAbsent(viewer.getUUID(), k -> new ConcurrentHashMap<>());
         Map<UUID, String> names = VIEWER_GHOST_NAMES.computeIfAbsent(viewer.getUUID(), k -> new ConcurrentHashMap<>());
 
+        // Filter out invalid UUIDs and the viewer themselves (in case of brief overlap during server switch)
         Map<UUID, ProxyBridge.RemotePlayerInfo> currentMap = new HashMap<>();
         for (ProxyBridge.RemotePlayerInfo rp : remotePlayers) {
             UUID u = rp.parsedUuid();
@@ -334,6 +398,7 @@ public final class CrossServerTabManager {
                     java.util.Optional.of(new FixedFormat(rightText))
             ));
 
+            // Skip PlayerInfoUpdate if nothing visible changed (reduces packet spam on 2s sync cadence)
             int hash = ghostStateHash(rp);
             Integer previousHash = hashes.get(u);
             if (shown.contains(u) && previousHash != null && previousHash == hash) {
@@ -349,6 +414,7 @@ public final class CrossServerTabManager {
             }
         }
 
+        // Inject synthetic entries via PlayerInfoUpdatePacketAccessor since vanilla constructors require real ServerPlayers
         if (!newEntries.isEmpty()) {
             ClientboundPlayerInfoUpdatePacket pkt = new ClientboundPlayerInfoUpdatePacket(GHOST_ADD_ACTIONS, List.of());
             ((PlayerInfoUpdatePacketAccessor) pkt).lhtrk$setEntries(newEntries);
@@ -364,6 +430,7 @@ public final class CrossServerTabManager {
         }
     }
 
+    /** Constructs a synthetic TAB entry (GameProfile + skin + formatted display name + listOrder) for a remote ghost player. */
     private static ClientboundPlayerInfoUpdatePacket.Entry buildGhostEntry(UUID uuid, ProxyBridge.RemotePlayerInfo rp) {
         PropertyMap props = PropertyMap.EMPTY;
         if (rp.skinValue != null && !rp.skinValue.isEmpty()) {

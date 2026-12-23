@@ -45,6 +45,40 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Tracks player AFK (Away From Keyboard) state with anti-push input detection, orbiting visual
+ * particles, TAB name graying, and playtime/advancement pausing.
+ *
+ * <p><b>Config/Data files owned:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_afk.json} — timeout threshold, particle/TAB/playtime toggles, and
+ *       localized status messages.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@code lhtrk-core} ({@link LhtrkJson}) and {@code lhtrk-access}
+ *       ({@link LhtrkAccessMod#hasStaffAccess} for {@code /afk <target>}).</li>
+ *   <li>Queried by {@code lhtrk-night-skipper} (to exclude AFK players from sleep quorum),
+ *       {@code lhtrk-placeholders} ({@code lhtrk:afk_badge}, {@code lhtrk:tab_name}, and
+ *       {@code CrossServerTabManager} ghost snapshots), {@code lhtrk-profile} (to show AFK status
+ *       and report dialog activity via {@link #notifyActivity}), {@code lhtrk-admin} (config reload
+ *       via {@link #reloadConfig}), and this module's own mixins ({@code ServerPlayerMixin},
+ *       {@code PlayerAdvancementsMixin}).</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Anti-push activity detection:</b> position deltas alone (e.g. water streams, pistons,
+ *       minecarts, mob/player nudging) do NOT count as activity. Only explicit client movement
+ *       inputs ({@link ServerPlayer#getLastClientInput()}), camera rotation ({@code yRot}/{@code xRot}),
+ *       chat/commands, or block/item/entity interactions reset the AFK timer.</li>
+ *   <li>All per-player maps ({@code LAST_ACTIVITY_MS}, {@code LAST_POSES}, {@code AFK_PLAYERS})
+ *       are populated on join and cleaned up on disconnect to prevent memory leaks.</li>
+ *   <li>State transitions broadcast {@code UPDATE_DISPLAY_NAME} so TAB immediately reflects
+ *       the AFK badge and gray nickname.</li>
+ * </ul>
+ */
 public class LhtrkAfkMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_afk";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -55,6 +89,7 @@ public class LhtrkAfkMod implements ModInitializer {
     private static Path configPath;
     private static AfkConfig config = new AfkConfig();
 
+    /** Serializable configuration persisted to {@code config/lhtrk_afk.json}. */
     public static class AfkConfig {
         public int afkTimeoutSeconds = 300;
         public boolean showParticles = true;
@@ -66,10 +101,12 @@ public class LhtrkAfkMod implements ModInitializer {
         public String msgForceLeave = "✦ Гравця {player} виведено з режиму AFK.";
     }
 
+    // Per-player runtime state (server-thread only; cleaned up on DISCONNECT)
     private static final Map<UUID, Long> LAST_ACTIVITY_MS = new HashMap<>();
     private static final Map<UUID, PlayerPose> LAST_POSES = new HashMap<>();
     private static final Set<UUID> AFK_PLAYERS = new HashSet<>();
 
+    /** Snapshot of horizontal position and view angles; only yRot/xRot are used for activity checks. */
     private record PlayerPose(double x, double z, float yRot, float xRot) {}
 
     @Override
@@ -93,6 +130,8 @@ public class LhtrkAfkMod implements ModInitializer {
             AFK_PLAYERS.remove(uuid);
         });
 
+        // Register all intentional player interaction callbacks so mining, placing, fighting,
+        // or chatting immediately resets the AFK timer (even if the player hasn't moved).
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> markActive(sender));
         ServerMessageEvents.COMMAND_MESSAGE.register((message, source, params) -> {
             if (source.getEntity() instanceof ServerPlayer sp) {
@@ -130,6 +169,7 @@ public class LhtrkAfkMod implements ModInitializer {
             return InteractionResult.PASS;
         });
 
+        // /afk toggles self AFK; /afk <target> lets staff force-toggle another player's AFK state.
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
                 dispatcher.register(Commands.literal("afk")
                         .executes(ctx -> {
@@ -163,14 +203,20 @@ public class LhtrkAfkMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct AFK завантажено!");
     }
 
+    /** Returns {@code true} if {@code player} is currently marked AFK. */
     public static boolean isAfk(ServerPlayer player) {
         return AFK_PLAYERS.contains(player.getUUID());
     }
 
+    /** Returns the active in-memory {@link AfkConfig}. */
     public static AfkConfig getConfig() {
         return config;
     }
 
+    /**
+     * Reloads {@code config/lhtrk_afk.json} from disk, or writes defaults if missing.
+     * Invoked at server start and via {@code lhtrk-admin} reload commands.
+     */
     public static synchronized void reloadConfig() {
         if (configPath == null) return;
         if (!Files.exists(configPath)) {
@@ -191,6 +237,14 @@ public class LhtrkAfkMod implements ModInitializer {
         LhtrkJson.writeAtomic(configPath, config, GSON, LOGGER, "config/lhtrk_afk.json");
     }
 
+    /**
+     * Periodic tick handler:
+     * <ul>
+     *   <li>Every 5 ticks (0.25 s): polls client input and look rotation for every online player,
+     *       transitioning idle players into AFK once {@code afkTimeoutSeconds} elapses (floored at 10 s).</li>
+     *   <li>Every 4 ticks (0.20 s): renders the orbiting dust/end-rod indicator above AFK players.</li>
+     * </ul>
+     */
     private void onServerTick(MinecraftServer server) {
         int tickCount = server.getTickCount();
         long now = System.currentTimeMillis();
@@ -208,6 +262,9 @@ public class LhtrkAfkMod implements ModInitializer {
                 PlayerPose currentPose = capturePose(player);
                 PlayerPose prevPose = LAST_POSES.put(uuid, currentPose);
 
+                // Anti-push check: only intentional client key presses (WASD/jump/sneak) or
+                // camera rotation count as activity; external displacement (water, pistons, mobs)
+                // changes x/z without triggering either condition.
                 if (hasClientInput(player) || (prevPose != null && hasLooked(prevPose, currentPose))) {
                     markActive(player, now);
                 } else if (!AFK_PLAYERS.contains(uuid)) {
@@ -225,6 +282,10 @@ public class LhtrkAfkMod implements ModInitializer {
         }
     }
 
+    /**
+     * External hook for other modules (e.g. {@code lhtrk-profile} UI interactions) to signal
+     * that a player is actively interacting without moving or sending chat.
+     */
     public static void notifyActivity(ServerPlayer player) {
         if (player != null) {
             markActive(player);
@@ -242,6 +303,10 @@ public class LhtrkAfkMod implements ModInitializer {
         }
     }
 
+    /**
+     * Transitions {@code player} into or out of {@code AFK_PLAYERS}, notifies the player in chat,
+     * and broadcasts a TAB display-name refresh so all clients update the AFK badge/color immediately.
+     */
     private static void setAfkState(ServerPlayer player, boolean afk) {
         UUID uuid = player.getUUID();
         boolean changed = afk ? AFK_PLAYERS.add(uuid) : AFK_PLAYERS.remove(uuid);
@@ -266,6 +331,7 @@ public class LhtrkAfkMod implements ModInitializer {
         }
     }
 
+    /** Spawns two diametrically opposed orbiting dust particles above the player's head, plus a 1 Hz end-rod glint. */
     private static void spawnAfkParticles(ServerPlayer player, int tickCount) {
         ServerLevel level = player.level();
         double baseX = player.getX();
@@ -292,10 +358,12 @@ public class LhtrkAfkMod implements ModInitializer {
         return new PlayerPose(player.getX(), player.getZ(), player.getYRot(), player.getXRot());
     }
 
+    // 0.1-degree deadzone avoids false wakeups from floating-point rounding or minor packet jitter.
     private static boolean hasLooked(PlayerPose prev, PlayerPose curr) {
         return Math.abs(prev.yRot() - curr.yRot()) > 0.1F || Math.abs(prev.xRot() - curr.xRot()) > 0.1F;
     }
 
+    // Reads the latest ServerboundPlayerInputPacket state; unaffected by server-side velocity/pushing.
     private static boolean hasClientInput(ServerPlayer player) {
         Input input = player.getLastClientInput();
         return input.forward() || input.backward() || input.left() || input.right() || input.jump() || input.shift();

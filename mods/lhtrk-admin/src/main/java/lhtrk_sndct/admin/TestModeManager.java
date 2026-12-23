@@ -53,11 +53,60 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Isolated Creative test-mode sandbox for OP administrators ({@code /testmode}, {@code /tm}).
+ *
+ * <p><b>Purpose:</b> Lets an OP switch into Creative mode to test mechanics, inspect builds, or
+ * debug issues without contaminating their real Survival inventory, ender chest, XP, health,
+ * status effects, advancements, BlazeandCave ({@code bac_advancements}) scoreboard score, position,
+ * or any Survival containers they open while testing.
+ *
+ * <p><b>Owned data files (under {@code config/lhtrk_testmode/}):</b>
+ * <ul>
+ *   <li>{@code <uuid>.nbt} — compressed Survival state backup (existence marks active test mode
+ *       across server restarts).</li>
+ *   <li>{@code <uuid>_adv.json} — verbatim copy of the player's world advancement JSON.</li>
+ *   <li>{@code <uuid>_testinv.nbt} — persistent Creative test inventory restored on future
+ *       {@code /tm on} sessions.</li>
+ *   <li>{@code <uuid>_containers.nbt} — pre-interaction snapshots of every container opened during
+ *       the current test session.</li>
+ *   <li>{@code <uuid>_keep.flag} — persisted opt-out flag set by {@code /tm keep} / {@code /tm sandbox off}.</li>
+ * </ul>
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Initialized and commanded by {@link LhtrkAdminMod}; registered with
+ *       {@link LhtrkAccessMod#setTestModeCheck} so access-control bypasses know when a staff member
+ *       is in test mode.</li>
+ *   <li>Queried by {@code PlayerAdvancementsMixin} to block advancement awards during test mode,
+ *       and by {@link LhtrkAdminMod}'s {@code ALLOW_DAMAGE} listener for post-exit invulnerability.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Container sandbox:</b> By default, every {@link Container} (including both halves of a
+ *       double chest) interacted with during test mode is snapshotted once on first right-click
+ *       (full block entity NBT + {@link BlockState}) and rolled back verbatim on {@code /tm off}
+ *       unless {@code /tm keep} is enabled.</li>
+ *   <li><b>8-second post-exit invulnerability:</b> Exiting test mode resets fall distance and
+ *       grants {@link #POST_EXIT_INVULN_MS} (8,000 ms) of damage immunity so returning to a
+ *       hazardous Survival spot cannot kill the admin mid-transition.</li>
+ *   <li><b>Zero-spam advancement backup/restore:</b> Advancements are copied at the raw JSON file
+ *       level and reloaded silently via {@code PlayerAdvancements#reload} so neither entering nor
+ *       exiting triggers chat announcements or datapack rewards.</li>
+ *   <li><b>Visual indicator:</b> Active test-mode admins are placed on the red scoreboard team
+ *       {@code lhtrk_testmode} so other players can clearly see they are in test mode.</li>
+ * </ul>
+ */
 public final class TestModeManager {
+    /** Duration of damage immunity granted immediately after exiting test mode (8 seconds). */
     private static final long POST_EXIT_INVULN_MS = 8000L;
     private static final Map<UUID, Long> INVULNERABLE_UNTIL = new ConcurrentHashMap<>();
+    // Players who opted out of container rollback for the current test session (/tm keep).
     private static final Set<UUID> KEEP_CONTAINERS = ConcurrentHashMap.newKeySet();
+    // Active test-mode UUIDs, hydrated from disk on startup so state survives server restarts.
     private static final Set<UUID> ACTIVE_TEST_MODE = ConcurrentHashMap.newKeySet();
+    // Deduplication index of "dim:x,y,z" container keys already snapshotted this session.
     private static final Map<UUID, Set<String>> SNAPSHOTTED_CONTAINERS = new ConcurrentHashMap<>();
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
             EquipmentSlot.HEAD,
@@ -73,6 +122,10 @@ public final class TestModeManager {
     private TestModeManager() {
     }
 
+    /**
+     * Rehydrates active test-mode sessions and {@code keep} flags from {@code config/lhtrk_testmode/}
+     * and registers the container-snapshot and disconnect listeners once per JVM.
+     */
     public static void init(MinecraftServer server) {
         storeDir = server.getServerDirectory().resolve("config").resolve("lhtrk_testmode");
         ACTIVE_TEST_MODE.clear();
@@ -208,6 +261,10 @@ public final class TestModeManager {
         }
     }
 
+    /**
+     * Saves the admin's full Survival state, clears/loads their test inventory, resets advancements
+     * silently, switches to Creative mode, and marks them in {@link #ACTIVE_TEST_MODE}.
+     */
     private static int enterTestMode(ServerPlayer player, Logger logger) {
         try {
             Files.createDirectories(storeDir);
@@ -297,6 +354,11 @@ public final class TestModeManager {
         }
     }
 
+    /**
+     * Persists the current test inventory, rolls back any snapshotted Survival containers (unless
+     * {@code /tm keep} is active), restores advancements/inventory/vitals/position, and starts the
+     * 8-second post-exit invulnerability window.
+     */
     private static int exitTestMode(ServerPlayer player, Logger logger, boolean stayHere) {
         try {
             MinecraftServer server = player.level().getServer();
@@ -409,6 +471,10 @@ public final class TestModeManager {
         }
     }
 
+    /**
+     * Snapshots a container block entity (and its connected partner if it is a double chest) before
+     * the test-mode admin opens or modifies it.
+     */
     private static void snapshotContainerAt(ServerPlayer player, ServerLevel level, BlockPos pos) {
         BlockEntity be = level.getBlockEntity(pos);
         if (!(be instanceof Container)) {
@@ -480,6 +546,11 @@ public final class TestModeManager {
         }
     }
 
+    /**
+     * Restores all containers snapshotted during the test session. If a container block was broken
+     * and replaced with air, the saved {@link BlockState} and block entity NBT are both restored;
+     * if another block occupies the spot, rollback is skipped with a warning.
+     */
     private static synchronized int rollbackContainers(MinecraftServer server, ServerPlayer player, Logger logger) {
         Path file = containersPath(player);
         if (!Files.exists(file)) return 0;
@@ -559,6 +630,10 @@ public final class TestModeManager {
         }
     }
 
+    /**
+     * Returns {@code true} while {@code player} is inside the 8-second post-exit invulnerability
+     * window; lazily evicts expired entries.
+     */
     public static boolean isPostExitInvulnerable(ServerPlayer player) {
         Long until = INVULNERABLE_UNTIL.get(player.getUUID());
         if (until == null) return false;

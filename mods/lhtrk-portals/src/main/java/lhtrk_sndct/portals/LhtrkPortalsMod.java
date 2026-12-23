@@ -87,6 +87,51 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Custom AABB portal system supporting intra-server dimension portals and cross-server proxy
+ * transfers, complete with animated {@link Display.ItemDisplay} surfaces, charge-up progress bars,
+ * companion/entity teleportation, and grief protection.
+ *
+ * <p><b>Purpose:</b> Manages staff-defined portal volumes ({@code /portal}, {@code /pt}) that
+ * teleport players (along with mounts, vehicles, leashed mobs, and following pets) between
+ * dimensions or transfer players across Velocity/BungeeCord backend servers (e.g. Survival
+ * {@code mayak} &harr; {@code creative}), while protecting a configurable radius around each
+ * portal from block breaking, grief items, explosions, pistons, dispensers, fluids, and creepers.
+ *
+ * <p><b>Owned config file:</b> {@code config/lhtrk_portals.json} — localized messages, default
+ * charge delay, entity cooldown, and the list of {@link PortalEntry} definitions.
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Depends on {@link LhtrkAccessMod} for staff permissions, full-player checks, Creative
+ *       transfer gating ({@link LhtrkAccessMod#canTransferToCreative}), proxy transfers
+ *       ({@link LhtrkAccessMod#transferToProxyServer}), and Mayak spawn defaults.</li>
+ *   <li>Publishes charge-up progress bars and arrival messages to {@link ActionBarBus}
+ *       ({@link ActionBarBus#CH_PORTAL}) and protection alerts ({@link ActionBarBus#CH_ALERT}).</li>
+ *   <li>Reloaded by {@code lhtrk-admin}'s {@code /lhtrkreload} command via {@link #reloadConfig()}.</li>
+ *   <li>Backed by {@link PortalChunks} (chunk-span arithmetic) and mixins in
+ *       {@code lhtrk_sndct.portals.mixin} ({@code DispenserBlockMixin}, {@code FlowingFluidMixin},
+ *       {@code PistonStructureResolverMixin}, {@code ServerExplosionMixin}) calling
+ *       {@link #isProtectedBlock(Level, BlockPos)}.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Packet-free {@code setPosRaw} + deferred proxy transfer:</b> For cross-server portals
+ *       ({@code targetProxyServer != null}), {@link #executePlayerTeleport} moves the player's
+ *       server-side coordinates outside the portal box using {@code setPosRaw(...)} (without
+ *       emitting a clientbound teleport packet) so their saved return position on disk is safely
+ *       outside the trigger volume, then defers {@code LhtrkAccessMod.transferToProxyServer} to
+ *       {@code server.execute(...)} on the next tick so no portal tick packets race the proxy
+ *       switch.</li>
+ *   <li><b>All-chunks-loaded visual sync:</b> {@link #syncPortalVisualsDetailed} checks
+ *       {@link #allPortalChunksLoaded} (via {@link PortalChunks#chunkSpan}) before discarding and
+ *       respawning {@code ItemDisplay} surface tiles, preventing duplicated tiles on portals that
+ *       straddle chunk borders.</li>
+ *   <li><b>Join grace cooldown:</b> Returning players receive a 2-second {@link #TELEPORT_COOLDOWNS}
+ *       grace window on {@code JOIN} so rejoining near a portal never causes an immediate bounce.</li>
+ * </ul>
+ */
 public class LhtrkPortalsMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_portals";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -134,6 +179,11 @@ public class LhtrkPortalsMod implements ModInitializer {
         public List<PortalEntry> portals = new ArrayList<>();
     }
 
+    /**
+     * Per-portal configuration entry serialized to {@code config/lhtrk_portals.json}.
+     * Transient fields cache the derived {@link AABB}, {@link ResourceKey}, RGB color, and
+     * {@link DustParticleOptions} and must be invalidated whenever bounds, dimension, or color change.
+     */
     public static class PortalEntry {
         public String name;
         public String sourceDim;
@@ -406,6 +456,11 @@ public class LhtrkPortalsMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Portals завантажено!");
     }
 
+    /**
+     * Main portal tick handler: checks player intersections every 2 ticks (10 Hz) and spawns
+     * particles, syncs visual tiles, teleports non-player entities, and defuses nearby creepers
+     * every 4 ticks (5 Hz).
+     */
     private void onServerTick(MinecraftServer server) {
         if (config.portals.isEmpty()) return;
 
@@ -531,6 +586,10 @@ public class LhtrkPortalsMod implements ModInitializer {
         }
     }
 
+    /**
+     * Advances a player's portal charge-up timer, rendering an {@link ActionBarBus} progress bar
+     * (and optional Nausea effect for non-proxy portals) before calling {@link #executePlayerTeleport}.
+     */
     private static void handlePlayerPortalCharge(ServerLevel sourceLevel, ServerLevel targetLevel,
                                                  ServerPlayer player, PortalEntry portal, int tick, long now) {
         UUID uuid = player.getUUID();
@@ -594,6 +653,15 @@ public class LhtrkPortalsMod implements ModInitializer {
         executePlayerTeleport(sourceLevel, targetLevel, player, portal, now);
     }
 
+    /**
+     * Executes the completed portal transition.
+     *
+     * <p>For proxy portals, updates server-side coordinates outside the portal box via
+     * {@code setPosRaw} (packet-free so the client sees no pre-transfer snap) and schedules the
+     * Velocity/BungeeCord switch via {@code server.execute(...)} on the next tick.
+     * For local dimension portals, teleports the player (or their allowed mount/vehicle) along
+     * with nearby leashed mobs and non-sitting owned pets.
+     */
     private static void executePlayerTeleport(ServerLevel sourceLevel, ServerLevel targetLevel,
                                               ServerPlayer player, PortalEntry portal, long now) {
         UUID playerUuid = player.getUUID();
@@ -1054,6 +1122,10 @@ public class LhtrkPortalsMod implements ModInitializer {
                 || item instanceof EndCrystalItem;
     }
 
+    /**
+     * Returns {@code true} if {@code pos} falls within any portal's configured {@code protectRadius}
+     * in the same dimension. Queried by both Fabric block callbacks and the portal protection mixins.
+     */
     public static boolean isProtectedBlock(Level level, BlockPos pos) {
         if (level == null || pos == null) return false;
         String dim = level.dimension().identifier().toString();

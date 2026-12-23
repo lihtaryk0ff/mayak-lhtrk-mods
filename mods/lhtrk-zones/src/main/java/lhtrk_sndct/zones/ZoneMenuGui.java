@@ -11,12 +11,24 @@ import net.minecraft.world.item.Items;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Interactive 9&times;5 SGUI chest menu opened by {@code /zone create <name>} so players can
+ * configure a new Level 0 temporary zone before placing it on the map.
+ *
+ * <p>Allows choosing among all 14 {@link ZoneStyle} presets, toggling base openness
+ * ({@code private} / {@code open} / {@code proposals}), cycling optional {@link ZonePurpose}
+ * tags, previewing the 64&times;64 block border with red dust particles, and confirming creation
+ * via {@link LhtrkZonesMod#createZoneFromGui}.
+ */
 public final class ZoneMenuGui {
     private static final String[] BASE_TYPES = {"private", "open", "proposals"};
 
     private ZoneMenuGui() {
     }
 
+    /**
+     * Opens the zone-creation SGUI for {@code player} with a pre-validated {@code zoneName}.
+     */
     public static void openCreateMenu(ServerPlayer player, String zoneName) {
         final ZoneStyle[] selectedStyle = {ZoneStyle.MEDIEVAL};
         final int[] baseTypeIdx = {0}; // 0=private, 1=open, 2=proposals

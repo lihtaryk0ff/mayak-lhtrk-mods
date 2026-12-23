@@ -24,18 +24,50 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+/**
+ * Asynchronous live-stream status poller for Media-role players (Twitch and YouTube).
+ *
+ * <p><b>Purpose:</b> Periodically checks whether online Media players are currently live on their
+ * linked Twitch or YouTube channels, maintains an in-memory live status flag (used to render the
+ * live-media role icon in chat/TAB), and broadcasts a clickable announcement to all players when
+ * a stream starts.
+ *
+ * <p><b>Owned files:</b> None (reads channel handles from {@code media.json} and API settings from
+ * {@code config/lhtrk_access.json} via {@link LhtrkAccessMod}).
+ *
+ * <p><b>Cross-module callers/dependencies:</b>
+ * <ul>
+ *   <li>Invoked by {@link LhtrkAccessMod} on player join ({@link #checkOnJoin}), server tick
+ *       ({@link #tick}), and disconnect ({@link #onDisconnect}).</li>
+ *   <li>Queried via {@link #isStreaming(UUID)} by {@link LhtrkAccessMod#roleCode} and TAB/HUD
+ *       modules to switch a Media player's badge from idle media to live media.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li>All HTTP calls run on a single daemon background thread ({@code lhtrk-stream-checker})
+ *       with 6-second timeouts so network latency never stalls the server tick thread; chat
+ *       broadcasts are marshaled back via {@code server.execute(...)}.</li>
+ *   <li>Announcements are rate-limited per {@code (uuid, platform)} to {@link #REANNOUNCE_COOLDOWN_MS}
+ *       (30 minutes) so reconnects or brief API blips do not spam chat.</li>
+ *   <li>Twitch uses official Helix API with OAuth app tokens when client credentials are configured,
+ *       and falls back to Twitch's public web GraphQL endpoint otherwise.</li>
+ * </ul>
+ */
 public final class MediaStreamTracker {
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(6))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
+    // Single-threaded daemon executor serializes outbound HTTP checks and avoids thread sprawl.
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "lhtrk-stream-checker");
         t.setDaemon(true);
         return t;
     });
 
+    // Public Twitch web client ID used only as a fallback when Helix OAuth credentials are unset.
     private static final String TWITCH_WEB_CLIENT_ID = "kimne78kx3ncx6brgo4mv6wki5h1ko";
     private static final long REANNOUNCE_COOLDOWN_MS = 30L * 60L * 1000L;
 
@@ -50,6 +82,9 @@ public final class MediaStreamTracker {
     private MediaStreamTracker() {
     }
 
+    /**
+     * Periodic polling entry point; checks every online Media player once per configured interval.
+     */
     public static void tick(MinecraftServer server, LhtrkAccessMod.AccessConfig cfg, List<LhtrkAccessMod.SubscriberEntry> mediaList) {
         if (!cfg.streamCheckEnabled || mediaList.isEmpty()) return;
 
@@ -66,23 +101,37 @@ public final class MediaStreamTracker {
         }
     }
 
+    /**
+     * Triggers an immediate asynchronous stream check when a Media player joins or links a channel.
+     */
     public static void checkOnJoin(MinecraftServer server, ServerPlayer player, LhtrkAccessMod.AccessConfig cfg, LhtrkAccessMod.SubscriberEntry entry) {
         if (!cfg.streamCheckEnabled || entry == null) return;
         checkPlayerAsync(server, player.getUUID(), player.getName().getString(), entry.twitch, entry.youtube, cfg, true);
     }
 
+    /**
+     * Clears cached live flags when a player disconnects (announcement cooldowns are retained).
+     */
     public static void onDisconnect(UUID uuid) {
         LIVE_TWITCH.remove(uuid);
         LIVE_YOUTUBE.remove(uuid);
     }
 
+    /**
+     * Returns {@code true} if the player is currently detected as live on either Twitch or YouTube.
+     */
     public static boolean isStreaming(UUID uuid) {
         return Boolean.TRUE.equals(LIVE_TWITCH.get(uuid)) || Boolean.TRUE.equals(LIVE_YOUTUBE.get(uuid));
     }
 
+    // Strict allowlist patterns to prevent URL/GraphQL injection when normalizing user-supplied handles.
     private static final java.util.regex.Pattern VALID_TWITCH = java.util.regex.Pattern.compile("^[a-z0-9_]{1,32}$");
     private static final java.util.regex.Pattern VALID_YOUTUBE = java.util.regex.Pattern.compile("^(@[A-Za-z0-9._-]{1,64}|UC[A-Za-z0-9_-]{18,32})$");
 
+    /**
+     * Extracts and validates a lowercase Twitch login from a raw username or {@code twitch.tv} URL.
+     * Returns an empty string if the input is blank or fails validation.
+     */
     public static String normalizeTwitch(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
@@ -96,6 +145,10 @@ public final class MediaStreamTracker {
         return VALID_TWITCH.matcher(s).matches() ? s : "";
     }
 
+    /**
+     * Extracts and validates a YouTube {@code @handle} or {@code UC...} channel ID from raw input
+     * or a YouTube channel/live URL. Returns an empty string if invalid.
+     */
     public static String normalizeYouTube(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
@@ -190,6 +243,10 @@ public final class MediaStreamTracker {
         });
     }
 
+    /**
+     * Checks Twitch live status via Helix API (when app credentials are configured) with an
+     * automatic fallback to Twitch's public GraphQL endpoint.
+     */
     private static boolean isTwitchLive(String login, LhtrkAccessMod.AccessConfig cfg) {
         try {
             if (cfg.twitchClientId != null && !cfg.twitchClientId.isBlank()
@@ -274,6 +331,10 @@ public final class MediaStreamTracker {
         return "https://www.youtube.com/" + youtube + "/live";
     }
 
+    /**
+     * Checks YouTube live status by fetching the channel's {@code /live} page and looking for
+     * YouTube's embedded live-broadcast JSON markers.
+     */
     private static boolean isYouTubeLive(String url) {
         try {
             HttpRequest req = HttpRequest.newBuilder()

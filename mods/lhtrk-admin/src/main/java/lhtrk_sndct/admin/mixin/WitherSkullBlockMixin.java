@@ -18,9 +18,31 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+/**
+ * Prevents Wither Boss summoning inside the {@code mayak:mayak} hub dimension.
+ *
+ * <p><b>Why it exists:</b> A Wither spawned in the shared Mayak hub would cause massive griefing
+ * before entity-load cleanup could discard it. Intercepting both manual placement and dispenser
+ * placement stops the summon before soul sand / skulls are consumed or explosions occur.
+ *
+ * <p><b>Target methods:</b>
+ * <ul>
+ *   <li>{@code WitherSkullBlock#checkSpawn(Level, BlockPos, SkullBlockEntity)} at {@code HEAD} —
+ *       blocks player-placed Wither builds and notifies nearby players via {@link ActionBarBus}.</li>
+ *   <li>{@code WitherSkullBlock#canSpawnMob(Level, BlockPos, ItemStack)} at {@code HEAD} —
+ *       blocks dispenser-driven Wither summoning.</li>
+ * </ul>
+ *
+ * <p><b>Invariant protected:</b> No Wither Boss can be constructed on {@link LhtrkAccessMod#MAYAK_DIM}
+ * (complemented by {@code ENTITY_LOAD} Wither discard in {@link LhtrkAdminMod}).
+ */
 @Mixin(WitherSkullBlock.class)
 public abstract class WitherSkullBlockMixin {
 
+    /**
+     * Cancels manual Wither summon checks on Mayak and alerts players within 8 blocks if the
+     * skull was placed on a valid Wither base block.
+     */
     @Inject(method = "checkSpawn(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/entity/SkullBlockEntity;)V",
             at = @At("HEAD"), cancellable = true)
     private static void lhtrk$blockWitherOnMayak(Level level, BlockPos pos, SkullBlockEntity placedSkull, CallbackInfo ci) {
@@ -36,6 +58,9 @@ public abstract class WitherSkullBlockMixin {
         }
     }
 
+    /**
+     * Returns {@code false} from {@code canSpawnMob} on Mayak to block dispenser Wither summoning.
+     */
     @Inject(method = "canSpawnMob", at = @At("HEAD"), cancellable = true)
     private static void lhtrk$blockDispenserWitherOnMayak(Level level, BlockPos pos, ItemStack stack, CallbackInfoReturnable<Boolean> cir) {
         if (!level.isClientSide() && level.dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {

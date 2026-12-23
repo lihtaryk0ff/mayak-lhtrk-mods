@@ -27,6 +27,27 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Fabric entrypoint for the {@code lhtrk_profile} module.
+ *
+ * <p>Registers lifecycle hooks, join/disconnect listeners, and Brigadier commands for the
+ * server-side player profile system:
+ * <ul>
+ *   <li><b>Data owned (via {@link ProfileStorage}):</b> {@code config/lhtrk_profiles/<uuid>.json},
+ *       {@code config/lhtrk_profiles/<uuid>.rgb}, {@code config/lhtrk_profiles/index.json},
+ *       {@code config/lhtrk_profiles/dms/<uuidA>_<uuidB>.json}, and
+ *       {@code config/lhtrk_profile_badges.json}.</li>
+ *   <li><b>Commands:</b> {@code /профіль} / {@code /п} / {@code /profile} / {@code /p}
+ *       (with optional extended subcommands gated by {@code ProfileData.extendedCommands}),
+ *       standalone {@code /друзі} / {@code /friends}, {@code /вітрини}, {@code /пп} / {@code /повідомлення},
+ *       and staff-only {@code /badge} / {@code /бейдж}.</li>
+ *   <li><b>Cross-module integrations:</b> {@link LhtrkAccessMod} (role/staff checks & whitelist lookup),
+ *       {@link LhtrkAfkMod} (activity notification on DM send), and optional {@link ZonesBridge}
+ *       (used by {@link ProfileDialog}).</li>
+ *   <li><b>Rate limits:</b> 5 s cooldown on bio edits ({@code BIO_COOLDOWNS}) and 15 s cooldown
+ *       on custom avatar URL downloads ({@code AVATAR_COOLDOWNS}), cleared on disconnect.</li>
+ * </ul>
+ */
 public class LhtrkProfileMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_profile";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -133,6 +154,10 @@ public class LhtrkProfileMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
     }
 
+    /**
+     * Checks whether the command source has opted into extended profile CLI commands
+     * (toggled inside the Profile Settings dialog; console/non-player sources always pass).
+     */
     private static boolean hasExtendedCommands(CommandSourceStack src) {
         ServerPlayer sp = src.getPlayer();
         if (sp == null) return true;
@@ -140,6 +165,10 @@ public class LhtrkProfileMod implements ModInitializer {
         return d.extendedCommands;
     }
 
+    /**
+     * Builds the main {@code /профіль} / {@code /profile} Brigadier command tree including
+     * avatar, theme, bio, wall, showcases, friends, DM, staff moderation, and target lookup.
+     */
     private static LiteralArgumentBuilder<CommandSourceStack> buildProfileRootCommand(String rootLiteral) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(rootLiteral)
                 .executes(ctx -> {
@@ -410,6 +439,10 @@ public class LhtrkProfileMod implements ModInitializer {
         return root;
     }
 
+    /**
+     * Builds the {@code /пп} / {@code /повідомлення} / {@code dm} command tree for opening
+     * the DM inbox, opening a 1-on-1 chat dialog, or sending a direct message inline.
+     */
     private static LiteralArgumentBuilder<CommandSourceStack> buildDmCommand(String literal) {
         return Commands.literal(literal)
                 .executes(ctx -> {
@@ -455,6 +488,10 @@ public class LhtrkProfileMod implements ModInitializer {
                                 })));
     }
 
+    /**
+     * Builds the staff-only {@code /badge} / {@code /бейдж} command tree
+     * ({@code list}, {@code reload}, {@code give}, {@code take}).
+     */
     private static LiteralArgumentBuilder<CommandSourceStack> buildBadgeCommand(String literal) {
         return Commands.literal(literal)
                 .requires(LhtrkAccessMod::hasStaffAccess)
@@ -555,6 +592,10 @@ public class LhtrkProfileMod implements ModInitializer {
         return sorted;
     }
 
+    /**
+     * Resolves a player profile by username, checking online players first, then the local
+     * profile index, and finally provisioning a stub profile from {@link LhtrkAccessMod} whitelist data.
+     */
     private static ProfileStorage.ProfileData resolveTarget(MinecraftServer server, String name) {
         ServerPlayer online = server.getPlayerList().getPlayerByName(name);
         if (online != null) {

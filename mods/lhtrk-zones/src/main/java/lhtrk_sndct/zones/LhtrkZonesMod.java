@@ -50,6 +50,42 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Fabric entrypoint and core state manager for the {@code lhtrk_zones} module.
+ *
+ * <p><b>Data files owned:</b>
+ * <ul>
+ *   <li>{@code config/lhtrk_zones.json} &mdash; global zone settings, player/system regions
+ *       (rectangular or arbitrary polygons), expansion sub-slots, and infrastructure POIs.</li>
+ *   <li>{@code config/lhtrk_coops.json} &mdash; managed via {@link #COOP_MANAGER} ({@link CoopManager}).</li>
+ * </ul>
+ *
+ * <p><b>Cross-module APIs &amp; bridges:</b>
+ * <ul>
+ *   <li>Exposes read-only queries via {@link MayakZonesAPI} (consumed by {@code lhtrk-profile}'s
+ *       {@code ZonesBridge} and registered as the creative-access zone check in {@link LhtrkAccessMod}).</li>
+ *   <li>Sends throttled enter/leave ActionBar notifications via {@link ActionBarBus} (10 min cooldown).</li>
+ *   <li>Syncs all markers to BlueMap via optional {@link BlueMapBridge} when {@code bluemap} is loaded.</li>
+ * </ul>
+ *
+ * <p><b>Key invariants:</b>
+ * <ul>
+ *   <li><b>Levels 0..3:</b> Level 0 = temporary (14 d default, 0 expansion slots); Level 1 = permanent
+ *       (up to 3 slots); Level 2 = developed (up to 6 slots + unlocks a 2nd temporary zone &ge; 256 bl.
+ *       away); Level 3 = center (up to 12 slots, gold BlueMap outline).</li>
+ *   <li><b>Self-renew window:</b> Temporary zones and temporary sub-slots can be self-renewed
+ *       ({@code /zone renew}) at most {@code maxSelfRenews} (default 1) time for +{@code renewAddDays}
+ *       (7 d) when remaining time falls inside {@code [renewWindowMinDays, renewWindowMaxDays]} (0..5 d).
+ *       48-hour expiry reminders fire on join and every 5 minutes.</li>
+ *   <li><b>Grants:</b> Staff can issue timed Level 2/3 project grants ({@code /zone admin grant})
+ *       with {@code isGrant=true} and {@code permanent=false} until promoted.</li>
+ *   <li><b>Non-conflicting grey buffers:</b> {@code bufferBlocksConflict} defaults to {@code false},
+ *       meaning grey 32&times;32 outer-ring expansion slots may visually overlap neighboring buffers
+ *       and only actual occupied zone/sub-slot footprints block placement.</li>
+ *   <li><b>System islands:</b> {@code mayak_island} and {@code public_build_island} are auto-seeded
+ *       as permanent polygon regions on startup if missing.</li>
+ * </ul>
+ */
 public class LhtrkZonesMod implements ModInitializer {
     public static final String MOD_ID = "lhtrk_zones";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
@@ -89,6 +125,9 @@ public class LhtrkZonesMod implements ModInitializer {
         }
     }
 
+    // ==================== CONFIG & DATA MODELS ====================
+
+    /** Root configuration and persisted state stored in {@code config/lhtrk_zones.json}. */
     public static class ZonesConfig {
         public String blueMapId = "mayak";
         public int defaultSizeBlocks = 64;
@@ -121,6 +160,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public List<InfraPoi> infraPois = new ArrayList<>();
     }
 
+    /** Staff-managed infrastructure marker (bridge, metro station, or port) rendered on BlueMap. */
     public static class InfraPoi {
         public String id;
         public String type; // bridge, metro, port
@@ -130,6 +170,10 @@ public class LhtrkZonesMod implements ModInitializer {
         public double z;
     }
 
+    /**
+     * 32&times;32 block expansion sub-slot attached to one of the 12 outer-ring cells (4&times;4 grid
+     * excluding the center 2&times;2) of a parent zone. Starts temporary (14 d) until approved by staff.
+     */
     public static class SubZone {
         public String memberUuid;
         public String memberName;
@@ -171,6 +215,10 @@ public class LhtrkZonesMod implements ModInitializer {
         }
     }
 
+    /**
+     * Single player or system region entry supporting either a centered square (plus {@link SubZone}
+     * outer-ring slots) or an arbitrary polygon, with lazy cached bounding-box acceleration.
+     */
     public static class ZoneEntry {
         public String id;
         public String ownerUuid;
@@ -320,6 +368,8 @@ public class LhtrkZonesMod implements ModInitializer {
         return inside;
     }
 
+    // ==================== LIFECYCLE & SERVER TICK ====================
+
     @Override
     public void onInitialize() {
         blueMapAvailable = FabricLoader.getInstance().isModLoaded("bluemap");
@@ -372,6 +422,13 @@ public class LhtrkZonesMod implements ModInitializer {
         LOGGER.info("Модуль LHTRK sndct Zones завантажено! (BlueMap={})", blueMapAvailable);
     }
 
+    /**
+     * Periodic tick handler:
+     * <ul>
+     *   <li>Every 6000 ticks (5 min): purges expired temporary zones/sub-slots/coop votes and sends 48 h reminders.</li>
+     *   <li>Every 10 ticks (0.5 s): renders active red dust border previews and checks Mayak zone enter/leave.</li>
+     * </ul>
+     */
     private void onServerTick(MinecraftServer server) {
         int tick = server.getTickCount();
         long now = System.currentTimeMillis();
@@ -459,6 +516,8 @@ public class LhtrkZonesMod implements ModInitializer {
             }
         }
     }
+
+    // ==================== COMMAND REGISTRATION ====================
 
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
@@ -634,6 +693,9 @@ public class LhtrkZonesMod implements ModInitializer {
         });
     }
 
+    // ==================== ZONE CREATION, MANAGEMENT & SUB-SLOTS ====================
+
+    /** Strips PUA glyphs and ISO control characters from a user-supplied zone name. */
     public static String sanitizeZoneName(String raw) {
         String withoutPua = LhtrkText.stripPua(raw);
         StringBuilder out = new StringBuilder(withoutPua.length());
@@ -692,6 +754,10 @@ public class LhtrkZonesMod implements ModInitializer {
         createZoneFromGui(player, name, style, baseType, null);
     }
 
+    /**
+     * Creates a new Level 0 temporary zone at the player's current block coordinates after
+     * confirmation in {@link ZoneMenuGui}, saves config, syncs BlueMap, and starts a 15 s border preview.
+     */
     public static void createZoneFromGui(ServerPlayer player, String name, ZoneStyle style, String baseType, String purpose) {
         name = sanitizeZoneName(name);
         if (!validateCreatePreconditions(player, name)) return;
@@ -1375,6 +1441,10 @@ public class LhtrkZonesMod implements ModInitializer {
         return true;
     }
 
+    /**
+     * Validates that a candidate rectangle does not intrude on Mayak spawn protection or overlap
+     * any active zone/sub-slot (respecting {@code config.bufferBlocksConflict}, default {@code false}).
+     */
     private static boolean checkRectPlacementAllowed(ServerPlayer player, double minX, double maxX, double minZ, double maxZ, String ignoreZoneId) {
         double spawnX = LhtrkAccessMod.getMayakSpawnX();
         double spawnZ = LhtrkAccessMod.getMayakSpawnZ();
@@ -1448,6 +1518,9 @@ public class LhtrkZonesMod implements ModInitializer {
                         .withHoverEvent(new HoverEvent.ShowText(Component.literal("Подати заявку на постійну зону / розширення"))));
     }
 
+    // ==================== DEFAULT ISLANDS, MIGRATION & SELF-RENEW ====================
+
+    /** Seeds the permanent polygon definitions for {@code mayak_island} and {@code public_build_island} if absent. */
     private static void ensureDefaultPermanentZones() {
         boolean changed = false;
         long now = System.currentTimeMillis();
@@ -1637,6 +1710,12 @@ public class LhtrkZonesMod implements ModInitializer {
         return changed;
     }
 
+    /**
+     * Backfills v2 fields on legacy {@code lhtrk_zones.json} files (e.g. {@code level},
+     * {@code SubZone.permanent}, purpose list, renew/coop defaults).
+     *
+     * @return {@code true} if any field was migrated and should be re-saved
+     */
     static boolean migrateLoadedConfig(ZonesConfig cfg) {
         if (cfg == null) return false;
         boolean changed = false;
@@ -1783,6 +1862,10 @@ public class LhtrkZonesMod implements ModInitializer {
         return 1;
     }
 
+    /**
+     * Checks whether a temporary zone or sub-slot is eligible for self-renewal right now
+     * (unexpired, {@code renewCount < maxRenews}, and remaining time within {@code [minDays, maxDays]}).
+     */
     static boolean canRenewNow(long expiresAtMs, int renewCount, int maxRenews, int minDays, int maxDays, long nowMs) {
         if (expiresAtMs <= nowMs) return false;
         if (renewCount >= Math.max(1, maxRenews)) return false;
@@ -1857,6 +1940,8 @@ public class LhtrkZonesMod implements ModInitializer {
         player.sendSystemMessage(Component.literal("✦ Зону «" + target.name + "» продовжено на +" + config.renewAddDays + " дн. (до " + DATE_FMT.format(Instant.ofEpochMilli(target.expiresAtMs)) + ")!").withColor(0x00F5D4));
         return 1;
     }
+
+    // ==================== STAFF ADMIN COMMANDS (PROMOTE, LEVEL, SUBS, GRANTS) ====================
 
     private static int adminPromoteZone(net.minecraft.commands.CommandSourceStack src, String target) {
         ZoneEntry z = findByOwnerOrName(target);
