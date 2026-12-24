@@ -292,13 +292,16 @@ public final class ProfileDialog {
         char cardDmR()     { return (char) (glyphBase + 9); }
         char cardGuideL()  { return (char) (glyphBase + 10); }
         char cardGuideR()  { return (char) (glyphBase + 11); }
-        char hdrBar()      { return (char) (glyphBase + 12); }
+        char hdrBarL()     { return (char) (glyphBase + 12); }
+        char hdrBarR()     { return (char) (glyphBase + 13); }
         char cardInfo()    { return (char) (glyphBase + 14); }
         char cardBio()     { return (char) (glyphBase + 15); }
         char cardShEmpty() { return (char) (glyphBase + 16); }
         char cardWall()    { return (char) (glyphBase + 18); }
         String btn189()    { return String.valueOf((char) (glyphBase + 19)); }
         String btn150()    { return String.valueOf((char) (glyphBase + 20)); }
+        char cardStatsL()  { return (char) (glyphBase + 22); }
+        char cardStatsR()  { return (char) (glyphBase + 23); }
         FontDescription wallHeaderFont() {
             return FONT_HEADER_BOOK.equals(headerFont) ? FONT_WALL_HEADER_BOOK : FONT_WALL_HEADER_SANS;
         }
@@ -1688,7 +1691,8 @@ public final class ProfileDialog {
      * inside Vanilla input labels as well as {@link PlainMessage} bodies.
      */
     private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
-        MutableComponent bg = Component.literal(String.valueOf(theme.hdrBar()) + pxShift(-349) + pxShift(8))
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
+        MutableComponent bg = Component.literal(barSeq)
                 .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
         return bg.append(withProfileBaseFont(labelContent));
     }
@@ -1697,9 +1701,10 @@ public final class ProfileDialog {
      * Emits a 1-line standalone themed 348px header plaque centered inside the 380px dialog grid.
      */
     private static PlainMessage headerPlaqueBody(ThemeSpec theme, MutableComponent content) {
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
         MutableComponent row = Component.empty()
                 .append(noShadowShift(16))
-                .append(Component.literal(String.valueOf(theme.hdrBar()) + pxShift(-349) + pxShift(8))
+                .append(Component.literal(barSeq)
                         .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow()))
                 .append(content);
         int rem = GRID_WIDTH - 24 - exactPixelWidth(content);
@@ -1708,14 +1713,14 @@ public final class ProfileDialog {
     }
 
     /**
-     * Wraps a multi-line guide/info text block inside the themed 380x62 compact guide card
-     * ({@code atlas_card_guide.png}, padded to 6 lines so text sits cleanly inside the frame).
+     * Wraps a multi-line guide/info text block inside the themed 380x72 compact guide card
+     * ({@code atlas_card_guide.png}, padded to 7 content lines so text sits cleanly inside the frame).
      */
     private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.addAll(contentLines);
-        while (lines.size() < 7) {
+        while (lines.size() < 8) {
             lines.add(blankGridLine());
         }
         MutableComponent combined = Component.empty();
@@ -1927,6 +1932,8 @@ public final class ProfileDialog {
                 : new ArrayList<>(DEFAULT_PINNED_STATS);
 
         List<MutableComponent> lines = new ArrayList<>();
+        // Top Card: Закріплена статистика (380x72 guide card)
+        lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.add(subLeftLine(iconPrefix(ICON_STAR).append(headerText(" Закріплена статистика", theme, accSpec))));
         for (String key : pinned) {
             lines.add(subLeftLine(
@@ -1935,8 +1942,15 @@ public final class ProfileDialog {
                             .append(styledText(statValue(data.stats, key), theme, theme.primaryText(), true, false))
             ));
         }
+        while (lines.size() < 8) {
+            lines.add(blankGridLine());
+        }
         lines.add(blankGridLine());
+
+        // Bottom Card: Уся інша статистика (380x126 2-column stats sheet card)
+        lines.add(fullWidthCardAnchorLine(theme.cardStatsL(), theme.cardStatsR(), 190));
         lines.add(subLeftLine(iconPrefix(ICON_STATS).append(headerText(" Уся інша статистика", theme, accSpec))));
+        lines.add(blankGridLine());
 
         List<String> rest = new ArrayList<>();
         for (String[] def : ALL_STAT_DEFS) {
@@ -1951,13 +1965,14 @@ public final class ProfileDialog {
             if (i + 1 < rest.size()) {
                 String k2 = rest.get(i + 1);
                 int curW = exactPixelWidth(row);
-                int pad = Math.max(8, 178 - curW);
+                int pad = Math.max(8, 182 - curW);
                 row.append(noShadowShift(pad))
                         .append(styledText(statLabel(k2) + ": ", theme, theme.mutedText(), false, false))
                         .append(styledText(statValue(data.stats, k2), theme, theme.primaryText(), false, false));
             }
             lines.add(subLeftLine(row));
         }
+        lines.add(blankGridLine());
 
         MutableComponent unified = Component.empty();
         for (int i = 0; i < lines.size(); i++) {
@@ -1983,7 +1998,7 @@ public final class ProfileDialog {
         int safePage = Math.min(Math.max(0, page), totalPages - 1);
 
         List<DialogBody> body = List.of(
-                new PlainMessage(subLeftLine(styledText("Обери до " + MAX_PINNED_STATS + " пунктів для закріплення зверху (" + data.pinnedStats.size() + "/" + MAX_PINNED_STATS + "):", theme, theme.primaryText(), false, false)), UNIFIED_WIDGET_WIDTH)
+                headerPlaqueBody(theme, styledText("Обери до " + MAX_PINNED_STATS + " пунктів для закріплення зверху (" + data.pinnedStats.size() + "/" + MAX_PINNED_STATS + "):", theme, plaqueTextColor(theme, theme.primaryText()), false, false))
         );
         List<ActionButton> actions = new ArrayList<>();
         int start = safePage * perPage;
