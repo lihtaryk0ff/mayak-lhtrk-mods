@@ -197,4 +197,60 @@ public final class RegionGrid {
         }
         return out;
     }
+
+    /**
+     * Rasterizes an arbitrary 2D polygon ({@code [x, z]} vertices) onto the global {@code 32×32}
+     * ({@code 2×2}-chunk) grid using 4&times;4 sub-cell sampling. A cell is included when at least
+     * {@code coverageThreshold} (e.g. {@code 0.25}) of its 16 sample points lie inside the polygon.
+     */
+    public static List<GridCell> rasterizePolygonToCells(List<double[]> polygon, double coverageThreshold) {
+        if (polygon == null || polygon.size() < 3) return List.of();
+        double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
+        double minZ = Double.POSITIVE_INFINITY, maxZ = Double.NEGATIVE_INFINITY;
+        for (double[] pt : polygon) {
+            if (pt == null || pt.length < 2) continue;
+            if (pt[0] < minX) minX = pt[0];
+            if (pt[0] > maxX) maxX = pt[0];
+            if (pt[1] < minZ) minZ = pt[1];
+            if (pt[1] > maxZ) maxZ = pt[1];
+        }
+        if (minX > maxX || minZ > maxZ) return List.of();
+        int gx0 = blockToGrid((int) Math.floor(minX));
+        int gx1 = blockToGrid((int) Math.floor(maxX));
+        int gz0 = blockToGrid((int) Math.floor(minZ));
+        int gz1 = blockToGrid((int) Math.floor(maxZ));
+        List<GridCell> out = new ArrayList<>();
+        for (int gx = gx0; gx <= gx1; gx++) {
+            for (int gz = gz0; gz <= gz1; gz++) {
+                int hits = 0;
+                for (int sx = 0; sx < 4; sx++) {
+                    for (int sz = 0; sz < 4; sz++) {
+                        double px = gx * CELL_SIZE + 4.0 + sx * 8.0;
+                        double pz = gz * CELL_SIZE + 4.0 + sz * 8.0;
+                        if (pointInPolygon(px, pz, polygon)) hits++;
+                    }
+                }
+                if (hits / 16.0 >= coverageThreshold) {
+                    out.add(new GridCell(gx, gz));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean pointInPolygon(double x, double z, List<double[]> poly) {
+        boolean inside = false;
+        int n = poly.size();
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            double[] pi = poly.get(i);
+            double[] pj = poly.get(j);
+            if (pi == null || pj == null || pi.length < 2 || pj.length < 2) continue;
+            double xi = pi[0], zi = pi[1];
+            double xj = pj[0], zj = pj[1];
+            boolean intersect = ((zi > z) != (zj > z))
+                    && (x < (xj - xi) * (z - zi) / ((zj - zi) == 0 ? 1e-9 : (zj - zi)) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
 }

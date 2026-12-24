@@ -89,7 +89,7 @@ public final class BlueMapBridge {
                 .build();
 
         MarkerSet bufferSet = MarkerSet.builder()
-                .label("⬜ Буферна зона (1 чанк)")
+                .label("🟥 Буферна зона (1 чанк)")
                 .defaultHidden(false)
                 .build();
 
@@ -105,6 +105,16 @@ public final class BlueMapBridge {
 
         long now = System.currentTimeMillis();
         double bufBlocks = Math.max(0, bufferBlocks);
+
+        // Precompute union of all active cell-based regions so buffers around adjacent system islands
+        // (e.g. mayak_island & public_build_island) never draw on top of a neighboring island!
+        Area allCellRegionsArea = new Area();
+        for (LhtrkZonesMod.ZoneEntry z : zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if ((z.polygon == null || z.polygon.size() < 3) && z.hasCells()) {
+                allCellRegionsArea.add(buildCellsArea(z.cells, 0.0));
+            }
+        }
 
         for (LhtrkZonesMod.ZoneEntry z : zones) {
             if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) {
@@ -274,38 +284,54 @@ public final class BlueMapBridge {
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
 
-            // 1-chunk (16-block) visual-only grey buffer around merged player region polygon
-            boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank()
-                    || "server".equalsIgnoreCase(z.ownerUuid) || "SYSTEM".equalsIgnoreCase(z.ownerUuid);
-            if (!isSystem && !isPoly && bufBlocks > 0 && regionAreaForBuffer != null) {
+            // 1-chunk (16-block) visual buffer around merged region polygon (grey interior + red border!)
+            // Rendered for both player regions AND grid-snapped permanent islands (mayak_island / public_build_island).
+            if (!isPoly && bufBlocks > 0 && regionAreaForBuffer != null) {
                 Area expanded = hasCells
                         ? buildCellsArea(z.cells, bufBlocks)
                         : buildZoneArea(z, permSubs, bufBlocks);
-                expanded.subtract(regionAreaForBuffer);
+                expanded.subtract(hasCells ? allCellRegionsArea : regionAreaForBuffer);
                 List<List<Vector2d>> bufRings = extractRingsFromArea(expanded);
                 if (!bufRings.isEmpty()) {
-                    List<Vector2d> primaryBuf = bufRings.get(0);
-                    List<Shape> bufHoles = new ArrayList<>();
-                    for (int i = 1; i < bufRings.size(); i++) {
-                        if (pointInRing(bufRings.get(i).get(0), primaryBuf)) {
-                            bufHoles.add(toShape(bufRings.get(i)));
+                    List<List<Vector2d>> bufOuters = new ArrayList<>();
+                    List<List<Vector2d>> bufHolesAll = new ArrayList<>();
+                    for (List<Vector2d> ring : bufRings) {
+                        boolean isHole = false;
+                        for (List<Vector2d> outer : bufOuters) {
+                            if (pointInRing(ring.get(0), outer)) {
+                                isHole = true;
+                                break;
+                            }
                         }
+                        if (isHole) bufHolesAll.add(ring);
+                        else bufOuters.add(ring);
                     }
-                    ShapeMarker.Builder bufBuilder = ShapeMarker.builder()
-                            .label("Буфер (" + z.name + ")")
-                            .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
-                                    + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо «<b>" + escapeHtml(z.name) + "</b>».<br/>"
-                                    + "Візуальний орієнтир, щоб не будувати впритул до сусідів."
-                                    + "</div>")
-                            .shape(toShape(primaryBuf), markerY - 0.5f)
-                            .fillColor(new Color(148, 163, 184, 0.12f))
-                            .lineColor(new Color(148, 163, 184, 0.45f))
-                            .lineWidth(1)
-                            .depthTestEnabled(false);
-                    if (!bufHoles.isEmpty()) {
-                        bufBuilder.holes(bufHoles.toArray(new Shape[0]));
+                    String bufDetail = "<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
+                            + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо «<b>" + escapeHtml(z.name) + "</b>».<br/>"
+                            + "Червоний контур позначає межу території."
+                            + "</div>";
+                    for (int bIdx = 0; bIdx < bufOuters.size(); bIdx++) {
+                        List<Vector2d> outer = bufOuters.get(bIdx);
+                        List<Shape> matchedHoles = new ArrayList<>();
+                        for (List<Vector2d> h : bufHolesAll) {
+                            if (pointInRing(h.get(0), outer)) {
+                                matchedHoles.add(toShape(h));
+                            }
+                        }
+                        ShapeMarker.Builder bufBuilder = ShapeMarker.builder()
+                                .label("Буфер (" + z.name + ")")
+                                .detail(bufDetail)
+                                .shape(toShape(outer), markerY - 0.5f)
+                                .fillColor(new Color(148, 163, 184, 0.14f))
+                                .lineColor(new Color(239, 68, 68, 0.85f))
+                                .lineWidth(2)
+                                .depthTestEnabled(false);
+                        if (!matchedHoles.isEmpty()) {
+                            bufBuilder.holes(matchedHoles.toArray(new Shape[0]));
+                        }
+                        String bId = bIdx == 0 ? ("buf_" + z.id) : ("buf_" + z.id + "_p" + bIdx);
+                        bufferSet.put(bId, bufBuilder.build());
                     }
-                    bufferSet.put("buf_" + z.id, bufBuilder.build());
                 }
             }
         }
@@ -534,8 +560,12 @@ public final class BlueMapBridge {
         if (z.polygon != null && z.polygon.size() >= 3) {
             sizeHtml = "";
         } else if (z.hasCells()) {
-            int maxC = LhtrkZonesMod.maxCellsForLevel(level);
-            sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + z.cells.size() + "/" + maxC + " кліт. 32×32)</span>";
+            if (isSystem) {
+                sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + z.cells.size() + " кліт. 32×32)</span>";
+            } else {
+                int maxC = LhtrkZonesMod.maxCellsForLevel(level);
+                sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + z.cells.size() + "/" + maxC + " кліт. 32×32)</span>";
+            }
         } else {
             int sb = z.resolvedSizeBlocks();
             sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + sb + "×" + sb + " бл.)</span>";

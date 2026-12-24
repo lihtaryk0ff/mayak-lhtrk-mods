@@ -1641,7 +1641,7 @@ public class LhtrkZonesMod implements ModInitializer {
             mayak.permanent = true;
             mayak.markerY = 64.0f;
             mayak.createdAtMs = now;
-            mayak.polygon = new ArrayList<>(List.of(
+            mayak.cells = new ArrayList<>(RegionGrid.rasterizePolygonToCells(List.of(
                     new double[]{-21, -215},
                     new double[]{-11, -209},
                     new double[]{-4, -200},
@@ -1676,7 +1676,9 @@ public class LhtrkZonesMod implements ModInitializer {
                     new double[]{-76, -190},
                     new double[]{-56, -203},
                     new double[]{-36, -213}
-            ));
+            ), 0.25));
+            mayak.polygon = null;
+            mayak.invalidateBounds();
             config.zones.add(mayak);
             changed = true;
         }
@@ -1695,7 +1697,10 @@ public class LhtrkZonesMod implements ModInitializer {
             pub.permanent = true;
             pub.markerY = 64.0f;
             pub.createdAtMs = now;
-            pub.polygon = new ArrayList<>(List.of(
+            ZoneEntry existingMayak = findById("mayak_island");
+            Set<RegionGrid.GridCell> mayakCells = (existingMayak != null && existingMayak.hasCells())
+                    ? new HashSet<>(existingMayak.cells) : Set.of();
+            List<RegionGrid.GridCell> pubCells = new ArrayList<>(RegionGrid.rasterizePolygonToCells(List.of(
                     new double[]{-159, -41},
                     new double[]{-141, -48},
                     new double[]{-128, -51},
@@ -1776,7 +1781,11 @@ public class LhtrkZonesMod implements ModInitializer {
                     new double[]{-224, -27},
                     new double[]{-202, -32},
                     new double[]{-180, -36}
-            ));
+            ), 0.25));
+            pubCells.removeAll(mayakCells);
+            pub.cells = pubCells;
+            pub.polygon = null;
+            pub.invalidateBounds();
             config.zones.add(pub);
             changed = true;
         }
@@ -1849,6 +1858,34 @@ public class LhtrkZonesMod implements ModInitializer {
         if (cfg.level2MaxCells <= 0) { cfg.level2MaxCells = 10; changed = true; }
         if (cfg.level3MaxCells <= 0) { cfg.level3MaxCells = 16; changed = true; }
         if (cfg.coopVoteHours <= 0) cfg.coopVoteHours = 24;
+
+        // Snap legacy polygon definitions of mayak_island & public_build_island onto the global 32x32 grid
+        Set<RegionGrid.GridCell> claimedSystemCells = new HashSet<>();
+        for (ZoneEntry z : cfg.zones) {
+            if ("mayak_island".equals(z.id)) {
+                if (z.cells == null) z.cells = new ArrayList<>();
+                if (z.cells.isEmpty() && z.polygon != null && z.polygon.size() >= 3) {
+                    z.cells.addAll(RegionGrid.rasterizePolygonToCells(z.polygon, 0.25));
+                    z.polygon = null;
+                    z.invalidateBounds();
+                    changed = true;
+                }
+                claimedSystemCells.addAll(z.cells);
+            }
+        }
+        for (ZoneEntry z : cfg.zones) {
+            if ("public_build_island".equals(z.id)) {
+                if (z.cells == null) z.cells = new ArrayList<>();
+                if (z.cells.isEmpty() && z.polygon != null && z.polygon.size() >= 3) {
+                    List<RegionGrid.GridCell> snapped = new ArrayList<>(RegionGrid.rasterizePolygonToCells(z.polygon, 0.25));
+                    snapped.removeAll(claimedSystemCells);
+                    z.cells.addAll(snapped);
+                    z.polygon = null;
+                    z.invalidateBounds();
+                    changed = true;
+                }
+            }
+        }
 
         for (ZoneEntry z : cfg.zones) {
             if (z.level < 0) {
