@@ -106,4 +106,20 @@ class RegionGridTest {
         assertTrue(cells.contains(new RegionGrid.GridCell(0, 1)));
         assertTrue(cells.contains(new RegionGrid.GridCell(1, 1)));
     }
+
+    @Test
+    void rasterizePolygonToCellsSnapsSquareCleanly() {
+        List<double[]> square64 = List.of(
+                new double[]{0, 0},
+                new double[]{64, 0},
+                new double[]{64, 64},
+                new double[]{0, 64}
+        );
+        List<RegionGrid.GridCell> cells = RegionGrid.rasterizePolygonToCells(square64, 0.25);
+        assertEquals(4, cells.size());
+        assertTrue(cells.contains(new RegionGrid.GridCell(0, 0)));
+        assertTrue(cells.contains(new RegionGrid.GridCell(1, 0)));
+        assertTrue(cells.contains(new RegionGrid.GridCell(0, 1)));
+        assertTrue(cells.contains(new RegionGrid.GridCell(1, 1)));
+    }
 }
