@@ -1720,7 +1720,13 @@ public final class ProfileDialog {
     private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
-        lines.addAll(contentLines);
+        if (!contentLines.isEmpty()) {
+            lines.add(contentLines.get(0));
+            lines.add(blankGridLine());
+            for (int i = 1; i < contentLines.size(); i++) {
+                lines.add(contentLines.get(i));
+            }
+        }
         while (lines.size() < 8) {
             lines.add(blankGridLine());
         }
@@ -1942,9 +1948,10 @@ public final class ProfileDialog {
                 : new ArrayList<>(DEFAULT_PINNED_STATS);
 
         List<MutableComponent> lines = new ArrayList<>();
-        // Top Card: Закріплена статистика (380x72 guide card)
+        // Top Card: Закріплена статистика (380x74 guide card)
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.add(subLeftLine(iconPrefix(ICON_STAR).append(plaqueHeaderText(" Закріплена статистика", theme, accSpec, headerAccentOf(data, theme)))));
+        lines.add(blankGridLine());
         for (String key : pinned) {
             lines.add(subLeftLine(
                     styledText("  ★ ", theme, headerAccentOf(data, theme), false, false)
