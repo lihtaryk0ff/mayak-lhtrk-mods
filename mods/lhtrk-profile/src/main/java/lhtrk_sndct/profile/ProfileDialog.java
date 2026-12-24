@@ -1686,34 +1686,35 @@ public final class ProfileDialog {
     }
 
     /**
-     * Wraps a standalone header or {@link TextInput} label inside the themed 348px plaque bar
-     * ({@code atlas_hdr_bar.png}), explicitly binding {@link #FONT_PROFILE_UI} so PUA glyphs resolve
-     * inside Vanilla input labels as well as {@link PlainMessage} bodies.
+     * Wraps a standalone header or {@link TextInput} label inside the themed 380px plaque bar
+     * ({@code atlas_hdr_bar.png}, 2x190px halves), explicitly binding {@link #FONT_PROFILE_UI} so PUA glyphs
+     * resolve inside Vanilla input labels and align flush on the exact same 380px vertical line as cards & buttons.
      */
     private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
-        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
+        int padX = "grimoire".equals(theme.id()) ? 16 : 12;
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
         MutableComponent bg = Component.literal(barSeq)
                 .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
         return bg.append(withProfileBaseFont(labelContent));
     }
 
     /**
-     * Emits a 1-line standalone themed 348px header plaque centered inside the 380px dialog grid.
+     * Emits a 1-line standalone themed 380px header plaque flush with the 380px dialog grid.
      */
     private static PlainMessage headerPlaqueBody(ThemeSpec theme, MutableComponent content) {
-        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
+        int padX = "grimoire".equals(theme.id()) ? 16 : 12;
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
         MutableComponent row = Component.empty()
-                .append(noShadowShift(16))
                 .append(Component.literal(barSeq)
                         .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow()))
                 .append(content);
-        int rem = GRID_WIDTH - 24 - exactPixelWidth(content);
+        int rem = GRID_WIDTH - padX - exactPixelWidth(content);
         if (rem != 0) row.append(noShadowShift(rem));
         return new PlainMessage(row, UNIFIED_WIDGET_WIDTH);
     }
 
     /**
-     * Wraps a multi-line guide/info text block inside the themed 380x72 compact guide card
+     * Wraps a multi-line guide/info text block inside the themed 380x74 compact guide card
      * ({@code atlas_card_guide.png}, padded to 7 content lines so text sits cleanly inside the frame).
      */
     private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
@@ -1732,7 +1733,16 @@ public final class ProfileDialog {
     }
 
     private static int plaqueTextColor(ThemeSpec theme, int accentRgb) {
-        return "book".equals(theme.id()) ? 0xF5E6C8 : accentRgb;
+        return "book".equals(theme.id()) ? 0xFFF4DC : accentRgb;
+    }
+
+    private static MutableComponent plaqueHeaderText(String text, ThemeSpec theme, String accSpec, int fallbackRgb) {
+        if ("book".equals(theme.id())) {
+            Style st = Style.EMPTY.withColor(0xFFF4DC);
+            if (!USE_REGULAR_FONT.get()) st = st.withFont(theme.headerFont());
+            return Component.literal(text).setStyle(st);
+        }
+        return accSpec != null ? headerText(text, theme, accSpec) : headerText(text, theme, fallbackRgb);
     }
 
     // ==================== THEMED ACTION BUTTONS (EXACT EVEN 188px & 150px, ZERO JITTER!) ====================
@@ -1898,15 +1908,15 @@ public final class ProfileDialog {
         if (current.length() > 3000) current = current.substring(0, 3000);
 
         List<MutableComponent> guide = new ArrayList<>();
-        guide.add(subLeftLine(iconPrefix(ICON_RPBIO).append(headerText(" Редагування передісторії:", theme, data.accentColor))));
+        guide.add(subLeftLine(iconPrefix(ICON_RPBIO).append(plaqueHeaderText(" Редагування передісторії:", theme, data.accentColor, hdrAccent))));
         for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 3000 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
             guide.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
         }
         List<DialogBody> body = List.of(guideCardBody(theme, guide));
         List<Input> inputs = List.of(
                 new Input("rp_bio", new TextInput(
-                        348,
-                        headerPlaque(headerText("Біографія", theme, plaqueTextColor(theme, hdrAccent)), theme),
+                        380,
+                        headerPlaque(plaqueHeaderText("Біографія", theme, null, hdrAccent), theme),
                         true,
                         current,
                         3000,
@@ -1934,7 +1944,7 @@ public final class ProfileDialog {
         List<MutableComponent> lines = new ArrayList<>();
         // Top Card: Закріплена статистика (380x72 guide card)
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
-        lines.add(subLeftLine(iconPrefix(ICON_STAR).append(headerText(" Закріплена статистика", theme, accSpec))));
+        lines.add(subLeftLine(iconPrefix(ICON_STAR).append(plaqueHeaderText(" Закріплена статистика", theme, accSpec, headerAccentOf(data, theme)))));
         for (String key : pinned) {
             lines.add(subLeftLine(
                     styledText("  ★ ", theme, headerAccentOf(data, theme), false, false)
@@ -2318,8 +2328,8 @@ public final class ProfileDialog {
         );
         List<Input> inputs = List.of(
                 new Input("comment", new TextInput(
-                        348,
-                        headerPlaque(headerText("Коментар", theme, plaqueTextColor(theme, hdrAccent)), theme),
+                        380,
+                        headerPlaque(plaqueHeaderText("Коментар", theme, null, hdrAccent), theme),
                         true,
                         "",
                         160,
@@ -2343,36 +2353,32 @@ public final class ProfileDialog {
         String currentAvatarUrl = data.avatarUrl != null ? data.avatarUrl : "";
         if (currentAvatarUrl.length() > 256) currentAvatarUrl = currentAvatarUrl.substring(0, 256);
 
-        // Strictly left-aligned & wrapped within inner 348px border inside themed guide card!
+        // Strictly left-aligned & wrapped within inner 380px guide card!
         List<MutableComponent> guideLines = new ArrayList<>();
-        guideLines.add(subLeftLine(iconPrefix(ICON_UPLOAD).append(headerText(" Як поставити власну аватарку:", theme, accSpec))));
-        for (String ln : wrapByPixels("1. Натисни «Завантажити фото (catbox.moe)» внизу та обери .png або .jpg файл.", 340, 2)) {
+        guideLines.add(subLeftLine(iconPrefix(ICON_UPLOAD).append(plaqueHeaderText(" Як поставити власну аватарку:", theme, accSpec, headerAccentOf(data, theme)))));
+        for (String ln : wrapByPixels("1. Натисни «Завантажити фото (catbox.moe)» внизу та обери .png або .jpg файл.", 346, 2)) {
             guideLines.add(subLeftLine(styledText(ln, theme, theme.primaryText(), false, false)));
         }
-        for (String ln : wrapByPixels("2. Скопіюй прямий лінк (files.catbox.moe/xxx.jpg) і встав у поле URL нижче.", 340, 2)) {
+        for (String ln : wrapByPixels("2. Скопіюй прямий лінк (files.catbox.moe/xxx.jpg) і встав у поле URL нижче.", 346, 2)) {
             guideLines.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
         }
-        for (String ln : wrapByPixels("(Залиш поле URL порожнім, щоб повернути голову свого скіна).", 340, 2)) {
+        for (String ln : wrapByPixels("(Залиш поле URL порожнім, щоб повернути голову свого скіна).", 346, 2)) {
             guideLines.add(subLeftLine(styledText(ln, theme, theme.mutedText(), false, true)));
         }
 
         int hdrCol = plaqueTextColor(theme, headerAccentOf(data, theme));
         List<Input> inputs = List.of(
                 new Input("bio", new TextInput(
-                        348,
-                        headerPlaque("book".equals(theme.id())
-                                ? headerText("Біо / Про себе (до 300 символів)", theme, hdrCol)
-                                : headerText("Біо / Про себе (до 300 символів)", theme, accSpec), theme),
+                        380,
+                        headerPlaque(plaqueHeaderText("Біо / Про себе (до 300 символів)", theme, accSpec, hdrCol), theme),
                         true,
                         currentBio,
                         300,
                         Optional.of(new TextInput.MultilineOptions(Optional.empty(), Optional.of(84)))
                 )),
                 new Input("avatar_url", new TextInput(
-                        348,
-                        headerPlaque("book".equals(theme.id())
-                                ? headerText("URL аватарки 256×256 з catbox.moe (пусто = скін)", theme, hdrCol)
-                                : headerText("URL аватарки 256×256 з catbox.moe (пусто = скін)", theme, accSpec), theme),
+                        380,
+                        headerPlaque(plaqueHeaderText("URL аватарки 256×256 з catbox.moe (пусто = скін)", theme, accSpec, hdrCol), theme),
                         true,
                         currentAvatarUrl,
                         256,
@@ -2515,7 +2521,7 @@ public final class ProfileDialog {
 
         List<Input> inputs = List.of(
                 new Input("filter", new TextInput(
-                        348,
+                        380,
                         headerPlaque(styledText("Пошук по українській назві / ID ачівки", theme, plaqueTextColor(theme, hdrAccent), false, false), theme),
                         true,
                         filter != null ? filter : "",
@@ -3060,7 +3066,7 @@ public final class ProfileDialog {
         );
         List<Input> inputs = List.of(
                 new Input("message", new TextInput(
-                        348,
+                        380,
                         headerPlaque(styledText("Повідомлення в ПП", theme, plaqueTextColor(theme, hdrAccent), false, false), theme),
                         true,
                         "",
