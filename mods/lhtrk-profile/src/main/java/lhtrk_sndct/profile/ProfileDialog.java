@@ -110,7 +110,7 @@ public final class ProfileDialog {
     private static final int RIGHT_COL_W = 218;
     private static final int RIGHT_SLOT_START_X = RIGHT_COL_X + 13; // 175 (5 slots * 33 + 4 * 7 = 193; 13px margin each side!)
     private static final int OUTER_WIN_HALF = 202;    // 404 / 2
-    private static final int UNIFIED_WIDGET_WIDTH = 500; // > 408+8 so overlays never line-wrap
+    private static final int UNIFIED_WIDGET_WIDTH = 400; // > max running advance (393px) so overlays never wrap, and <= 480px so 4x GUI scale stays dead-centered!
 
     private static final int LEFT_PAD = 10;
     private static final int BIO_PAD = 8;

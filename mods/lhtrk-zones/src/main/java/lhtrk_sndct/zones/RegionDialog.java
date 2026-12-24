@@ -60,7 +60,7 @@ public final class RegionDialog {
     private static final String NS = "lhtrk_zones";
     private static final int GRID_WIDTH = 380;
     private static final int CARD_PAD = 12;
-    private static final int UNIFIED_WIDGET_WIDTH = 500;
+    private static final int UNIFIED_WIDGET_WIDTH = 400;
 
     // PUA icons from mayak:profile_ui resource pack
     private static final String ICON_BACK = "\uE140";
