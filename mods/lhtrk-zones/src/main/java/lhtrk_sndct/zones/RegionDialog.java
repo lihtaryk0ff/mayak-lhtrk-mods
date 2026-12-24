@@ -489,7 +489,7 @@ public final class RegionDialog {
 
         List<Input> inputs = List.of(
                 new Input("region_name", new TextInput(
-                        348,
+                        380,
                         headerPlaque(headerText("Назва регіону", theme, plaqueColor(theme, vs.accentRgb()), vs.boldHeaders()), theme),
                         true,
                         d.name,
@@ -529,7 +529,7 @@ public final class RegionDialog {
 
         List<Input> inputs = List.of(
                 new Input("custom_style_name", new TextInput(
-                        348,
+                        380,
                         headerPlaque(plain("Свій унікальний стиль (необов'язково, до 40 симв.)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleName,
@@ -537,7 +537,7 @@ public final class RegionDialog {
                         Optional.empty()
                 )),
                 new Input("custom_style_desc", new TextInput(
-                        348,
+                        380,
                         headerPlaque(plain("Опис стилю / концепції (необов'язково, до 200 симв.)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleDesc,
@@ -711,7 +711,7 @@ public final class RegionDialog {
 
         List<Input> inputs = List.of(
                 new Input("region_name", new TextInput(
-                        348,
+                        380,
                         headerPlaque(plain("Нова назва регіону (2–32 символи)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         zone.name != null ? zone.name : "",
@@ -762,7 +762,7 @@ public final class RegionDialog {
 
         List<Input> inputs = List.of(
                 new Input("member_name", new TextInput(
-                        348,
+                        380,
                         headerPlaque(plain("Нік гравця для додавання", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         "",
@@ -1023,14 +1023,15 @@ public final class RegionDialog {
     }
 
     private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
-        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
+        int padX = "grimoire".equals(theme.id()) ? 16 : 12;
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
         MutableComponent bg = Component.literal(barSeq)
                 .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
         return bg.append(withProfileBaseFont(labelContent));
     }
 
     private static int plaqueColor(ThemeSpec theme, int color) {
-        return "book".equals(theme.id()) ? 0xF5E6C8 : color;
+        return "book".equals(theme.id()) ? 0xFFF4DC : color;
     }
 
     private static MutableComponent fullWidthCardAnchorLine(char leftHalf, char rightHalf, int rightHalfW) {
