@@ -107,12 +107,24 @@ public final class BlueMapBridge {
         double bufBlocks = Math.max(0, bufferBlocks);
 
         // Precompute union of all active cell-based regions so buffers around adjacent system islands
-        // (e.g. mayak_island & public_build_island) never draw on top of a neighboring island!
+        // (e.g. mayak_island & public_build_island) never draw on top of a neighboring island, and
+        // collect system islands' expanded areas into a single merged buffer without crossing seams!
         Area allCellRegionsArea = new Area();
+        Area mergedSystemBuffer = new Area();
+        float systemBufferY = 63.5f;
+        boolean hasMergedSystemBuffer = false;
         for (LhtrkZonesMod.ZoneEntry z : zones) {
             if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
             if ((z.polygon == null || z.polygon.size() < 3) && z.hasCells()) {
                 allCellRegionsArea.add(buildCellsArea(z.cells, 0.0));
+                if ("mayak_island".equals(z.id) || "public_build_island".equals(z.id)) {
+                    if (bufBlocks > 0) {
+                        mergedSystemBuffer.add(buildCellsArea(z.cells, bufBlocks));
+                        hasMergedSystemBuffer = true;
+                        float my = z.markerY > -60 ? z.markerY : 68.0f;
+                        systemBufferY = my - 0.5f;
+                    }
+                }
             }
         }
 
@@ -285,55 +297,29 @@ public final class BlueMapBridge {
             iconsSet.put("icon_" + z.id, iconMarker);
 
             // 1-chunk (16-block) visual buffer around merged region polygon (grey interior + red border!)
-            // Rendered for both player regions AND grid-snapped permanent islands (mayak_island / public_build_island).
-            if (!isPoly && bufBlocks > 0 && regionAreaForBuffer != null) {
+            // System islands (mayak_island + public_build_island) are rendered together below as one seamless border.
+            boolean isMergedSystemIsland = "mayak_island".equals(z.id) || "public_build_island".equals(z.id);
+            if (!isPoly && !isMergedSystemIsland && bufBlocks > 0 && regionAreaForBuffer != null) {
                 Area expanded = hasCells
                         ? buildCellsArea(z.cells, bufBlocks)
                         : buildZoneArea(z, permSubs, bufBlocks);
                 expanded.subtract(hasCells ? allCellRegionsArea : regionAreaForBuffer);
-                List<List<Vector2d>> bufRings = extractRingsFromArea(expanded);
-                if (!bufRings.isEmpty()) {
-                    List<List<Vector2d>> bufOuters = new ArrayList<>();
-                    List<List<Vector2d>> bufHolesAll = new ArrayList<>();
-                    for (List<Vector2d> ring : bufRings) {
-                        boolean isHole = false;
-                        for (List<Vector2d> outer : bufOuters) {
-                            if (pointInRing(ring.get(0), outer)) {
-                                isHole = true;
-                                break;
-                            }
-                        }
-                        if (isHole) bufHolesAll.add(ring);
-                        else bufOuters.add(ring);
-                    }
-                    String bufDetail = "<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
-                            + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо «<b>" + escapeHtml(z.name) + "</b>».<br/>"
-                            + "Червоний контур позначає межу території."
-                            + "</div>";
-                    for (int bIdx = 0; bIdx < bufOuters.size(); bIdx++) {
-                        List<Vector2d> outer = bufOuters.get(bIdx);
-                        List<Shape> matchedHoles = new ArrayList<>();
-                        for (List<Vector2d> h : bufHolesAll) {
-                            if (pointInRing(h.get(0), outer)) {
-                                matchedHoles.add(toShape(h));
-                            }
-                        }
-                        ShapeMarker.Builder bufBuilder = ShapeMarker.builder()
-                                .label("Буфер (" + z.name + ")")
-                                .detail(bufDetail)
-                                .shape(toShape(outer), markerY - 0.5f)
-                                .fillColor(new Color(148, 163, 184, 0.14f))
-                                .lineColor(new Color(239, 68, 68, 0.85f))
-                                .lineWidth(2)
-                                .depthTestEnabled(false);
-                        if (!matchedHoles.isEmpty()) {
-                            bufBuilder.holes(matchedHoles.toArray(new Shape[0]));
-                        }
-                        String bId = bIdx == 0 ? ("buf_" + z.id) : ("buf_" + z.id + "_p" + bIdx);
-                        bufferSet.put(bId, bufBuilder.build());
-                    }
-                }
+                String bufDetail = "<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
+                        + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо «<b>" + escapeHtml(z.name) + "</b>».<br/>"
+                        + "Червоний контур позначає межу території."
+                        + "</div>";
+                addBufferAreaMarkers(bufferSet, "buf_" + z.id, "Буфер (" + z.name + ")", bufDetail, expanded, markerY - 0.5f);
             }
+        }
+
+        // Single seamless red-bordered buffer wrapping both Острів Маяк and Південний острів Маяка
+        if (hasMergedSystemBuffer) {
+            mergedSystemBuffer.subtract(allCellRegionsArea);
+            String sysBufDetail = "<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
+                    + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо <b>Острова Маяк</b> та <b>Південного острова</b>.<br/>"
+                    + "Червоний контур позначає зовнішню межу території."
+                    + "</div>";
+            addBufferAreaMarkers(bufferSet, "buf_system_islands", "Буфер (Острови Маяка)", sysBufDetail, mergedSystemBuffer, systemBufferY);
         }
 
         // Infrastructure markers (bridges, metro, ports)
@@ -369,6 +355,48 @@ public final class BlueMapBridge {
         map.getMarkerSets().put(BUFFER_SET_ID, bufferSet);
         map.getMarkerSets().put(ICONS_SET_ID, iconsSet);
         map.getMarkerSets().put(INFRA_SET_ID, infraSet);
+    }
+
+    /** Emits grey-filled, red-bordered BlueMap {@link ShapeMarker}s (with hole support) for a buffer {@link Area}. */
+    private static void addBufferAreaMarkers(MarkerSet bufferSet, String baseId, String label, String detailHtml,
+                                             Area area, float y) {
+        List<List<Vector2d>> bufRings = extractRingsFromArea(area);
+        if (bufRings.isEmpty()) return;
+        List<List<Vector2d>> bufOuters = new ArrayList<>();
+        List<List<Vector2d>> bufHolesAll = new ArrayList<>();
+        for (List<Vector2d> ring : bufRings) {
+            boolean isHole = false;
+            for (List<Vector2d> outer : bufOuters) {
+                if (pointInRing(ring.get(0), outer)) {
+                    isHole = true;
+                    break;
+                }
+            }
+            if (isHole) bufHolesAll.add(ring);
+            else bufOuters.add(ring);
+        }
+        for (int bIdx = 0; bIdx < bufOuters.size(); bIdx++) {
+            List<Vector2d> outer = bufOuters.get(bIdx);
+            List<Shape> matchedHoles = new ArrayList<>();
+            for (List<Vector2d> h : bufHolesAll) {
+                if (pointInRing(h.get(0), outer)) {
+                    matchedHoles.add(toShape(h));
+                }
+            }
+            ShapeMarker.Builder bufBuilder = ShapeMarker.builder()
+                    .label(label)
+                    .detail(detailHtml)
+                    .shape(toShape(outer), y)
+                    .fillColor(new Color(148, 163, 184, 0.14f))
+                    .lineColor(new Color(239, 68, 68, 0.85f))
+                    .lineWidth(2)
+                    .depthTestEnabled(false);
+            if (!matchedHoles.isEmpty()) {
+                bufBuilder.holes(matchedHoles.toArray(new Shape[0]));
+            }
+            String bId = bIdx == 0 ? baseId : (baseId + "_p" + bIdx);
+            bufferSet.put(bId, bufBuilder.build());
+        }
     }
 
     /** Unions all {@code 32×32} grid cells of a Regions v3 zone into a single seamless {@link Area}. */
