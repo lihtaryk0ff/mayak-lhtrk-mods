@@ -60,7 +60,7 @@ public final class RegionDialog {
     private static final String NS = "lhtrk_zones";
     private static final int GRID_WIDTH = 380;
     private static final int CARD_PAD = 12;
-    private static final int UNIFIED_WIDGET_WIDTH = 400;
+    private static final int UNIFIED_WIDGET_WIDTH = 430;
 
     // PUA icons from mayak:profile_ui resource pack
     private static final String ICON_BACK = "\uE140";
@@ -105,6 +105,9 @@ public final class RegionDialog {
         char winMainBr()  { return (char) (glyphBase + 3); }
         char cardRpBioL() { return (char) (glyphBase + 4); }
         char cardRpBioR() { return (char) (glyphBase + 5); }
+        char cardGuideL() { return (char) (glyphBase + 10); }
+        char cardGuideR() { return (char) (glyphBase + 11); }
+        char hdrBar()     { return (char) (glyphBase + 12); }
         String btn189()   { return String.valueOf((char) (glyphBase + 19)); }
         String btn150()   { return String.valueOf((char) (glyphBase + 20)); }
     }
@@ -486,7 +489,7 @@ public final class RegionDialog {
         List<Input> inputs = List.of(
                 new Input("region_name", new TextInput(
                         348,
-                        headerText("Назва регіону", theme, vs.accentRgb(), vs.boldHeaders()),
+                        headerPlaque(headerText("Назва регіону", theme, plaqueColor(theme, vs.accentRgb()), vs.boldHeaders()), theme),
                         true,
                         d.name,
                         32,
@@ -499,7 +502,7 @@ public final class RegionDialog {
         );
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад", theme.btnTextPrimary(), "main", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Створення регіону (1/3)", theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 1, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 1, back);
     }
 
     private static void openStylePicker(ServerPlayer viewer, String errorMsg) {
@@ -526,7 +529,7 @@ public final class RegionDialog {
         List<Input> inputs = List.of(
                 new Input("custom_style_name", new TextInput(
                         348,
-                        plain("Свій унікальний стиль (необов'язково, до 40 симв.)", theme.secondaryText()),
+                        headerPlaque(plain("Свій унікальний стиль (необов'язково, до 40 симв.)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleName,
                         40,
@@ -534,7 +537,7 @@ public final class RegionDialog {
                 )),
                 new Input("custom_style_desc", new TextInput(
                         348,
-                        plain("Опис стилю / концепції (необов'язково, до 200 симв.)", theme.secondaryText()),
+                        headerPlaque(plain("Опис стилю / концепції (необов'язково, до 200 симв.)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleDesc,
                         200,
@@ -565,7 +568,7 @@ public final class RegionDialog {
                 new CompoundTag());
         String winTitle = d.editingExisting ? " Стиль регіону" : " Створення регіону (2/3)";
         MutableComponent title = iconPrefix(ICON_PEN).append(headerText(winTitle, theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 2, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
     }
 
     private static void openCreateStep3(ServerPlayer viewer, String errorMsg) {
@@ -708,7 +711,7 @@ public final class RegionDialog {
         List<Input> inputs = List.of(
                 new Input("region_name", new TextInput(
                         348,
-                        plain("Нова назва регіону (2–32 символи)", theme.secondaryText()),
+                        headerPlaque(plain("Нова назва регіону (2–32 символи)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         zone.name != null ? zone.name : "",
                         32,
@@ -730,7 +733,7 @@ public final class RegionDialog {
         );
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до регіону", theme.btnTextPrimary(), "main", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_GEAR).append(headerText(" Налаштування регіону", theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 2, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
     }
 
     private static void openMembers(ServerPlayer viewer, String notice, boolean isError) {
@@ -759,7 +762,7 @@ public final class RegionDialog {
         List<Input> inputs = List.of(
                 new Input("member_name", new TextInput(
                         348,
-                        plain("Нік гравця для додавання", theme.secondaryText()),
+                        headerPlaque(plain("Нік гравця для додавання", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         "",
                         20,
@@ -776,7 +779,7 @@ public final class RegionDialog {
         }
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до регіону", theme.btnTextPrimary(), "main", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_FRIENDS).append(headerText(" Учасники • " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 2, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
     }
 
     private static void openDeleteConfirm(ServerPlayer viewer) {
@@ -1001,6 +1004,31 @@ public final class RegionDialog {
             combined.append(lines.get(i));
         }
         return List.of(new PlainMessage(combined, UNIFIED_WIDGET_WIDTH));
+    }
+
+    private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
+        lines.addAll(contentLines);
+        while (lines.size() < 7) {
+            lines.add(blankGridLine());
+        }
+        MutableComponent combined = Component.empty();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) combined.append(Component.literal("\n"));
+            combined.append(lines.get(i));
+        }
+        return new PlainMessage(combined, UNIFIED_WIDGET_WIDTH);
+    }
+
+    private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
+        MutableComponent bg = Component.literal(String.valueOf(theme.hdrBar()) + pxShift(-349) + pxShift(8))
+                .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
+        return bg.append(withProfileBaseFont(labelContent));
+    }
+
+    private static int plaqueColor(ThemeSpec theme, int color) {
+        return "book".equals(theme.id()) ? 0xF5E6C8 : color;
     }
 
     private static MutableComponent fullWidthCardAnchorLine(char leftHalf, char rightHalf, int rightHalfW) {
