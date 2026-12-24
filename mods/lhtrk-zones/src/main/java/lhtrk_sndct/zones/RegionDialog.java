@@ -1010,7 +1010,13 @@ public final class RegionDialog {
     private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
-        lines.addAll(contentLines);
+        if (!contentLines.isEmpty()) {
+            lines.add(contentLines.get(0));
+            lines.add(blankGridLine());
+            for (int i = 1; i < contentLines.size(); i++) {
+                lines.add(contentLines.get(i));
+            }
+        }
         while (lines.size() < 8) {
             lines.add(blankGridLine());
         }
