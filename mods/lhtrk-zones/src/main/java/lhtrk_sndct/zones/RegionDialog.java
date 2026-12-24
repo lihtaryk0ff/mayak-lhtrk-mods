@@ -107,7 +107,8 @@ public final class RegionDialog {
         char cardRpBioR() { return (char) (glyphBase + 5); }
         char cardGuideL() { return (char) (glyphBase + 10); }
         char cardGuideR() { return (char) (glyphBase + 11); }
-        char hdrBar()     { return (char) (glyphBase + 12); }
+        char hdrBarL()    { return (char) (glyphBase + 12); }
+        char hdrBarR()    { return (char) (glyphBase + 13); }
         String btn189()   { return String.valueOf((char) (glyphBase + 19)); }
         String btn150()   { return String.valueOf((char) (glyphBase + 20)); }
     }
@@ -1010,7 +1011,7 @@ public final class RegionDialog {
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.addAll(contentLines);
-        while (lines.size() < 7) {
+        while (lines.size() < 8) {
             lines.add(blankGridLine());
         }
         MutableComponent combined = Component.empty();
@@ -1022,7 +1023,8 @@ public final class RegionDialog {
     }
 
     private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
-        MutableComponent bg = Component.literal(String.valueOf(theme.hdrBar()) + pxShift(-349) + pxShift(8))
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-349) + pxShift(8);
+        MutableComponent bg = Component.literal(barSeq)
                 .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
         return bg.append(withProfileBaseFont(labelContent));
     }
