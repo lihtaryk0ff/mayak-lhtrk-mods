@@ -1964,9 +1964,9 @@ public final class ProfileDialog {
         }
         lines.add(blankGridLine());
 
-        // Bottom Card: Уся інша статистика (380x126 2-column stats sheet card)
+        // Bottom Card: Уся інша статистика (380x146 2-column stats sheet card)
         lines.add(fullWidthCardAnchorLine(theme.cardStatsL(), theme.cardStatsR(), 190));
-        lines.add(subLeftLine(iconPrefix(ICON_STATS).append(headerText(" Уся інша статистика", theme, accSpec))));
+        lines.add(subLeftLine(iconPrefix(ICON_STATS).append(plaqueHeaderText(" Уся інша статистика", theme, accSpec, headerAccentOf(data, theme)))));
         lines.add(blankGridLine());
 
         List<String> rest = new ArrayList<>();
@@ -1989,6 +1989,7 @@ public final class ProfileDialog {
             }
             lines.add(subLeftLine(row));
         }
+        lines.add(blankGridLine());
         lines.add(blankGridLine());
 
         MutableComponent unified = Component.empty();
