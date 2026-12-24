@@ -597,6 +597,24 @@ public final class ProfileDialog {
         return adjustForThemeBg(primaryAccentRgb(data.accentColor), theme);
     }
 
+    /** Native custom click event that opens the viewer's Friends dialog without executing a chat command. */
+    public static ClickEvent friendsClickEvent() {
+        return new ClickEvent.Custom(Identifier.fromNamespaceAndPath(NS, "friends"), Optional.empty());
+    }
+
+    /** Native custom click event that opens the viewer's DM inbox dialog without executing a chat command. */
+    public static ClickEvent dmInboxClickEvent() {
+        return new ClickEvent.Custom(Identifier.fromNamespaceAndPath(NS, "dm_inbox"), Optional.empty());
+    }
+
+    /** Native custom click event that opens the viewer's DM chat with {@code partnerUuid} directly. */
+    public static ClickEvent dmChatClickEvent(UUID partnerUuid) {
+        if (partnerUuid == null) return dmInboxClickEvent();
+        CompoundTag tag = new CompoundTag();
+        tag.putString("partner", partnerUuid.toString());
+        return new ClickEvent.Custom(Identifier.fromNamespaceAndPath(NS, "dm_chat"), Optional.of(tag));
+    }
+
     // ==================== ACTION ROUTER ====================
 
     /**
@@ -891,7 +909,7 @@ public final class ProfileDialog {
                             if (onlineFriend != null) {
                                 MutableComponent toast = Component.literal("✦ " + viewer.getName().getString() + " прийняв(ла) твій запит у друзі! ").withColor(0x4ADE80)
                                         .append(Component.literal("[Написати в ПП]").withStyle(s -> s.withColor(0xFEE440).withBold(true)
-                                                .withClickEvent(new ClickEvent.RunCommand("/пп " + viewer.getName().getString()))
+                                                .withClickEvent(dmChatClickEvent(viewer.getUUID()))
                                                 .withHoverEvent(new HoverEvent.ShowText(Component.literal("Відкрити чат ПП з " + viewer.getName().getString())))));
                                 onlineFriend.sendSystemMessage(toast);
                                 playPrivateChime(onlineFriend, 0.55f, 1.25f);
@@ -901,7 +919,7 @@ public final class ProfileDialog {
                             if (onlineFriend != null) {
                                 MutableComponent toast = Component.literal("✦ " + viewer.getName().getString() + " хоче додати тебе в друзі! ").withColor(0xEF7FAA)
                                         .append(Component.literal("[Відкрити Друзі]").withStyle(s -> s.withColor(0xFEE440).withBold(true)
-                                                .withClickEvent(new ClickEvent.RunCommand("/друзі"))
+                                                .withClickEvent(friendsClickEvent())
                                                 .withHoverEvent(new HoverEvent.ShowText(Component.literal("Відкрити список друзів")))));
                                 onlineFriend.sendSystemMessage(toast);
                                 playPrivateChime(onlineFriend, 0.45f, 1.1f);
@@ -3126,7 +3144,7 @@ public final class ProfileDialog {
             MutableComponent echo = Component.literal("✉ [ПП → " + partner.name + "] ").withColor(0xEF7FAA)
                     .append(Component.literal(text).withColor(0xE2E8F0))
                     .append(Component.literal("  [Чат]").withStyle(s -> s.withColor(0xFEE440)
-                            .withClickEvent(new ClickEvent.RunCommand("/пп " + partner.name))
+                            .withClickEvent(dmChatClickEvent(partnerUuid))
                             .withHoverEvent(new HoverEvent.ShowText(Component.literal("Відкрити вікно ПП з " + partner.name)))));
             sender.sendSystemMessage(echo);
         }
@@ -3144,7 +3162,7 @@ public final class ProfileDialog {
                         .append(Component.literal(sender.getName().getString()).withStyle(s -> s.withColor(0xEF7FAA).withBold(true)))
                         .append(Component.literal(": «" + trimToPixels(text, 150, false) + "»  ").withColor(0xE2E8F0))
                         .append(Component.literal("[Відкрити ПП]").withStyle(s -> s.withColor(0xFEE440).withBold(true)
-                                .withClickEvent(new ClickEvent.RunCommand("/пп " + sender.getName().getString()))
+                                .withClickEvent(dmChatClickEvent(senderUuid))
                                 .withHoverEvent(new HoverEvent.ShowText(Component.literal("Натисни, щоб відкрити чат ПП")))));
                 onlineRecipient.sendSystemMessage(notify);
             }
