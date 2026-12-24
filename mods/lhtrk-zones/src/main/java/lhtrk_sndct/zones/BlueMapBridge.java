@@ -45,6 +45,8 @@ public final class BlueMapBridge {
     private static final String BUFFER_SET_ID = "lhtrk_zones_buffer";
     private static final String ICONS_SET_ID = "lhtrk_zones_icons";
     private static final String INFRA_SET_ID = "lhtrk_zones_infra";
+    /** Uniform sea-level Y plane for all region & island markers on BlueMap (matches mayak_island & public_build_island). */
+    private static final float UNIFORM_MARKER_Y = 64.0f;
 
     private static final DateTimeFormatter DATE_FMT =
             DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.of("Europe/Kyiv"));
@@ -144,7 +146,7 @@ public final class BlueMapBridge {
             float fillAlpha = isLevel3 ? 0.34f : (z.permanent ? 0.28f : 0.20f);
             float lineAlpha = z.permanent ? 0.96f : 0.78f;
             int lineWidth = isLevel3 ? 4 : (z.permanent ? 3 : 2);
-            float markerY = z.markerY > -60 ? z.markerY : 68.0f;
+            float markerY = UNIFORM_MARKER_Y;
 
             boolean isPoly = z.polygon != null && z.polygon.size() >= 3;
             boolean hasCells = !isPoly && z.hasCells();

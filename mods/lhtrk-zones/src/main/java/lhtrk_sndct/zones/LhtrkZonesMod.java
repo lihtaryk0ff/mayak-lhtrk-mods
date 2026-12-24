@@ -2079,7 +2079,7 @@ public class LhtrkZonesMod implements ModInitializer {
         entry.centerBlockX = cell.centerBlockX();
         entry.centerBlockZ = cell.centerBlockZ();
         entry.sizeBlocks = RegionGrid.CELL_SIZE;
-        entry.markerY = (float) Math.round(player.getY());
+        entry.markerY = 64.0f;
         long now = System.currentTimeMillis();
         entry.createdAtMs = now;
         entry.expiresAtMs = now + Math.max(1, config.tempDurationDays) * 86_400_000L;
