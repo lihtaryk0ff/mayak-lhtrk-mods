@@ -74,26 +74,25 @@ public class LhtrkProfileMod implements ModInitializer {
                     if (sp.hasDisconnected()) return;
                     int totalUnread = 0;
                     List<String> parts = new ArrayList<>();
-                    String singleSenderName = null;
+                    UUID singleSenderUuid = null;
                     for (var entry : unreadBySender.entrySet()) {
                         totalUnread += entry.getValue();
                         ProfileStorage.ProfileData sProf = ProfileStorage.findByUuid(entry.getKey());
                         String sName = (sProf != null && sProf.name != null && !sProf.name.isBlank()) ? sProf.name : "Друг";
                         if (unreadBySender.size() == 1) {
-                            singleSenderName = sName;
+                            singleSenderUuid = entry.getKey();
                         }
                         parts.add(sName + " (" + entry.getValue() + ")");
                     }
-                    ProfileStorage.ProfileData myProf = ProfileStorage.getOrCreate(sp.getUUID(), sp.getName().getString());
-                    String clickCmd = myProf.extendedCommands
-                            ? ((singleSenderName != null) ? ("/пп " + singleSenderName) : "/пп")
-                            : "/профіль";
+                    ClickEvent openDmEvent = (singleSenderUuid != null)
+                            ? ProfileDialog.dmChatClickEvent(singleSenderUuid)
+                            : ProfileDialog.dmInboxClickEvent();
                     MutableComponent msg = Component.literal("✉ У тебе " + totalUnread + " непрочитаних повідомлень у ПП від: ")
                             .withColor(0x00F5D4)
                             .append(Component.literal(String.join(", ", parts)).withStyle(s -> s.withColor(0xEF7FAA).withBold(true)))
                             .append(Component.literal("  "))
                             .append(Component.literal("[Відкрити ПП]").withStyle(s -> s.withColor(0xFEE440).withBold(true)
-                                    .withClickEvent(new ClickEvent.RunCommand(clickCmd))
+                                    .withClickEvent(openDmEvent)
                                     .withHoverEvent(new HoverEvent.ShowText(Component.literal("Натисни, щоб прочитати повідомлення")))));
                     sp.sendSystemMessage(msg);
                     ProfileDialog.playPrivateChime(sp, 0.6f, 1.2f);
