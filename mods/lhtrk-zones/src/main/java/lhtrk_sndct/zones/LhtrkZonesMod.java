@@ -45,9 +45,12 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -96,7 +99,7 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final long DAY_MS = 86_400_000L;
     private static final long NOTIFY_COOLDOWN_MS = 10L * 60_000L; // 10 хвилин антиспам
     private static final int PREVIEW_PARTICLE_RED = 0xFF3344;
-    private static final int MAX_MEMBERS_PER_ZONE = 4;
+    private static final int MAX_MEMBERS_PER_ZONE = 5;
     private static final int MAX_SUBZONES_PER_MEMBER = 3;
 
     private static Path configPath;
@@ -115,11 +118,20 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private static class BorderPreview {
         final List<double[]> rects; // each: [minX, maxX, minZ, maxZ]
+        final List<RegionGrid.GridCell> claimedCells; // optional: draws merged outer perimeter only
+        final List<RegionGrid.GridCell> expansionCells; // optional: grey 32x32 adjacent expansion squares
         final int colorRgb;
         long expiresAtMs;
 
         BorderPreview(List<double[]> rects, int colorRgb, long expiresAtMs) {
+            this(rects, null, null, colorRgb, expiresAtMs);
+        }
+
+        BorderPreview(List<double[]> rects, List<RegionGrid.GridCell> claimedCells,
+                      List<RegionGrid.GridCell> expansionCells, int colorRgb, long expiresAtMs) {
             this.rects = rects;
+            this.claimedCells = claimedCells;
+            this.expansionCells = expansionCells;
             this.colorRgb = colorRgb;
             this.expiresAtMs = expiresAtMs;
         }
@@ -132,7 +144,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public String blueMapId = "mayak";
         public int defaultSizeBlocks = 64;
         public int subZoneSizeBlocks = 32;
-        public int playerBufferBlocks = 32;
+        public int playerBufferBlocks = 16;
         public int subZoneBufferBlocks = 16;
         public boolean bufferBlocksConflict = false;
         public int tempDurationDays = 14;
@@ -142,11 +154,15 @@ public class LhtrkZonesMod implements ModInitializer {
         public int renewWindowMaxDays = 5;
         public int maxSelfRenews = 1;
         public int grantDefaultDays = 30;
+        public int level0MaxCells = 4;
+        public int level1MaxCells = 6;
+        public int level2MaxCells = 10;
+        public int level3MaxCells = 16;
         public int level1MaxSubs = 3;
         public int level2MaxSubs = 6;
         public int level3MaxSubs = 12;
         public int minSecondZoneDistanceBlocks = 256;
-        public int coopMaxMembers = 4;
+        public int coopMaxMembers = 5;
         public int coopLeaveCooldownDays = 7;
         public int coopNewbieMinDays = 7;
         public int coopVoteHours = 24;
@@ -225,7 +241,11 @@ public class LhtrkZonesMod implements ModInitializer {
         public String ownerName;
         public String name;
         public String style = "medieval";
+        public List<String> styles = new ArrayList<>();
+        public String customStyleName = null;
+        public String customStyleDescription = null;
         public String purpose = null;
+        public List<RegionGrid.GridCell> cells = new ArrayList<>();
         public int level = -1; // -1 on legacy JSON -> migrated: permanent ? 1 : 0
         public boolean isGrant = false;
         public int renewCount = 0;
@@ -289,7 +309,23 @@ public class LhtrkZonesMod implements ModInitializer {
 
         public void ensureBounds() {
             if (bboxValid) return;
-            if (polygon != null && polygon.size() >= 3) {
+            if (cells != null && !cells.isEmpty()) {
+                double minX = Double.POSITIVE_INFINITY;
+                double maxX = Double.NEGATIVE_INFINITY;
+                double minZ = Double.POSITIVE_INFINITY;
+                double maxZ = Double.NEGATIVE_INFINITY;
+                for (RegionGrid.GridCell c : cells) {
+                    if (c == null) continue;
+                    minX = Math.min(minX, c.minBlockX());
+                    maxX = Math.max(maxX, c.maxBlockX());
+                    minZ = Math.min(minZ, c.minBlockZ());
+                    maxZ = Math.max(maxZ, c.maxBlockZ());
+                }
+                cachedMinX = minX;
+                cachedMaxX = maxX;
+                cachedMinZ = minZ;
+                cachedMaxZ = maxZ;
+            } else if (polygon != null && polygon.size() >= 3) {
                 double minX = Double.POSITIVE_INFINITY;
                 double maxX = Double.NEGATIVE_INFINITY;
                 double minZ = Double.POSITIVE_INFINITY;
@@ -334,8 +370,34 @@ public class LhtrkZonesMod implements ModInitializer {
             return cachedMaxZ;
         }
 
+        public boolean hasCells() {
+            return cells != null && !cells.isEmpty();
+        }
+
+        public String displayStyleLabel() {
+            if (customStyleName != null && !customStyleName.isBlank()) {
+                return customStyleName.trim();
+            }
+            if (styles != null && !styles.isEmpty()) {
+                List<String> labels = new ArrayList<>();
+                for (String s : styles) {
+                    labels.add(ZoneStyle.fromId(s).displayName);
+                }
+                return String.join(" + ", labels);
+            }
+            return ZoneStyle.fromId(style).displayName;
+        }
+
         public boolean containsBlock(int bx, int bz) {
             ensureBounds();
+            if (cells != null && !cells.isEmpty()) {
+                int gx = RegionGrid.blockToGrid(bx);
+                int gz = RegionGrid.blockToGrid(bz);
+                for (RegionGrid.GridCell c : cells) {
+                    if (c != null && c.gx == gx && c.gz == gz) return true;
+                }
+                return false;
+            }
             double x = bx + 0.5;
             double z = bz + 0.5;
             boolean insideBBox = x >= cachedMinX && x <= cachedMaxX && z >= cachedMinZ && z <= cachedMaxZ;
@@ -521,21 +583,31 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
+            for (String regRoot : new String[]{"region", "регіон", "reg", "рег"}) {
+                dispatcher.register(Commands.literal(regRoot)
+                        .requires(src -> src.getEntity() instanceof ServerPlayer sp
+                                && (LhtrkAccessMod.isConsoleOrOp(src) || LhtrkAccessMod.isFullPlayer(sp)))
+                        .executes(ctx -> {
+                            RegionDialog.openMain(ctx.getSource().getPlayerOrException());
+                            return 1;
+                        }));
+            }
+
             for (String root : new String[]{"zone", "zn"}) {
                 dispatcher.register(Commands.literal(root)
                         .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
                                 || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            return showZoneInfo(player);
+                            RegionDialog.openMain(player);
+                            return 1;
                         })
                         .then(Commands.literal("create")
                                 .then(Commands.argument("name", StringArgumentType.greedyString())
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                                             String name = StringArgumentType.getString(ctx, "name").trim();
-                                            if (!validateCreatePreconditions(player, name)) return 0;
-                                            ZoneMenuGui.openCreateMenu(player, name);
+                                            RegionDialog.openCreateWithPrefilledName(player, name);
                                             return 1;
                                         })))
                         .then(Commands.literal("move")
@@ -573,10 +645,6 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("remove")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), false))))
-                        .then(Commands.literal("sub")
-                                .executes(ctx -> placeSubZone(ctx.getSource().getPlayerOrException()))
-                                .then(Commands.literal("delete")
-                                        .executes(ctx -> deleteOwnSubZone(ctx.getSource().getPlayerOrException()))))
                         .then(Commands.literal("leave")
                                 .executes(ctx -> leaveZone(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("show")
@@ -1496,6 +1564,40 @@ public class LhtrkZonesMod implements ModInitializer {
     private static void spawnChunkBorderParticles(ServerLevel level, ServerPlayer player, BorderPreview p) {
         double y = player.getY() + 1.2;
         DustParticleOptions dust = new DustParticleOptions(p.colorRgb, 1.4F);
+        if (p.claimedCells != null && !p.claimedCells.isEmpty()) {
+            Set<RegionGrid.GridCell> owned = new HashSet<>(p.claimedCells);
+            for (RegionGrid.GridCell c : p.claimedCells) {
+                double x0 = c.minBlockX(), x1 = c.maxBlockX(), z0 = c.minBlockZ(), z1 = c.maxBlockZ();
+                // Draw only outer perimeter edges (skip internal shared edges between adjacent claimed cells!)
+                if (!owned.contains(new RegionGrid.GridCell(c.gx, c.gz - 1))) {
+                    for (double x = x0; x <= x1; x += 2.0) level.sendParticles(player, dust, true, false, x, y, z0, 1, 0, 0.25, 0, 0);
+                }
+                if (!owned.contains(new RegionGrid.GridCell(c.gx, c.gz + 1))) {
+                    for (double x = x0; x <= x1; x += 2.0) level.sendParticles(player, dust, true, false, x, y, z1, 1, 0, 0.25, 0, 0);
+                }
+                if (!owned.contains(new RegionGrid.GridCell(c.gx - 1, c.gz))) {
+                    for (double z = z0; z <= z1; z += 2.0) level.sendParticles(player, dust, true, false, x0, y, z, 1, 0, 0.25, 0, 0);
+                }
+                if (!owned.contains(new RegionGrid.GridCell(c.gx + 1, c.gz))) {
+                    for (double z = z0; z <= z1; z += 2.0) level.sendParticles(player, dust, true, false, x1, y, z, 1, 0, 0.25, 0, 0);
+                }
+            }
+            if (p.expansionCells != null && !p.expansionCells.isEmpty()) {
+                DustParticleOptions greyDust = new DustParticleOptions(0x9CA3AF, 1.1F);
+                for (RegionGrid.GridCell c : p.expansionCells) {
+                    double x0 = c.minBlockX(), x1 = c.maxBlockX(), z0 = c.minBlockZ(), z1 = c.maxBlockZ();
+                    for (double x = x0; x <= x1; x += 4.0) {
+                        level.sendParticles(player, greyDust, true, false, x, y, z0, 1, 0, 0.15, 0, 0);
+                        level.sendParticles(player, greyDust, true, false, x, y, z1, 1, 0, 0.15, 0, 0);
+                    }
+                    for (double z = z0; z <= z1; z += 4.0) {
+                        level.sendParticles(player, greyDust, true, false, x0, y, z, 1, 0, 0.15, 0, 0);
+                        level.sendParticles(player, greyDust, true, false, x1, y, z, 1, 0, 0.15, 0, 0);
+                    }
+                }
+            }
+            return;
+        }
         for (double[] r : p.rects) {
             double minX = r[0], maxX = r[1], minZ = r[2], maxZ = r[3];
             for (double x = minX; x <= maxX; x += 2.0) {
@@ -1739,9 +1841,13 @@ public class LhtrkZonesMod implements ModInitializer {
         if (cfg.renewWindowMaxDays <= 0) cfg.renewWindowMaxDays = 5;
         if (cfg.maxSelfRenews <= 0) cfg.maxSelfRenews = 1;
         if (cfg.grantDefaultDays <= 0) cfg.grantDefaultDays = 30;
-        if (cfg.coopMaxMembers < 2) cfg.coopMaxMembers = 4;
+        if (cfg.coopMaxMembers < 2) cfg.coopMaxMembers = 5;
         if (cfg.coopLeaveCooldownDays <= 0) cfg.coopLeaveCooldownDays = 7;
         if (cfg.coopNewbieMinDays <= 0) cfg.coopNewbieMinDays = 7;
+        if (cfg.level0MaxCells <= 0) { cfg.level0MaxCells = 4; changed = true; }
+        if (cfg.level1MaxCells <= 0) { cfg.level1MaxCells = 6; changed = true; }
+        if (cfg.level2MaxCells <= 0) { cfg.level2MaxCells = 10; changed = true; }
+        if (cfg.level3MaxCells <= 0) { cfg.level3MaxCells = 16; changed = true; }
         if (cfg.coopVoteHours <= 0) cfg.coopVoteHours = 24;
 
         for (ZoneEntry z : cfg.zones) {
@@ -1749,7 +1855,25 @@ public class LhtrkZonesMod implements ModInitializer {
                 z.level = z.permanent ? 1 : 0;
                 changed = true;
             }
-            if (z.subZones != null) {
+            if (z.styles == null) z.styles = new ArrayList<>();
+            if (z.cells == null) z.cells = new ArrayList<>();
+            boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank()
+                    || "server".equalsIgnoreCase(z.ownerUuid)
+                    || "SYSTEM".equalsIgnoreCase(z.ownerUuid)
+                    || (z.polygon != null && z.polygon.size() >= 3);
+            if (!isSystem && z.cells.isEmpty()) {
+                Set<RegionGrid.GridCell> snapped = new LinkedHashSet<>(
+                        RegionGrid.snapRectToCells(z.minBlockX(), z.maxBlockX(), z.minBlockZ(), z.maxBlockZ()));
+                if (z.subZones != null) {
+                    for (SubZone s : z.subZones) {
+                        snapped.addAll(RegionGrid.snapRectToCells(s.minBlockX(), s.maxBlockX(), s.minBlockZ(), s.maxBlockZ()));
+                    }
+                    z.subZones.clear();
+                }
+                z.cells.addAll(snapped);
+                z.invalidateBounds();
+                changed = true;
+            } else if (z.subZones != null) {
                 for (SubZone s : z.subZones) {
                     if (s.permanent == null) {
                         s.permanent = true;
@@ -1759,6 +1883,342 @@ public class LhtrkZonesMod implements ModInitializer {
             }
         }
         return changed;
+    }
+
+    public static int maxCellsForLevel(int level) {
+        return switch (Math.max(0, Math.min(3, level))) {
+            case 1 -> Math.max(1, config.level1MaxCells);
+            case 2 -> Math.max(1, config.level2MaxCells);
+            case 3 -> Math.max(1, config.level3MaxCells);
+            default -> Math.max(1, config.level0MaxCells);
+        };
+    }
+
+    public static int getMaxMembersPerZone() {
+        return MAX_MEMBERS_PER_ZONE;
+    }
+
+    static Path getServerDir() {
+        return serverDir;
+    }
+
+    static ZoneEntry findPrimaryOwnZone(UUID ownerUuid) {
+        if (ownerUuid == null) return null;
+        ZoneEntry best = null;
+        for (ZoneEntry z : findAllByOwner(ownerUuid)) {
+            if (best == null || z.resolvedLevel() > best.resolvedLevel()) {
+                best = z;
+            }
+        }
+        return best;
+    }
+
+    static ZoneEntry findZoneAtCell(RegionGrid.GridCell cell) {
+        if (cell == null) return null;
+        long now = System.currentTimeMillis();
+        int cx = cell.centerBlockX();
+        int cz = cell.centerBlockZ();
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.hasCells()) {
+                if (z.cells.contains(cell)) return z;
+            } else if (z.containsBlock(cx, cz)) {
+                return z;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Checks whether {@code cell} is occupied by or within the mandatory 1-cell ({@code 32×32} / {@code 2×2}-chunk)
+     * separation buffer of any OTHER active region ({@code z != selfZone}).
+     *
+     * <p>Enforcing at least one empty {@code 32×32} cell between distinct regions guarantees that
+     * each region's 1-chunk ({@code 16}-block) buffer fits cleanly into its half of the gap cell
+     * ({@code 16 + 16 = 32} blocks) with zero overlap and zero 1-chunk grid shift.
+     */
+    static ZoneEntry findConflictingOtherRegion(RegionGrid.GridCell cell, ZoneEntry selfZone) {
+        if (cell == null) return null;
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (z == selfZone) continue;
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.hasCells()) {
+                if (RegionGrid.conflictsWithOtherCells(z.cells, cell)) return z;
+            } else {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        RegionGrid.GridCell probe = new RegionGrid.GridCell(cell.gx + dx, cell.gz + dz);
+                        if (z.containsBlock(probe.centerBlockX(), probe.centerBlockZ())) {
+                            return z;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    static boolean isCellSpawnProtected(RegionGrid.GridCell cell) {
+        if (cell == null || config.spawnProtectBlocks <= 0) return false;
+        double sx = LhtrkAccessMod.getMayakSpawnX();
+        double sz = LhtrkAccessMod.getMayakSpawnZ();
+        double pad = config.spawnProtectBlocks;
+        return cell.maxBlockX() > sx - pad && cell.minBlockX() < sx + pad
+                && cell.maxBlockZ() > sz - pad && cell.minBlockZ() < sz + pad;
+    }
+
+    static String createGridRegion(ServerPlayer player, String rawName, List<String> selectedStyles,
+                                   String customStyleName, String customStyleDesc, String baseType) {
+        if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            return "Створювати регіони можна лише у світі Маяк!";
+        }
+        String name = sanitizeName(rawName);
+        if (name.length() < 2 || name.length() > 32) {
+            return "Назва регіону має бути від 2 до 32 символів.";
+        }
+        for (ZoneEntry z : config.zones) {
+            if (z.name != null && z.name.equalsIgnoreCase(name)) {
+                return "Регіон із назвою «" + name + "» вже існує.";
+            }
+        }
+        UUID uuid = player.getUUID();
+        boolean isOp = LhtrkAccessMod.isConsoleOrOp(player.createCommandSourceStack());
+        List<ZoneEntry> own = findAllByOwner(uuid);
+        if (!isOp && !own.isEmpty()) {
+            int maxOwnLvl = getOwnMaxZoneLevel(uuid);
+            if (maxOwnLvl < 2 || own.size() >= 2) {
+                return "У тебе вже є регіон! (Другий тимчасовий доступний з Рівня 2).";
+            }
+        }
+        RegionGrid.GridCell cell = RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ());
+        if (isCellSpawnProtected(cell)) {
+            return "Ця клітинка 32×32 надто близько до спавну Маяка.";
+        }
+        ZoneEntry occupied = findZoneAtCell(cell);
+        if (occupied != null) {
+            return "Ця клітинка 32×32 вже належить регіону «" + occupied.name + "».";
+        }
+        ZoneEntry nearOther = findConflictingOtherRegion(cell, null);
+        if (nearOther != null) {
+            return "Надто близько до регіону «" + nearOther.name + "»! Між різними регіонами має бути мінімум 1 вільна клітинка 32×32 (по 1 чанку буфера з кожного боку).";
+        }
+        if (!isOp && !own.isEmpty()) {
+            double minDist = Math.max(64, config.minSecondZoneDistanceBlocks);
+            for (ZoneEntry z : own) {
+                double dx = cell.centerBlockX() - ((z.minBlockX() + z.maxBlockX()) * 0.5);
+                double dz = cell.centerBlockZ() - ((z.minBlockZ() + z.maxBlockZ()) * 0.5);
+                if (Math.hypot(dx, dz) < minDist) {
+                    return "Другий регіон має бути щонайменше за " + (int) minDist + " блоків від першого.";
+                }
+            }
+        }
+
+        ZoneEntry entry = new ZoneEntry();
+        entry.id = "reg_" + UUID.randomUUID().toString().substring(0, 8);
+        entry.ownerUuid = uuid.toString();
+        entry.ownerName = player.getName().getString();
+        entry.name = name;
+        List<String> cleanStyles = new ArrayList<>();
+        if (selectedStyles != null) {
+            for (String s : selectedStyles) {
+                if (s != null && !s.isBlank() && !cleanStyles.contains(s) && cleanStyles.size() < 3) {
+                    cleanStyles.add(ZoneStyle.fromId(s).id);
+                }
+            }
+        }
+        if (cleanStyles.isEmpty()) cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        entry.styles = cleanStyles;
+        entry.style = cleanStyles.get(0);
+        entry.customStyleName = sanitizeOptionalText(customStyleName, 40);
+        entry.customStyleDescription = sanitizeOptionalText(customStyleDesc, 200);
+        String bt = (baseType == null || baseType.isBlank()) ? "open" : baseType.trim().toLowerCase(Locale.ROOT);
+        if (!bt.equals("open") && !bt.equals("closed") && !bt.equals("private")) bt = "open";
+        entry.baseType = bt;
+        entry.openToNeighbors = bt.equals("open");
+        entry.level = 0;
+        entry.permanent = false;
+        entry.cells = new ArrayList<>(List.of(cell));
+        entry.centerBlockX = cell.centerBlockX();
+        entry.centerBlockZ = cell.centerBlockZ();
+        entry.sizeBlocks = RegionGrid.CELL_SIZE;
+        entry.markerY = (float) Math.round(player.getY());
+        long now = System.currentTimeMillis();
+        entry.createdAtMs = now;
+        entry.expiresAtMs = now + Math.max(1, config.tempDurationDays) * 86_400_000L;
+        entry.invalidateBounds();
+
+        config.zones.add(entry);
+        saveConfig();
+        syncBlueMap();
+        startRegionPreview(player, 20);
+        player.sendSystemMessage(Component.literal("✦ Регіон «" + entry.name + "» створено! (1/" + maxCellsForLevel(0) + " клітинок 32×32).").withColor(0x00F5D4));
+        return null;
+    }
+
+    static String claimCellAtPlayer(ServerPlayer player) {
+        if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            return "Розширювати регіон можна лише у світі Маяк!";
+        }
+        ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
+        if (zone == null) return "У тебе ще немає власного регіону.";
+        if (!zone.hasCells()) return "Цей регіон не використовує сітку 32×32.";
+
+        int maxCells = maxCellsForLevel(zone.resolvedLevel());
+        if (zone.cells.size() >= maxCells) {
+            return "Досягнуто ліміт клітинок (" + zone.cells.size() + "/" + maxCells + ") для Рівня " + zone.resolvedLevel() + ".";
+        }
+        RegionGrid.GridCell cell = RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ());
+        if (zone.cells.contains(cell)) {
+            return "Ця клітинка 32×32 вже належить твоєму регіону.";
+        }
+        if (!RegionGrid.isAdjacentToAny(zone.cells, cell)) {
+            return "Клітинка має межувати (Пн/Пд/Зх/Сх) із вже захопленою клітинкою твого регіону!";
+        }
+        if (isCellSpawnProtected(cell)) {
+            return "Ця клітинка надто близько до спавну Маяка.";
+        }
+        ZoneEntry occupied = findZoneAtCell(cell);
+        if (occupied != null) {
+            return "Ця клітинка вже зайнята регіоном «" + occupied.name + "».";
+        }
+        ZoneEntry nearOther = findConflictingOtherRegion(cell, zone);
+        if (nearOther != null) {
+            return "Надто близько до регіону «" + nearOther.name + "»! Між різними регіонами має бути мінімум 1 вільна клітинка 32×32 (по 1 чанку буфера з кожного боку).";
+        }
+        zone.cells.add(cell);
+        zone.invalidateBounds();
+        saveConfig();
+        syncBlueMap();
+        startRegionPreview(player, 20);
+        player.sendSystemMessage(Component.literal("✦ Додано клітинку 32×32 до «" + zone.name + "» (" + zone.cells.size() + "/" + maxCells + ")!").withColor(0x00F5D4));
+        return null;
+    }
+
+    static String unclaimCellAtPlayer(ServerPlayer player) {
+        if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            return "Редагувати клітинки можна лише у світі Маяк!";
+        }
+        ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
+        if (zone == null || !zone.hasCells()) return "У тебе немає власного сіткового регіону.";
+        if (zone.cells.size() <= 1) {
+            return "Не можна видалити останню клітинку — скористайся кнопкою видалення регіону.";
+        }
+        RegionGrid.GridCell cell = RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ());
+        if (!zone.cells.contains(cell)) {
+            return "Ти зараз не стоїш у клітинці свого регіону.";
+        }
+        if (!RegionGrid.isConnectedAfterRemoval(zone.cells, cell)) {
+            return "Не можна прибрати цю клітинку — регіон розпадеться на дві окремі частини!";
+        }
+        zone.cells.remove(cell);
+        zone.invalidateBounds();
+        saveConfig();
+        syncBlueMap();
+        startRegionPreview(player, 15);
+        player.sendSystemMessage(Component.literal("◇ Клітинку 32×32 прибрано з «" + zone.name + "» (" + zone.cells.size() + "/" + maxCellsForLevel(zone.resolvedLevel()) + ").").withColor(0xFEE440));
+        return null;
+    }
+
+    static String updateRegionStyleAndDesc(ServerPlayer player, List<String> selectedStyles,
+                                           String customStyleName, String customStyleDesc) {
+        ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
+        if (zone == null) return "У тебе немає власного регіону.";
+        List<String> cleanStyles = new ArrayList<>();
+        if (selectedStyles != null) {
+            for (String s : selectedStyles) {
+                if (s != null && !s.isBlank() && !cleanStyles.contains(s) && cleanStyles.size() < 3) {
+                    cleanStyles.add(ZoneStyle.fromId(s).id);
+                }
+            }
+        }
+        if (cleanStyles.isEmpty()) cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        zone.styles = cleanStyles;
+        zone.style = cleanStyles.get(0);
+        zone.customStyleName = sanitizeOptionalText(customStyleName, 40);
+        zone.customStyleDescription = sanitizeOptionalText(customStyleDesc, 200);
+        zone.lastEditedAtMs = System.currentTimeMillis();
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("✦ Стиль регіону «" + zone.name + "» оновлено: " + zone.displayStyleLabel()).withColor(0x00F5D4));
+        return null;
+    }
+
+    static String updateRegionSettings(ServerPlayer player, String newNameRaw, String baseType, String purposeRaw) {
+        ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
+        if (zone == null) return "У тебе немає власного регіону.";
+        if (newNameRaw != null && !newNameRaw.isBlank()) {
+            String cleanName = sanitizeName(newNameRaw);
+            if (cleanName.length() < 2 || cleanName.length() > 32) {
+                return "Назва має бути від 2 до 32 символів.";
+            }
+            for (ZoneEntry other : config.zones) {
+                if (other != zone && other.name != null && other.name.equalsIgnoreCase(cleanName)) {
+                    return "Регіон «" + cleanName + "» вже існує.";
+                }
+            }
+            zone.name = cleanName;
+        }
+        if (baseType != null && !baseType.isBlank()) {
+            String bt = baseType.trim().toLowerCase(Locale.ROOT);
+            if (bt.equals("open") || bt.equals("closed") || bt.equals("private")) {
+                zone.baseType = bt;
+                zone.openToNeighbors = bt.equals("open");
+            }
+        }
+        if (purposeRaw != null) {
+            zone.purpose = ZonePurpose.matchConfigured(purposeRaw, getConfiguredPurposes());
+        }
+        zone.lastEditedAtMs = System.currentTimeMillis();
+        saveConfig();
+        syncBlueMap();
+        player.sendSystemMessage(Component.literal("✦ Налаштування регіону «" + zone.name + "» збережено!").withColor(0x00F5D4));
+        return null;
+    }
+
+    static void startRegionPreview(ServerPlayer player, int seconds) {
+        ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
+        if (zone == null) return;
+        ZoneStyle st = ZoneStyle.fromId(zone.style);
+        long until = System.currentTimeMillis() + Math.max(5, seconds) * 1000L;
+        if (zone.hasCells()) {
+            List<RegionGrid.GridCell> expansion = new ArrayList<>();
+            if (zone.cells.size() < maxCellsForLevel(zone.resolvedLevel())) {
+                for (RegionGrid.GridCell adj : RegionGrid.getAdjacentExpansionCells(zone.cells)) {
+                    if (!isCellSpawnProtected(adj) && findZoneAtCell(adj) == null && findConflictingOtherRegion(adj, zone) == null) {
+                        expansion.add(adj);
+                    }
+                }
+            }
+            ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(List.of(), List.copyOf(zone.cells), expansion, st.colorRgb, until));
+        } else {
+            List<double[]> rects = List.of(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()});
+            ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, st.colorRgb, until));
+        }
+    }
+
+    static int modifyMemberDirect(ServerPlayer owner, String targetName, boolean add) {
+        return modifyMember(owner, targetName, add);
+    }
+
+    static int deleteOwnZoneDirect(ServerPlayer owner) {
+        return deleteOwnZone(owner);
+    }
+
+    static int renewOwnZoneDirect(ServerPlayer owner) {
+        return renewOwnZoneOrSub(owner, null);
+    }
+
+    private static String sanitizeName(String raw) {
+        if (raw == null) return "";
+        return LhtrkText.stripPua(raw).replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
+    }
+
+    private static String sanitizeOptionalText(String raw, int maxLen) {
+        if (raw == null) return null;
+        String clean = LhtrkText.stripPua(raw).replaceAll("[\\p{Cc}\\p{Cf}]", " ").trim();
+        if (clean.isEmpty()) return null;
+        return clean.length() > maxLen ? clean.substring(0, maxLen) : clean;
     }
 
     public static int maxSubSlotsForLevel(int level) {

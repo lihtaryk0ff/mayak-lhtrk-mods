@@ -505,7 +505,7 @@ public final class ProfileDialog {
                 0x25C6, 7, 0x25A0, 6, 0x25CB, 6, 0x25CF, 5, 0x2605, 8, 0x2714, 7, 0x2718, 7, 0x274C, 7, 0x2764, 8,
                 0xFF0B, 8,
                 // Mayak 10px role/world/time icons (advance 11px)
-                0x2600, 11, 0x2618, 11, 0x2668, 11, 0x2727, 11, 0x2756, 11, 0x2726, 11,
+                0x2600, 11, 0x2618, 11, 0x2668, 11, 0x2727, 11, 0x2756, 11, 0x2726, 11, 0x2736, 11,
                 0x25B6, 11, 0x25C9, 11, 0x25C7, 10, 0x263E, 11, 0x26A0, 11, 0x231A, 11,
                 // 14 New Action Badge Icons (\uE140..\uE14D -> height 10 -> exact 11px advance!)
                 0xE140, 11, 0xE141, 11, 0xE142, 11, 0xE143, 11, 0xE144, 11, 0xE145, 11, 0xE146, 11,
@@ -3282,7 +3282,7 @@ public final class ProfileDialog {
 
                 boolean isIcon = (cp >= 0xE140 && cp <= 0xE17C)
                         || cp == 0x2600 || cp == 0x2618 || cp == 0x2668 || cp == 0x2727
-                        || cp == 0x2756 || cp == 0x2726 || cp == 0x25B6 || cp == 0x25C9
+                        || cp == 0x2756 || cp == 0x2726 || cp == 0x2736 || cp == 0x25B6 || cp == 0x25C9
                         || cp == 0x25C7 || cp == 0x263E || cp == 0x26A0 || cp == 0x231A;
                 int w;
                 if (customFontMap != null && !isIcon && customFontMap.containsKey(cp)) {

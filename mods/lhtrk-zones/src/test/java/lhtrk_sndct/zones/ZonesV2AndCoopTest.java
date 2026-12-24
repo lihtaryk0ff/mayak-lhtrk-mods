@@ -18,24 +18,44 @@ class ZonesV2AndCoopTest {
 
         LhtrkZonesMod.ZoneEntry perm = new LhtrkZonesMod.ZoneEntry();
         perm.id = "z1";
+        perm.ownerUuid = UUID.randomUUID().toString();
         perm.permanent = true;
         perm.level = -1;
+        perm.centerBlockX = 32;
+        perm.centerBlockZ = 32;
+        perm.sizeBlocks = 64;
         LhtrkZonesMod.SubZone legacySub = new LhtrkZonesMod.SubZone();
+        legacySub.centerBlockX = 80;
+        legacySub.centerBlockZ = 16;
+        legacySub.sizeBlocks = 32;
         legacySub.permanent = null;
         perm.subZones.add(legacySub);
 
         LhtrkZonesMod.ZoneEntry temp = new LhtrkZonesMod.ZoneEntry();
         temp.id = "z2";
+        temp.ownerUuid = UUID.randomUUID().toString();
         temp.permanent = false;
         temp.level = -1;
+        temp.centerBlockX = -16;
+        temp.centerBlockZ = -16;
+        temp.sizeBlocks = 32;
 
         cfg.zones.add(perm);
         cfg.zones.add(temp);
 
         assertTrue(LhtrkZonesMod.migrateLoadedConfig(cfg));
         assertEquals(1, perm.level);
-        assertTrue(legacySub.isPermanent());
+        assertTrue(perm.hasCells());
+        assertTrue(perm.cells.size() >= 5);
+        assertTrue(perm.subZones.isEmpty());
         assertEquals(0, temp.level);
+        assertTrue(temp.hasCells());
+        assertEquals(4, cfg.level0MaxCells);
+        assertEquals(6, cfg.level1MaxCells);
+        assertEquals(10, cfg.level2MaxCells);
+        assertEquals(16, cfg.level3MaxCells);
+        assertEquals(5, cfg.coopMaxMembers);
+        assertEquals(16, cfg.playerBufferBlocks);
         assertFalse(cfg.bufferBlocksConflict);
     }
 

@@ -89,7 +89,7 @@ public final class BlueMapBridge {
                 .build();
 
         MarkerSet bufferSet = MarkerSet.builder()
-                .label("⬜ Слоти розширення (" + bufferBlocks + " бл.)")
+                .label("⬜ Буферна зона (1 чанк)")
                 .defaultHidden(false)
                 .build();
 
@@ -125,9 +125,10 @@ public final class BlueMapBridge {
             float markerY = z.markerY > -60 ? z.markerY : 68.0f;
 
             boolean isPoly = z.polygon != null && z.polygon.size() >= 3;
+            boolean hasCells = !isPoly && z.hasCells();
             List<LhtrkZonesMod.SubZone> permSubs = new ArrayList<>();
             List<LhtrkZonesMod.SubZone> tempSubs = new ArrayList<>();
-            if (!isPoly && z.subZones != null) {
+            if (!isPoly && !hasCells && z.subZones != null) {
                 for (LhtrkZonesMod.SubZone sub : z.subZones) {
                     if (!sub.isPermanent() && sub.expiresAtMs > 0 && sub.expiresAtMs <= now) continue;
                     if (!z.permanent || sub.isPermanent()) {
@@ -141,6 +142,7 @@ public final class BlueMapBridge {
             List<Shape> outerShapes = new ArrayList<>();
             List<Shape> holeShapes = new ArrayList<>();
             double centerX, centerZ;
+            Area regionAreaForBuffer = null;
 
             if (isPoly) {
                 Shape.Builder sb = Shape.builder();
@@ -157,8 +159,34 @@ public final class BlueMapBridge {
                 outerShapes.add(sb.build());
                 centerX = cnt > 0 ? sx / cnt : 0;
                 centerZ = cnt > 0 ? sz / cnt : 0;
+            } else if (hasCells) {
+                Area cellsArea = buildCellsArea(z.cells, 0.0);
+                regionAreaForBuffer = cellsArea;
+                List<List<Vector2d>> rings = extractRingsFromArea(cellsArea);
+                if (!rings.isEmpty()) {
+                    List<Vector2d> primary = rings.get(0);
+                    outerShapes.add(toShape(primary));
+                    for (int i = 1; i < rings.size(); i++) {
+                        List<Vector2d> r2 = rings.get(i);
+                        if (pointInRing(r2.get(0), primary)) {
+                            holeShapes.add(toShape(r2));
+                        } else {
+                            outerShapes.add(toShape(r2));
+                        }
+                    }
+                } else {
+                    outerShapes.add(Shape.createRect(z.minBlockX(), z.minBlockZ(), z.maxBlockX(), z.maxBlockZ()));
+                }
+                double sx = 0, sz = 0;
+                for (RegionGrid.GridCell c : z.cells) {
+                    sx += c.centerBlockX();
+                    sz += c.centerBlockZ();
+                }
+                centerX = sx / z.cells.size();
+                centerZ = sz / z.cells.size();
             } else if (!permSubs.isEmpty()) {
                 Area unionArea = buildZoneArea(z, permSubs, 0.0);
+                regionAreaForBuffer = unionArea;
                 List<List<Vector2d>> rings = extractRingsFromArea(unionArea);
                 if (!rings.isEmpty()) {
                     List<Vector2d> primary = rings.get(0);
@@ -182,6 +210,7 @@ public final class BlueMapBridge {
                 double maxX = z.maxBlockX();
                 double maxZ = z.maxBlockZ();
                 outerShapes.add(Shape.createRect(minX, minZ, maxX, maxZ));
+                regionAreaForBuffer = new Area(new Rectangle2D.Double(minX, minZ, maxX - minX, maxZ - minZ));
                 centerX = (minX + maxX) * 0.5;
                 centerZ = (minZ + maxZ) * 0.5;
             }
@@ -245,53 +274,38 @@ public final class BlueMapBridge {
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
 
-            // Expansion slot grid visualization for player zones (grey slots never conflict with neighbors!)
-            boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
-            if (!isSystem && !isPoly && bufBlocks > 0) {
-                double minX = z.minBlockX();
-                double minZ = z.minBlockZ();
-                int maxSlotsForLevel = LhtrkZonesMod.maxSubSlotsForLevel(level);
-                boolean drawSlotGrid = !z.permanent || maxSlotsForLevel > 0;
-
-                if (drawSlotGrid) {
-                    double slotSize = Math.max(16.0, LhtrkZonesMod.getSubZoneSizeBlocks());
-                    double originX = minX - slotSize;
-                    double originZ = minZ - slotSize;
-                    int slotNum = 0;
-                    for (int row = 0; row < 4; row++) {
-                        for (int col = 0; col < 4; col++) {
-                            if ((col == 1 || col == 2) && (row == 1 || row == 2)) continue;
-                            slotNum++;
-                            boolean occupied = false;
-                            if (z.subZones != null) {
-                                for (LhtrkZonesMod.SubZone sub : z.subZones) {
-                                    if (!sub.isPermanent() && sub.expiresAtMs > 0 && sub.expiresAtMs <= now) continue;
-                                    if (sub.slotCol == col && sub.slotRow == row) {
-                                        occupied = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (occupied) continue;
-
-                            double sx0 = originX + col * slotSize;
-                            double sz0 = originZ + row * slotSize;
-                            Shape slotShape = Shape.createRect(sx0, sz0, sx0 + slotSize, sz0 + slotSize);
-                            String slotHint = z.permanent
-                                    ? ("Вільний слот розширення <b>" + (int) slotSize + "×" + (int) slotSize + " бл.</b> навколо «" + escapeHtml(z.name) + "» (ліміт рівня " + level + ": до " + maxSlotsForLevel + " шт.).<br/>Стань тут і пропиши <code>/zone sub</code>.")
-                                    : ("Вільний квадрат <b>" + (int) slotSize + "×" + (int) slotSize + " бл.</b> навколо «" + escapeHtml(z.name) + "».");
-                            ShapeMarker slotMarker = ShapeMarker.builder()
-                                    .label("Слот #" + slotNum + " (" + z.name + ")")
-                                    .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>" + slotHint + "</div>")
-                                    .shape(slotShape, markerY - 0.5f)
-                                    .fillColor(new Color(148, 163, 184, 0.10f))
-                                    .lineColor(new Color(148, 163, 184, 0.42f))
-                                    .lineWidth(1)
-                                    .depthTestEnabled(false)
-                                    .build();
-                            bufferSet.put("slot_" + z.id + "_" + col + "_" + row, slotMarker);
+            // 1-chunk (16-block) visual-only grey buffer around merged player region polygon
+            boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank()
+                    || "server".equalsIgnoreCase(z.ownerUuid) || "SYSTEM".equalsIgnoreCase(z.ownerUuid);
+            if (!isSystem && !isPoly && bufBlocks > 0 && regionAreaForBuffer != null) {
+                Area expanded = hasCells
+                        ? buildCellsArea(z.cells, bufBlocks)
+                        : buildZoneArea(z, permSubs, bufBlocks);
+                expanded.subtract(regionAreaForBuffer);
+                List<List<Vector2d>> bufRings = extractRingsFromArea(expanded);
+                if (!bufRings.isEmpty()) {
+                    List<Vector2d> primaryBuf = bufRings.get(0);
+                    List<Shape> bufHoles = new ArrayList<>();
+                    for (int i = 1; i < bufRings.size(); i++) {
+                        if (pointInRing(bufRings.get(i).get(0), primaryBuf)) {
+                            bufHoles.add(toShape(bufRings.get(i)));
                         }
                     }
+                    ShapeMarker.Builder bufBuilder = ShapeMarker.builder()
+                            .label("Буфер (" + z.name + ")")
+                            .detail("<div style='font-family:sans-serif;font-size:12px;color:#CBD5E1;'>"
+                                    + "Буферна зона (1 чанк / " + (int) bufBlocks + " бл.) навколо «<b>" + escapeHtml(z.name) + "</b>».<br/>"
+                                    + "Візуальний орієнтир, щоб не будувати впритул до сусідів."
+                                    + "</div>")
+                            .shape(toShape(primaryBuf), markerY - 0.5f)
+                            .fillColor(new Color(148, 163, 184, 0.12f))
+                            .lineColor(new Color(148, 163, 184, 0.45f))
+                            .lineWidth(1)
+                            .depthTestEnabled(false);
+                    if (!bufHoles.isEmpty()) {
+                        bufBuilder.holes(bufHoles.toArray(new Shape[0]));
+                    }
+                    bufferSet.put("buf_" + z.id, bufBuilder.build());
                 }
             }
         }
@@ -329,6 +343,19 @@ public final class BlueMapBridge {
         map.getMarkerSets().put(BUFFER_SET_ID, bufferSet);
         map.getMarkerSets().put(ICONS_SET_ID, iconsSet);
         map.getMarkerSets().put(INFRA_SET_ID, infraSet);
+    }
+
+    /** Unions all {@code 32×32} grid cells of a Regions v3 zone into a single seamless {@link Area}. */
+    private static Area buildCellsArea(List<RegionGrid.GridCell> cells, double expandBlocks) {
+        Area area = new Area();
+        if (cells == null) return area;
+        for (RegionGrid.GridCell c : cells) {
+            double sx = c.minBlockX() - expandBlocks;
+            double sz = c.minBlockZ() - expandBlocks;
+            double size = RegionGrid.CELL_SIZE + expandBlocks * 2.0;
+            area.add(new Area(new Rectangle2D.Double(sx, sz, size, size)));
+        }
+        return area;
     }
 
     /** Unions a zone's base rectangle with all its permanent expansion sub-slots using Java2D {@link Area}. */
@@ -431,7 +458,7 @@ public final class BlueMapBridge {
         String safeName = escapeHtml(z.name);
         String safeOwner = escapeHtml(z.ownerName);
         String encodedOwner = URLEncoder.encode(z.ownerName == null ? "" : z.ownerName, StandardCharsets.UTF_8);
-        String badgeText = (z.customBadge != null && !z.customBadge.isBlank()) ? z.customBadge : style.displayName;
+        String badgeText = (z.customBadge != null && !z.customBadge.isBlank()) ? z.customBadge : z.displayStyleLabel();
         String safeStyle = escapeHtml(badgeText);
 
         boolean isSystem = z.ownerUuid == null || z.ownerUuid.isBlank() || "server".equalsIgnoreCase(z.ownerUuid);
@@ -458,7 +485,8 @@ public final class BlueMapBridge {
         } else {
             String bt = z.resolvedBaseType();
             neighborHtml = switch (bt) {
-                case "open" -> "<span style='color:#4ADE80;'>🤝 Відкритий для сусідів</span>";
+                case "open" -> "<span style='color:#4ADE80;'>🤝 Відкритий регіон</span>";
+                case "closed" -> "<span style='color:#38BDF8;'>🚪 Закритий регіон</span>";
                 case "proposals" -> "<span style='color:#38BDF8;'>💡 Відкритий до пропозицій</span>";
                 default -> "<span style='color:#94A3B8;'>🔒 Особиста база</span>";
             };
@@ -471,6 +499,11 @@ public final class BlueMapBridge {
         }
 
         StringBuilder extraHtml = new StringBuilder();
+        if (z.customStyleDescription != null && !z.customStyleDescription.isBlank()) {
+            extraHtml.append("<div style='margin-top:4px;font-size:12px;color:#CBD5E1;font-style:italic;'>")
+                    .append(escapeHtml(z.customStyleDescription))
+                    .append("</div>");
+        }
         if (!isSystem && z.ownerUuid != null) {
             try {
                 CoopManager.CoopEntry coop = LhtrkZonesMod.getCoopManager().findByMember(UUID.fromString(z.ownerUuid));
@@ -479,21 +512,17 @@ public final class BlueMapBridge {
                             .append(escapeHtml(coop.name))
                             .append("</b> (")
                             .append(coop.memberUuids.size())
+                            .append("/")
+                            .append(LhtrkZonesMod.getMaxMembersPerZone())
                             .append(")</div>");
                 }
             } catch (IllegalArgumentException ignored) {
             }
         }
         if (z.members != null && !z.members.isEmpty()) {
-            int subs = z.subZones != null ? z.subZones.size() : 0;
-            String subSuffix = subs > 0 ? (" · слотів: " + subs) : "";
-            extraHtml.append("<div style='margin-top:4px;font-size:12px;color:#CBD5E1;'>Учасники: ")
+            extraHtml.append("<div style='margin-top:4px;font-size:12px;color:#CBD5E1;'>Учасники (")
+                    .append(z.members.size()).append("/").append(LhtrkZonesMod.getMaxMembersPerZone()).append("): ")
                     .append(escapeHtml(String.join(", ", z.members)))
-                    .append(subSuffix)
-                    .append("</div>");
-        } else if (!isSystem && z.subZones != null && !z.subZones.isEmpty()) {
-            extraHtml.append("<div style='margin-top:4px;font-size:12px;color:#CBD5E1;'>Слотів розширення: ")
-                    .append(z.subZones.size())
                     .append("</div>");
         }
 
@@ -501,10 +530,16 @@ public final class BlueMapBridge {
                 ? "<div style='width:28px;height:28px;border-radius:4px;background:" + hex + "26;border:1px solid " + hex + "88;display:flex;align-items:center;justify-content:center;color:" + hex + ";font-weight:700;font-size:15px;'>✦</div>"
                 : "<img src='https://mc-heads.net/avatar/" + encodedOwner + "/28' width='28' height='28' style='border-radius:4px;'/>";
 
-        int sb = z.resolvedSizeBlocks();
-        String sizeHtml = (z.polygon != null && z.polygon.size() >= 3)
-                ? ""
-                : (" <span style='font-size:11px;color:#94A3B8;'>(" + sb + "×" + sb + " бл.)</span>");
+        String sizeHtml;
+        if (z.polygon != null && z.polygon.size() >= 3) {
+            sizeHtml = "";
+        } else if (z.hasCells()) {
+            int maxC = LhtrkZonesMod.maxCellsForLevel(level);
+            sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + z.cells.size() + "/" + maxC + " кліт. 32×32)</span>";
+        } else {
+            int sb = z.resolvedSizeBlocks();
+            sizeHtml = " <span style='font-size:11px;color:#94A3B8;'>(" + sb + "×" + sb + " бл.)</span>";
+        }
 
         return "<div style='font-family:sans-serif;min-width:220px;max-width:290px;line-height:1.45;'>"
                 + "<div style='display:flex;align-items:center;gap:8px;margin-bottom:6px;'>"
