@@ -1893,7 +1893,6 @@ public final class ProfileDialog {
         if (current.length() > 3000) current = current.substring(0, 3000);
 
         List<MutableComponent> guide = new ArrayList<>();
-        List<MutableComponent> guide = new ArrayList<>();
         guide.add(subLeftLine(iconPrefix(ICON_RPBIO).append(headerText(" Редагування передісторії:", theme, data.accentColor))));
         for (String ln : wrapByPixels("Напиши передісторію свого персонажа на Маяку (до 3000 символів). Якщо стерти текст — повернеться стандартна історія.", 344, 4)) {
             guide.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
