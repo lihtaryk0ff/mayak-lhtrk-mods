@@ -134,6 +134,7 @@ public final class ProfileDialog {
     private static final String ICON_THEME_NIGHT = "\uE16D";
     private static final String ICON_THEME_SCROLL = "\uE16E";
     private static final String ICON_THEME_AMETHYST = "\uE16F";
+    private static final String ICON_THEME_MONO_DARK = "\uE27F";
     private static final String ICON_REGION = "\uE14E";
     private static final String ICON_PALETTE = "\uE146";
     private static final String ICON_SEARCH = "\uE147";
@@ -321,7 +322,13 @@ public final class ProfileDialog {
 
     private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
             "mayak_light", '\uE220', true,
-            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x168A52, 0x2B231D,
+            0x181A1F, 0x555B66, 0x7A8290, 0x15803D, 0x181A1F,
+            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
+    );
+
+    private static final ThemeSpec THEME_MONO_DARK = new ThemeSpec(
+            "mono_dark", '\uE260', false,
+            0xEAECEF, 0xA0A6B2, 0x6E7582, 0x4ADE80, 0xEAECEF,
             202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
@@ -349,8 +356,9 @@ public final class ProfileDialog {
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String[][] THEME_OPTIONS = {
-            {"dark",        "Маяк Ніч",   ICON_THEME_MAYAK_NIGHT},
-            {"mayak_light", "Маяк Шовк",  ICON_THEME_MAYAK_SILK},
+            {"dark",        "Маяк Неон",  ICON_THEME_MAYAK_NIGHT},
+            {"mono_dark",   "Темна",      ICON_THEME_MONO_DARK},
+            {"mayak_light", "Світла",     ICON_THEME_MAYAK_SILK},
             {"light",       "Шовк",       ICON_THEME_SILK},
             {"midnight",    "Ніч",        ICON_THEME_NIGHT},
             {"book",        "РП сувій",   ICON_THEME_SCROLL},
@@ -530,7 +538,8 @@ public final class ProfileDialog {
                 // + Friends/DM icons (\uE179..\uE17A -> 10px -> adv 11px, \uE17B..\uE17C -> 13px -> adv 14px)
                 0xE170, 14, 0xE171, 14, 0xE172, 14, 0xE173, 14,
                 0xE174, 14, 0xE175, 14, 0xE176, 14, 0xE177, 14, 0xE178, 17,
-                0xE179, 11, 0xE17A, 11, 0xE17B, 14, 0xE17C, 14
+                0xE179, 11, 0xE17A, 11, 0xE17B, 14, 0xE17C, 14,
+                0xE27F, 11
         };
         for (int i = 0; i < pairs.length; i += 2) {
             EXACT_CHAR_WIDTHS.put(pairs[i], pairs[i + 1]);
@@ -550,6 +559,7 @@ public final class ProfileDialog {
         return switch (data.theme) {
             case "light" -> THEME_LIGHT;
             case "mayak_light" -> THEME_MAYAK_LIGHT;
+            case "mono_dark" -> THEME_MONO_DARK;
             case "midnight" -> THEME_MIDNIGHT;
             case "book" -> THEME_BOOK;
             case "grimoire" -> THEME_GRIMOIRE;
@@ -672,7 +682,8 @@ public final class ProfileDialog {
                 if (!isOwner) return;
                 String newTheme = tag.getStringOr("theme", target.theme);
                 if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("mayak_light")
-                        || newTheme.equals("midnight") || newTheme.equals("book") || newTheme.equals("grimoire")) {
+                        || newTheme.equals("mono_dark") || newTheme.equals("midnight")
+                        || newTheme.equals("book") || newTheme.equals("grimoire")) {
                     target.theme = newTheme;
                     ProfileStorage.save(target);
                 }
