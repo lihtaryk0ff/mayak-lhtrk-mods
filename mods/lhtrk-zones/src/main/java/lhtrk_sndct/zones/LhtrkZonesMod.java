@@ -171,6 +171,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public int editCooldownMinutes = 10;
         public int spawnProtectBlocks = 32;
         public String discordUrl = "https://discord.gg/gxEgpubfqa";
+        public String webMapUrl = "http://51.195.148.135:40001";
         public List<String> purposes = new ArrayList<>(ZonePurpose.DEFAULT_PURPOSES);
         public List<ZoneEntry> zones = new ArrayList<>();
         public List<InfraPoi> infraPois = new ArrayList<>();
@@ -1933,6 +1934,13 @@ public class LhtrkZonesMod implements ModInitializer {
 
     public static int getMaxMembersPerZone() {
         return MAX_MEMBERS_PER_ZONE;
+    }
+
+    public static String getWebMapUrl() {
+        if (config != null && config.webMapUrl != null && !config.webMapUrl.isBlank()) {
+            return config.webMapUrl.trim();
+        }
+        return "http://51.195.148.135:40001";
     }
 
     static Path getServerDir() {

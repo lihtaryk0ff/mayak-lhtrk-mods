@@ -6,6 +6,7 @@ import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.core.LhtrkText;
 import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
@@ -19,11 +20,13 @@ import net.minecraft.server.dialog.DialogAction;
 import net.minecraft.server.dialog.Input;
 import net.minecraft.server.dialog.MultiActionDialog;
 import net.minecraft.server.dialog.action.CustomAll;
+import net.minecraft.server.dialog.action.StaticAction;
 import net.minecraft.server.dialog.body.DialogBody;
 import net.minecraft.server.dialog.body.PlainMessage;
 import net.minecraft.server.dialog.input.TextInput;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +34,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -126,6 +130,8 @@ public final class RegionDialog {
         String btn150()      { return String.valueOf((char) (glyphBase + 20)); }
         char cardRegMap()    { return (char) (glyphBase + 24); }
         char cardRegLegend() { return (char) (glyphBase + 25); }
+        char cardRegDescL()  { return (char) (glyphBase + 26); }
+        char cardRegDescR()  { return (char) (glyphBase + 27); }
     }
 
     private static final ThemeSpec THEME_LIGHT = new ThemeSpec(
@@ -388,28 +394,31 @@ public final class RegionDialog {
         addMapAndLegendTiles(lines, viewer, zone, theme, vs);
         lines.add(blankGridLine());
 
-        // Tile 3: Bottom full-width Description / Micro-Guide card (380x74)
+        // Tile 3: Bottom full-width Description / Micro-Guide card (380x92)
         List<MutableComponent> descLines = new ArrayList<>();
         if (zone == null) {
             descLines.add(cardLine(iconPrefix(ICON_REGION).append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
-            descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки) і натисни «Створити регіон».", theme.primaryText())));
-            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі (лінія, Г, Т, хрест).", theme.secondaryText())));
-            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку (по 1 чанку з кожного боку).", theme.secondaryText())));
+            descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
+            descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
+            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.secondaryText())));
+            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку", theme.secondaryText())));
+            descLines.add(cardLine(plain("  (по 1 чанку з кожного боку).", theme.secondaryText())));
             if (notice != null && !notice.isBlank()) {
                 descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
             } else {
-                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай 3D-межі прямо з цього меню.", theme.mutedText())));
+                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай регіони на онлайн-мапі.", theme.mutedText())));
             }
-            appendGuideCardLines(lines, theme, descLines);
+            appendDescCardLines(lines, theme, descLines);
 
             List<ActionButton> actions = List.of(
                     styledBtn189(theme, ICON_STAR, "Створити регіон", theme.onlineColor(), "create_step1", new CompoundTag()),
                     styledBtn189(theme, ICON_REGION, "Карта клітинок", theme.btnTextPrimary(), "cell_map", new CompoundTag()),
-                    styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag()),
-                    styledCloseBtn189(theme)
+                    styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
+                            LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"),
+                    styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag())
             );
             MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіони Маяка", theme, vs.accentRgb(), vs.boldHeaders()));
-            showDialog(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2);
+            showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2, styledCloseBtn189(theme));
             return;
         }
 
@@ -446,6 +455,8 @@ public final class RegionDialog {
 
         List<ActionButton> actions = new ArrayList<>();
         actions.add(styledBtn189(theme, ICON_REGION, "Карта і клітинки (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "cell_map", new CompoundTag()));
+        actions.add(styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
+                LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"));
         actions.add(styledBtn189(theme, ICON_STAR, "Підсвітити межі (20с)", theme.btnTextPrimary(), "preview", new CompoundTag()));
         actions.add(styledBtn189(theme, ICON_PEN, "Стиль та опис", theme.btnTextPrimary(), "edit_style", new CompoundTag()));
         actions.add(styledBtn189(theme, ICON_GEAR, "Налаштування", theme.btnTextPrimary(), "settings", new CompoundTag()));
@@ -853,28 +864,29 @@ public final class RegionDialog {
         // Row 2: Clean breathing room below header divider
         lines.add(blankGridLine());
 
-        // 13 columns x 9 rows of exact 9x9 GUI px square icons (13 * 9 = 117px wide)
-        final int cols = 13;
-        final int rows = 9;
+        // 15 columns x 15 rows of exact 9x9 GUI px square icons (15 * 9 = 135px wide)
+        final int cols = 15;
+        final int rows = 15;
         final int halfC = cols / 2;
         final int halfR = rows / 2;
-        final int gridStartX = (MAP_CARD_W - cols * 9) / 2; // 55px
+        final int gridStartX = (MAP_CARD_W - cols * 9) / 2; // 46px
+        final int centerColMidX = gridStartX + halfC * 9 + 4; // 113px (exact center of middle cell)
 
-        // Legend rows mapped onto rows 3, 5, 7, 9, 11, 13 for even vertical rhythm
-        MutableComponent[] legendItems = new MutableComponent[11];
-        legendItems[0]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
-        legendItems[2]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
-        legendItems[4]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
-        legendItems[6]  = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
-        legendItems[8]  = legendEntry(MAP_CELL_BUFFER, "Буфер (1 чанк)", theme);
-        legendItems[10] = legendEntry(MAP_CELL_FREE,   "Вільна земля", theme);
+        // Legend rows mapped onto indices 1, 4, 7, 10, 13, 16 across the 17 vertical rows (0..16)
+        MutableComponent[] legendItems = new MutableComponent[rows + 2];
+        legendItems[1]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
+        legendItems[4]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
+        legendItems[7]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
+        legendItems[10] = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
+        legendItems[13] = legendEntry(MAP_CELL_BUFFER, "Буфер (1 чанк)", theme);
+        legendItems[16] = legendEntry(MAP_CELL_FREE,   "Вільна земля", theme);
 
-        // Row 3 (index 0): Compass ПН centered above map + Legend item 1
+        // Row 3 (index 0): Compass ПН centered directly above center column
         MutableComponent northLbl = plain("ПН", theme.secondaryText());
-        int northX = (MAP_CARD_W - estimatePixelWidth(northLbl)) / 2;
+        int northX = centerColMidX - estimatePixelWidth(northLbl) / 2;
         lines.add(twoColRow(northX, northLbl, LEGEND_CARD_X + 10, legendItems[0]));
 
-        // Rows 4..12 (indices 1..9): 9 map rows with ЗХ / СХ on the center row (dr == 0)
+        // Rows 4..18 (indices 1..15): 15 map rows with ЗХ / СХ on the center row (dr == 0)
         for (int rIdx = 0; rIdx < rows; rIdx++) {
             int dr = rIdx - halfR;
             MutableComponent mapRow = Component.empty();
@@ -908,12 +920,12 @@ public final class RegionDialog {
             lines.add(twoColRow(rowStartX, mapRow, LEGEND_CARD_X + 10, legendItems[rIdx + 1]));
         }
 
-        // Row 13 (index 10): Compass ПД centered below map + Legend item 6
+        // Row 19 (index 16): Compass ПД centered directly below center column + Legend item 6
         MutableComponent southLbl = plain("ПД", theme.secondaryText());
-        int southX = (MAP_CARD_W - estimatePixelWidth(southLbl)) / 2;
-        lines.add(twoColRow(southX, southLbl, LEGEND_CARD_X + 10, legendItems[10]));
+        int southX = centerColMidX - estimatePixelWidth(southLbl) / 2;
+        lines.add(twoColRow(southX, southLbl, LEGEND_CARD_X + 10, legendItems[rows + 1]));
 
-        // Rows 14..15: Bottom breathing room inside 146px cards
+        // Rows 20..21: Bottom breathing room inside 200px cards
         lines.add(blankGridLine());
         lines.add(blankGridLine());
     }
@@ -956,6 +968,21 @@ public final class RegionDialog {
             }
         }
         while (out.size() - startSize < 8) {
+            out.add(blankGridLine());
+        }
+    }
+
+    private static void appendDescCardLines(List<MutableComponent> out, ThemeSpec theme, List<MutableComponent> contentLines) {
+        int startSize = out.size();
+        out.add(fullWidthCardAnchorLine(theme.cardRegDescL(), theme.cardRegDescR(), 190));
+        if (!contentLines.isEmpty()) {
+            out.add(contentLines.get(0));
+            out.add(blankGridLine());
+            for (int i = 1; i < contentLines.size(); i++) {
+                out.add(contentLines.get(i));
+            }
+        }
+        while (out.size() - startSize < 10) {
             out.add(blankGridLine());
         }
     }
@@ -1168,6 +1195,32 @@ public final class RegionDialog {
         );
     }
 
+    private static ActionButton styledUrlBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
+                                                String url, String hoverTip) {
+        MutableComponent content = Component.empty();
+        if (iconGlyph != null && !iconGlyph.isEmpty()) {
+            content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
+        }
+        content.append(Component.literal(text).withColor(color));
+
+        int contentW = estimatePixelWidth(content);
+        if ((contentW & 1) != 0) {
+            content.append(noShadowShift(1));
+            contentW += 1;
+        }
+        int skinPxW = 188;
+        int dx = -(skinPxW - contentW) / 2;
+        int skinAdv = skinPxW + 1;
+        MutableComponent skinned = Component.literal(pxShift(dx) + theme.btn189() + pxShift(-(dx + skinAdv)))
+                .setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(content);
+
+        return new ActionButton(
+                new CommonButtonData(skinned, Optional.of(Component.literal(hoverTip)), 188),
+                Optional.of(new StaticAction(new ClickEvent.OpenUrl(URI.create(url))))
+        );
+    }
+
     private static ActionButton styledCloseBtn189(ThemeSpec theme) {
         int closeCol = errorCol(theme);
         MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
@@ -1296,15 +1349,32 @@ public final class RegionDialog {
         return total[0];
     }
 
-    private static int charPxWidth(int cp) {
-        return switch (cp) {
-            case 'i', '!', ':', ';', '|', '.', ',', '\'', 'і', 'І', 'ї', 'Ї' -> 2;
-            case 'l', '`' -> 3;
-            case ' ', 'I', 't', '[', ']', '(', ')', '·' -> 4;
-            case 'f', 'k', '<', '>', '{', '}', '«', '»', '•' -> 5;
-            case '◆', '■', '□', '✦', '◇', '✔', '✖', '⚠', '▲' -> 7;
-            default -> 6;
+    private static final Map<Integer, Integer> EXACT_CHAR_WIDTHS = new HashMap<>();
+
+    static {
+        int[] pairs = {
+                0x0020, 4, 0x0021, 2, 0x0022, 4, 0x0027, 2, 0x0028, 4, 0x0029, 4, 0x002A, 4, 0x002C, 2,
+                0x002E, 2, 0x003A, 2, 0x003B, 2, 0x003C, 5, 0x003E, 5, 0x0040, 7, 0x0049, 4, 0x005B, 4,
+                0x005D, 4, 0x0060, 3, 0x0066, 5, 0x0069, 2, 0x006B, 5, 0x006C, 3, 0x0074, 4, 0x007B, 4,
+                0x007C, 2, 0x007D, 4, 0x007E, 7, 0x00A1, 2, 0x00A4, 8, 0x00A6, 2, 0x00A8, 4, 0x00A9, 8,
+                0x00AA, 5, 0x00AB, 7, 0x00AD, 4, 0x00AE, 8, 0x00B0, 5, 0x00B2, 5, 0x00B3, 5, 0x00B4, 3,
+                0x00B6, 7, 0x00B7, 2, 0x00B9, 4, 0x00BA, 5, 0x00BB, 7, 0x00BC, 8, 0x00BD, 8, 0x00BE, 8,
+                0x0402, 8, 0x0406, 4, 0x0407, 4, 0x0409, 8, 0x040A, 7, 0x040B, 7, 0x0414, 7, 0x0416, 8,
+                0x0424, 8, 0x0426, 7, 0x0428, 8, 0x0429, 9, 0x042A, 7, 0x042B, 8, 0x042E, 8, 0x0433, 5,
+                0x0434, 7, 0x043A, 5, 0x0449, 7, 0x044A, 7, 0x044B, 7, 0x044E, 8, 0x0452, 7, 0x0453, 5,
+                0x0456, 2, 0x0457, 4, 0x0459, 8, 0x045A, 7, 0x045B, 7, 0x045C, 5, 0x0492, 7, 0x0495, 5,
+                0x0496, 9, 0x0497, 7, 0x049A, 7, 0x2010, 4, 0x2011, 4, 0x2013, 7, 0x2014, 9, 0x2018, 3,
+                0x2019, 3, 0x201A, 3, 0x201C, 5, 0x201D, 5, 0x201E, 5, 0x2022, 3, 0x2026, 8, 0x2039, 4,
+                0x203A, 4, 0x2116, 10, 0x2190, 8, 0x2192, 8, 0x2500, 9, 0x2588, 9, 0x25B8, 6, 0x25C0, 7,
+                0x25C6, 7, 0x25A0, 6, 0x25CB, 6, 0x25CF, 5, 0x2605, 8, 0x2714, 7, 0x2718, 7, 0x274C, 7, 0x2764, 8
         };
+        for (int i = 0; i < pairs.length; i += 2) {
+            EXACT_CHAR_WIDTHS.put(pairs[i], pairs[i + 1]);
+        }
+    }
+
+    private static int charPxWidth(int cp) {
+        return EXACT_CHAR_WIDTHS.getOrDefault(cp, 6);
     }
 
     private static String pxShift(int px) {
