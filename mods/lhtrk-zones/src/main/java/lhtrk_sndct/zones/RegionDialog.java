@@ -394,25 +394,25 @@ public final class RegionDialog {
         addMapAndLegendTiles(lines, viewer, zone, theme, vs);
         lines.add(blankGridLine());
 
-        // Tile 3: Bottom full-width Description / Micro-Guide card (380x92)
+        // Tile 3: Status bar under the Map + Bottom full-width Description / Micro-Guide card (380x92)
         List<MutableComponent> descLines = new ArrayList<>();
         if (zone == null) {
             RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
             String statusText;
             boolean canCreateHere = false;
             if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
-                statusText = "✖ Тільки у світі Маяк";
+                statusText = "✖ Ти не у світі Маяк — створення регіону доступне лише на Маяку.";
             } else if (LhtrkZonesMod.isCellSpawnProtected(cur)) {
-                statusText = "✖ Зона спавну Маяка";
+                statusText = "✖ Охоронна зона спавну Маяка — відійди далі від спавну.";
             } else {
                 LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
                 LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, null) : null;
                 if (occ != null) {
-                    statusText = "✖ Зайнято: «" + trimText(occ.name, 16) + "»";
+                    statusText = "✖ Клітинка зайнята регіоном «" + trimText(occ.name, 28) + "».";
                 } else if (nearBuf != null) {
-                    statusText = "✖ Буфер: «" + trimText(nearBuf.name, 16) + "»";
+                    statusText = "✖ Буфер «" + trimText(nearBuf.name, 26) + "» (потрібен проміжок 1 клітинка).";
                 } else {
-                    statusText = "✔ Вільна — можна створити тут!";
+                    statusText = "✔ Вільна клітинка [" + cur.gx + ", " + cur.gz + "] — можна створити регіон тут!";
                     canCreateHere = true;
                 }
             }
@@ -422,12 +422,11 @@ public final class RegionDialog {
             } else {
                 statusCol = canCreateHere ? theme.onlineColor() : errorCol(theme);
             }
-            MutableComponent descHdrLeft = iconPrefix(ICON_REGION)
-                    .append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()));
-            MutableComponent descHdrRight = plain(statusText, statusCol);
-            int rightX = Math.max(150, GRID_WIDTH - 12 - estimatePixelWidth(descHdrRight));
+            lines.add(statusBarLine(plain(statusText, statusCol), theme));
+            lines.add(blankGridLine());
 
-            descLines.add(twoColRow(12, descHdrLeft, rightX, descHdrRight));
+            descLines.add(cardLine(iconPrefix(ICON_REGION)
+                    .append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
             descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
             descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
             descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.primaryText())));
@@ -1163,6 +1162,18 @@ public final class RegionDialog {
             combined.append(lines.get(i));
         }
         return new PlainMessage(combined, UNIFIED_WIDGET_WIDTH);
+    }
+
+    private static MutableComponent statusBarLine(MutableComponent content, ThemeSpec theme) {
+        int padX = "grimoire".equals(theme.id()) ? 14 : 10;
+        int cw = estimatePixelWidth(content);
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
+        MutableComponent row = Component.empty()
+                .append(Component.literal(barSeq).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow()))
+                .append(content);
+        int rem = GRID_WIDTH - padX - cw;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
     }
 
     private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
