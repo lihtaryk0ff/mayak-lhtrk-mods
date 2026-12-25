@@ -400,13 +400,13 @@ public final class RegionDialog {
             descLines.add(cardLine(iconPrefix(ICON_REGION).append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
             descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
             descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
-            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.secondaryText())));
-            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку", theme.secondaryText())));
-            descLines.add(cardLine(plain("  (по 1 чанку з кожного боку).", theme.secondaryText())));
+            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.primaryText())));
+            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку", theme.primaryText())));
+            descLines.add(cardLine(plain("  (по 1 чанку з кожного боку).", theme.primaryText())));
             if (notice != null && !notice.isBlank()) {
                 descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
             } else {
-                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай регіони на онлайн-мапі.", theme.mutedText())));
+                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай регіони на онлайн-мапі.", theme.primaryText())));
             }
             appendDescCardLines(lines, theme, descLines);
 
