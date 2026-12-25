@@ -397,7 +397,37 @@ public final class RegionDialog {
         // Tile 3: Bottom full-width Description / Micro-Guide card (380x92)
         List<MutableComponent> descLines = new ArrayList<>();
         if (zone == null) {
-            descLines.add(cardLine(iconPrefix(ICON_REGION).append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
+            RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+            String statusText;
+            boolean canCreateHere = false;
+            if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+                statusText = "✖ Тільки у світі Маяк";
+            } else if (LhtrkZonesMod.isCellSpawnProtected(cur)) {
+                statusText = "✖ Зона спавну Маяка";
+            } else {
+                LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
+                LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, null) : null;
+                if (occ != null) {
+                    statusText = "✖ Зайнято: «" + trimText(occ.name, 16) + "»";
+                } else if (nearBuf != null) {
+                    statusText = "✖ Буфер: «" + trimText(nearBuf.name, 16) + "»";
+                } else {
+                    statusText = "✔ Вільна — можна створити тут!";
+                    canCreateHere = true;
+                }
+            }
+            int statusCol;
+            if ("book".equals(theme.id())) {
+                statusCol = canCreateHere ? 0x6EE7B7 : 0xFCA5A5;
+            } else {
+                statusCol = canCreateHere ? theme.onlineColor() : errorCol(theme);
+            }
+            MutableComponent descHdrLeft = iconPrefix(ICON_REGION)
+                    .append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()));
+            MutableComponent descHdrRight = plain(statusText, statusCol);
+            int rightX = Math.max(150, GRID_WIDTH - 12 - estimatePixelWidth(descHdrRight));
+
+            descLines.add(twoColRow(12, descHdrLeft, rightX, descHdrRight));
             descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
             descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
             descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.primaryText())));
@@ -412,13 +442,13 @@ public final class RegionDialog {
 
             List<ActionButton> actions = List.of(
                     styledBtn189(theme, ICON_STAR, "Створити регіон", theme.onlineColor(), "create_step1", new CompoundTag()),
-                    styledBtn189(theme, ICON_REGION, "Карта клітинок", theme.btnTextPrimary(), "cell_map", new CompoundTag()),
                     styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
                             LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"),
-                    styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag())
+                    styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag()),
+                    styledCloseBtn189(theme)
             );
             MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіони Маяка", theme, vs.accentRgb(), vs.boldHeaders()));
-            showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2, styledCloseBtn189(theme));
+            showDialog(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2);
             return;
         }
 
