@@ -193,6 +193,35 @@ public final class RegionDialog {
         openMain(viewer, null, false);
     }
 
+    /**
+     * OP-only UI inspection helper: opens any Region dialog screen directly for automated live screenshot QA.
+     */
+    public static boolean openTourScreen(ServerPlayer viewer, String screen) {
+        if (screen == null) return false;
+        switch (screen.toLowerCase(Locale.ROOT)) {
+            case "main" -> openMain(viewer, null, false);
+            case "step1" -> openCreateStep1(viewer, null);
+            case "step2" -> {
+                WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
+                if (d.name == null || d.name.isBlank()) d.name = "Тестовий Регіон";
+                openStylePicker(viewer, null);
+            }
+            case "step3" -> {
+                WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
+                if (d.name == null || d.name.isBlank()) d.name = "Тестовий Регіон";
+                openCreateStep3(viewer, null);
+            }
+            case "cell_map" -> openCellMap(viewer, null, false);
+            case "settings" -> openSettings(viewer, null, false);
+            case "members" -> openMembers(viewer, null, false);
+            case "delete_confirm" -> openDeleteConfirm(viewer);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static void openCreateWithPrefilledName(ServerPlayer viewer, String rawName) {
         WizardDraft draft = new WizardDraft();
         draft.name = sanitizeLine(rawName, 32);

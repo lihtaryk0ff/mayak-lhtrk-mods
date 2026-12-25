@@ -3124,6 +3124,43 @@ public final class ProfileDialog {
     }
 
     /**
+     * OP-only UI inspection helper: switches the viewer's theme (when {@code themeId} is not "-")
+     * and opens any Profile dialog screen directly for automated live screenshot QA.
+     */
+    public static boolean openTourScreen(ServerPlayer viewer, String themeId, String screen) {
+        ProfileStorage.updateSnapshot(viewer);
+        ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(viewer.getUUID(), viewer.getName().getString());
+        if (themeId != null && !themeId.isBlank() && !themeId.equals("-")) {
+            data.theme = themeId;
+            ProfileStorage.save(data);
+        }
+        if (screen == null) return false;
+        switch (screen.toLowerCase(Locale.ROOT)) {
+            case "main" -> openProfile(viewer, data);
+            case "stats" -> openStatsDialog(viewer, data);
+            case "pin_stats" -> openPinStatsDialog(viewer, data, 0);
+            case "rpbio" -> openRpBioDialog(viewer, data, 0);
+            case "rpbio_edit" -> openEditRpBioDialog(viewer, data);
+            case "friends" -> openFriendsDialog(viewer, data, 0, false);
+            case "wall" -> openWallDialog(viewer, data, 0);
+            case "wall_write" -> openWriteWallDialog(viewer, data);
+            case "dm_inbox" -> openDmInboxDialog(viewer, data, 0);
+            case "dm_chat" -> openDmChatDialog(viewer, data, 0);
+            case "dm_write" -> openDmWriteDialog(viewer, data);
+            case "showcase" -> openShowcasesEditor(viewer, data);
+            case "badge_picker" -> openBadgeSlotPicker(viewer, data, 0);
+            case "adv_picker" -> openAdvSlotPicker(viewer, data, 0, 0, "");
+            case "edit" -> openEditProfileDialog(viewer, data);
+            case "theme_picker" -> openThemePicker(viewer, data);
+            case "accent_picker" -> openAccentPicker(viewer, data, 0);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Sends a DM from sender to partner (requires mutual friendship), and either live-refreshes
      * the recipient's open DM chat window in real time OR sends a clickable chat notification!
      */
