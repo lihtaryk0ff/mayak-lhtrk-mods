@@ -147,7 +147,12 @@ public final class RegionDialog {
     );
     private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
             "mayak_light", '\uE220', true,
-            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x168A52, 0x2B231D,
+            0x181A1F, 0x555B66, 0x7A8290, 0x15803D, 0x181A1F,
+            202, 191, FONT_HEADER_SANS
+    );
+    private static final ThemeSpec THEME_MONO_DARK = new ThemeSpec(
+            "mono_dark", '\uE260', false,
+            0xEAECEF, 0xA0A6B2, 0x6E7582, 0x4ADE80, 0xEAECEF,
             202, 191, FONT_HEADER_SANS
     );
     private static final ThemeSpec THEME_MIDNIGHT = new ThemeSpec(
@@ -1194,6 +1199,7 @@ public final class RegionDialog {
         ThemeSpec spec = switch (themeId) {
             case "light" -> THEME_LIGHT;
             case "mayak_light" -> THEME_MAYAK_LIGHT;
+            case "mono_dark" -> THEME_MONO_DARK;
             case "midnight" -> THEME_MIDNIGHT;
             case "book" -> THEME_BOOK;
             case "grimoire" -> THEME_GRIMOIRE;
