@@ -3379,10 +3379,10 @@ public final class ProfileDialog {
                     total[0] += ITEM_GLYPH_ADV_BY_CHAR.getOrDefault(cp, 23);
                     continue;
                 }
-                // Ignore other PUA overlays except action/profile icons, adv/badge frames, badge icons & header icons (\uE140..\uE17C)
-                if (cp >= 0xE000 && cp <= 0xF8FF && (cp < 0xE140 || cp > 0xE17C)) continue;
+                // Ignore other PUA overlays except action/profile icons, adv/badge frames, badge icons & header icons (\uE140..\uE17C, \uE27F)
+                if (cp >= 0xE000 && cp <= 0xF8FF && (cp < 0xE140 || cp > 0xE17C) && cp != 0xE27F) continue;
 
-                boolean isIcon = (cp >= 0xE140 && cp <= 0xE17C)
+                boolean isIcon = (cp >= 0xE140 && cp <= 0xE17C) || cp == 0xE27F
                         || cp == 0x2600 || cp == 0x2618 || cp == 0x2668 || cp == 0x2727
                         || cp == 0x2756 || cp == 0x2726 || cp == 0x2736 || cp == 0x25B6 || cp == 0x25C9
                         || cp == 0x25C7 || cp == 0x263E || cp == 0x26A0 || cp == 0x231A;
