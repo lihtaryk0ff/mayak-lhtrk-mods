@@ -861,7 +861,8 @@ public final class RegionDialog {
         MutableComponent legHdr = plaqueHeaderText("Легенда", theme, vs.accentRgb(), vs.boldHeaders());
         lines.add(twoColRow(12, mapHdr, LEGEND_CARD_X + 12, legHdr));
 
-        // Row 2: Clean breathing room below header divider
+        // Rows 2..3: Clean breathing room below header divider (shifts map 1 row lower for balanced centering)
+        lines.add(blankGridLine());
         lines.add(blankGridLine());
 
         // 15 columns x 15 rows of exact 9x9 GUI px square icons (15 * 9 = 135px wide)
@@ -872,21 +873,21 @@ public final class RegionDialog {
         final int gridStartX = (MAP_CARD_W - cols * 9) / 2; // 46px
         final int centerColMidX = gridStartX + halfC * 9 + 4; // 113px (exact center of middle cell)
 
-        // Legend rows mapped onto indices 1, 4, 7, 10, 13, 16 across the 17 vertical rows (0..16)
+        // Legend rows mapped onto indices 0, 3, 6, 9, 12, 15 across the 17 vertical rows (0..16)
         MutableComponent[] legendItems = new MutableComponent[rows + 2];
-        legendItems[1]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
-        legendItems[4]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
-        legendItems[7]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
-        legendItems[10] = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
-        legendItems[13] = legendEntry(MAP_CELL_BUFFER, "Буфер (1 чанк)", theme);
-        legendItems[16] = legendEntry(MAP_CELL_FREE,   "Вільна земля", theme);
+        legendItems[0]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
+        legendItems[3]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
+        legendItems[6]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
+        legendItems[9]  = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
+        legendItems[12] = legendEntry(MAP_CELL_BUFFER, "Буфер (1 чанк)", theme);
+        legendItems[15] = legendEntry(MAP_CELL_FREE,   "Вільна земля", theme);
 
-        // Row 3 (index 0): Compass ПН centered directly above center column
+        // Row 4 (index 0): Compass ПН centered directly above center column + Legend item 1
         MutableComponent northLbl = plain("ПН", theme.secondaryText());
         int northX = centerColMidX - estimatePixelWidth(northLbl) / 2;
         lines.add(twoColRow(northX, northLbl, LEGEND_CARD_X + 10, legendItems[0]));
 
-        // Rows 4..18 (indices 1..15): 15 map rows with ЗХ / СХ on the center row (dr == 0)
+        // Rows 5..19 (indices 1..15): 15 map rows with ЗХ / СХ on the center row (dr == 0)
         for (int rIdx = 0; rIdx < rows; rIdx++) {
             int dr = rIdx - halfR;
             MutableComponent mapRow = Component.empty();
@@ -920,13 +921,12 @@ public final class RegionDialog {
             lines.add(twoColRow(rowStartX, mapRow, LEGEND_CARD_X + 10, legendItems[rIdx + 1]));
         }
 
-        // Row 19 (index 16): Compass ПД centered directly below center column + Legend item 6
+        // Row 20 (index 16): Compass ПД centered directly below center column
         MutableComponent southLbl = plain("ПД", theme.secondaryText());
         int southX = centerColMidX - estimatePixelWidth(southLbl) / 2;
         lines.add(twoColRow(southX, southLbl, LEGEND_CARD_X + 10, legendItems[rows + 1]));
 
-        // Rows 20..21: Bottom breathing room inside 200px cards
-        lines.add(blankGridLine());
+        // Row 21: Bottom breathing room inside 200px cards
         lines.add(blankGridLine());
     }
 
