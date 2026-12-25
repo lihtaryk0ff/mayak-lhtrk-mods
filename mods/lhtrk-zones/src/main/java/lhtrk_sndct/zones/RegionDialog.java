@@ -76,6 +76,19 @@ public final class RegionDialog {
     private static final String ICON_STAR = "\uE158";
     private static final String ICON_FRIENDS = "\uE179";
 
+    // Monospace 16x16 -> 8x8 GUI px (exact 9px pitch!) map cell squares (atlas_map_cells.png).
+    // Easily swappable for custom Nano Banana icons without changing any Java layout code!
+    private static final String MAP_CELL_FREE   = "\uE240";
+    private static final String MAP_CELL_OWN    = "\uE241";
+    private static final String MAP_CELL_SLOT   = "\uE242";
+    private static final String MAP_CELL_OTHER  = "\uE243";
+    private static final String MAP_CELL_BUFFER = "\uE244";
+    private static final String MAP_CELL_PLAYER = "\uE245";
+
+    private static final int MAP_CARD_W = 228;
+    private static final int LEGEND_CARD_X = 236; // 228 + 8px gap
+    private static final int LEGEND_CARD_W = 144; // 236 + 144 = 380px exact!
+
     private static final FontDescription FONT_PROFILE_UI =
             new FontDescription.Resource(Identifier.fromNamespaceAndPath("mayak", "profile_ui"));
     private static final FontDescription FONT_HEADER_SANS =
@@ -109,8 +122,10 @@ public final class RegionDialog {
         char cardGuideR() { return (char) (glyphBase + 11); }
         char hdrBarL()    { return (char) (glyphBase + 12); }
         char hdrBarR()    { return (char) (glyphBase + 13); }
-        String btn189()   { return String.valueOf((char) (glyphBase + 19)); }
-        String btn150()   { return String.valueOf((char) (glyphBase + 20)); }
+        String btn189()      { return String.valueOf((char) (glyphBase + 19)); }
+        String btn150()      { return String.valueOf((char) (glyphBase + 20)); }
+        char cardRegMap()    { return (char) (glyphBase + 24); }
+        char cardRegLegend() { return (char) (glyphBase + 25); }
     }
 
     private static final ThemeSpec THEME_LIGHT = new ThemeSpec(
@@ -369,22 +384,23 @@ public final class RegionDialog {
         LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
 
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW()));
+        // Tiles 1 & 2: Top 2-column Map (228x146) + Legend (144x146)
+        addMapAndLegendTiles(lines, viewer, zone, theme, vs);
+        lines.add(blankGridLine());
 
+        // Tile 3: Bottom full-width Description / Micro-Guide card (380x74)
+        List<MutableComponent> descLines = new ArrayList<>();
         if (zone == null) {
-            lines.add(cardLine(iconPrefix(ICON_REGION).append(headerText(" Твій регіон на Маяку", theme, vs.accentRgb(), vs.boldHeaders()))));
-            lines.add(blankGridLine());
-            lines.add(cardLine(plain("Ти ще не створив власний регіон.", theme.primaryText())));
-            lines.add(cardLine(plain("Кожен регіон складається з клітинок 32×32 блоки (2×2 чанки).", theme.secondaryText())));
-            lines.add(cardLine(plain("Старт — 1 клітинка, розширення по сторонах до 4 / 6 / 10 / 16", theme.secondaryText())));
-            lines.add(cardLine(plain("у будь-якій зв'язній формі (лінія, Г, Т, хрест) + буфер 1 чанк.", theme.secondaryText())));
-            lines.add(blankGridLine());
-            addMiniMapLines(lines, viewer, null, 9, 5, theme, vs.accentRgb());
+            descLines.add(cardLine(iconPrefix(ICON_REGION).append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
+            descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки) і натисни «Створити регіон».", theme.primaryText())));
+            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі (лінія, Г, Т, хрест).", theme.secondaryText())));
+            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку (по 1 чанку з кожного боку).", theme.secondaryText())));
             if (notice != null && !notice.isBlank()) {
-                lines.add(blankGridLine());
-                lines.add(cardLine(plain(notice, isError ? errorCol(theme) : theme.onlineColor())));
+                descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+            } else {
+                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай 3D-межі прямо з цього меню.", theme.mutedText())));
             }
-            padCardLines(lines, 21);
+            appendGuideCardLines(lines, theme, descLines);
 
             List<ActionButton> actions = List.of(
                     styledBtn189(theme, ICON_STAR, "Створити регіон", theme.onlineColor(), "create_step1", new CompoundTag()),
@@ -404,42 +420,29 @@ public final class RegionDialog {
         int styleCol = theme.lightBg() ? clampForLightBg(primaryStyle.colorRgb) : primaryStyle.colorRgb;
         int memberCount = zone.members != null ? zone.members.size() : 0;
 
-        lines.add(cardLine(iconPrefix(ICON_REGION)
-                .append(headerText(" " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()))
-                .append(plain("  •  Рівень " + level + " (" + LhtrkZonesMod.levelDisplayName(level) + ")", theme.secondaryText()))));
-        lines.add(blankGridLine());
-
-        lines.add(cardLine(plain("Стиль: ", theme.mutedText())
-                .append(plain(trimText(zone.displayStyleLabel(), 46), styleCol))));
-        if (zone.customStyleDescription != null && !zone.customStyleDescription.isBlank()) {
-            lines.add(cardLine(plain("Опис: ", theme.mutedText())
-                    .append(plain(trimText(zone.customStyleDescription, 50), theme.secondaryText()))));
-        }
+        descLines.add(cardLine(iconPrefix(ICON_REGION)
+                .append(plaqueHeaderText(" " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()))
+                .append(plain("  •  " + cellCount + "/" + maxCells + " кліт. 32×32", plaqueColor(theme, theme.secondaryText())))));
+        descLines.add(cardLine(plain("Стиль: ", theme.mutedText())
+                .append(plain(trimText(zone.displayStyleLabel(), 48), styleCol))));
 
         String accessLabel = accessLabel(zone.resolvedBaseType());
-        String purposeSuffix = (zone.purpose != null && !zone.purpose.isBlank()) ? ("  •  " + zone.purpose) : "";
-        lines.add(cardLine(plain("Статус: ", theme.mutedText())
+        String purposeSuffix = (zone.purpose != null && !zone.purpose.isBlank()) ? (" • " + zone.purpose) : "";
+        String expiryPart = (!zone.permanent && zone.expiresAtMs > 0)
+                ? (" • до " + DATE_SHORT.format(Instant.ofEpochMilli(zone.expiresAtMs))) : "";
+        descLines.add(cardLine(plain("Статус: ", theme.mutedText())
                 .append(plain(accessLabel, theme.primaryText()))
-                .append(plain(purposeSuffix, theme.secondaryText()))));
-
-        String expiryPart = "";
-        if (!zone.permanent && zone.expiresAtMs > 0) {
-            expiryPart = "  •  до " + DATE_SHORT.format(Instant.ofEpochMilli(zone.expiresAtMs));
-        }
-        lines.add(cardLine(plain("Клітинки 32×32: ", theme.mutedText())
-                .append(plain(cellCount + "/" + maxCells, theme.onlineColor()))
-                .append(plain("   Учасники: ", theme.mutedText()))
-                .append(plain(memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone(), theme.primaryText()))
-                .append(plain(expiryPart, theme.mutedText()))));
-
-        lines.add(blankGridLine());
-        addMiniMapLines(lines, viewer, zone, 11, 5, theme, vs.accentRgb());
+                .append(plain(purposeSuffix + "  •  Учасники: " + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + expiryPart, theme.secondaryText()))));
 
         if (notice != null && !notice.isBlank()) {
-            lines.add(blankGridLine());
-            lines.add(cardLine(plain(trimText(notice, 56), isError ? errorCol(theme) : theme.onlineColor())));
+            descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+        } else if (zone.customStyleDescription != null && !zone.customStyleDescription.isBlank()) {
+            descLines.add(cardLine(plain("Опис: ", theme.mutedText())
+                    .append(plain(trimText(zone.customStyleDescription, 52), theme.secondaryText()))));
+        } else {
+            descLines.add(cardLine(plain("Відкрий «Карта і клітинки», щоб захопити сусідній вільний слот 32×32.", theme.mutedText())));
         }
-        padCardLines(lines, 21);
+        appendGuideCardLines(lines, theme, descLines);
 
         List<ActionButton> actions = new ArrayList<>();
         actions.add(styledBtn189(theme, ICON_REGION, "Карта і клітинки (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "cell_map", new CompoundTag()));
@@ -626,19 +629,14 @@ public final class RegionDialog {
         RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
 
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW()));
+        // Tiles 1 & 2: Map (228x146) + Legend (144x146)
+        addMapAndLegendTiles(lines, viewer, zone, theme, vs);
+        lines.add(blankGridLine());
 
         int count = (zone != null && zone.hasCells()) ? zone.cells.size() : 0;
         int maxCells = zone != null ? LhtrkZonesMod.maxCellsForLevel(zone.resolvedLevel()) : LhtrkZonesMod.maxCellsForLevel(0);
-        lines.add(cardLine(iconPrefix(ICON_REGION)
-                .append(headerText(" Карта клітинок 32×32", theme, vs.accentRgb(), vs.boldHeaders()))
-                .append(plain(zone != null ? ("  (" + count + "/" + maxCells + ")") : "  (огляд)", theme.secondaryText()))));
-        lines.add(blankGridLine());
 
-        addMiniMapLines(lines, viewer, zone, 13, 7, theme, vs.accentRgb());
-        lines.add(blankGridLine());
-
-        // Describe the cell the player is currently standing in
+        // Describe the cell the player is currently standing in (Tile 3: 380x74)
         String cellInfo;
         int cellInfoCol = theme.secondaryText();
         if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
@@ -660,20 +658,26 @@ public final class RegionDialog {
                 cellInfo = "Буфер «" + nearBuf.name + "» (потрібен проміжок 1 клітинка 32×32).";
                 cellInfoCol = errorCol(theme);
             } else if (zone != null && zone.hasCells() && RegionGrid.isAdjacentToAny(zone.cells, cur)) {
-                cellInfo = "✔ Сірий слот розширення! Натисни «Захопити клітинку».";
+                cellInfo = "✔ Вільний слот розширення! Натисни «Захопити клітинку 32×32».";
                 cellInfoCol = theme.onlineColor();
             } else if (zone != null) {
-                cellInfo = "Вільна земля (підійди до сірої □ поруч із твоїм регіоном).";
+                cellInfo = "Вільна земля (підійди до сусіднього вільного слоту поруч із регіоном).";
             } else {
                 cellInfo = "Вільна клітинка 32×32 — можна створити регіон тут!";
                 cellInfoCol = theme.onlineColor();
             }
         }
-        lines.add(cardLine(plain(trimText(cellInfo, 56), cellInfoCol)));
+
+        List<MutableComponent> statusLines = new ArrayList<>();
+        statusLines.add(cardLine(iconPrefix(ICON_REGION)
+                .append(plaqueHeaderText(" Поточна клітинка [" + cur.gx + ", " + cur.gz + "]", theme, vs.accentRgb(), vs.boldHeaders()))
+                .append(plain(zone != null ? ("  (" + count + "/" + maxCells + ")") : "", plaqueColor(theme, theme.secondaryText())))));
+        statusLines.add(cardLine(plain(trimText(cellInfo, 58), cellInfoCol)));
+        statusLines.add(cardLine(plain("Координати блоків: X [" + cur.minBlockX() + ".." + (cur.maxBlockX() - 1) + "], Z [" + cur.minBlockZ() + ".." + (cur.maxBlockZ() - 1) + "]", theme.mutedText())));
         if (notice != null && !notice.isBlank()) {
-            lines.add(cardLine(plain(trimText(notice, 56), isError ? errorCol(theme) : theme.onlineColor())));
+            statusLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
-        padCardLines(lines, 21);
+        appendGuideCardLines(lines, theme, statusLines);
 
         List<ActionButton> actions = new ArrayList<>();
         if (zone != null && zone.hasCells()) {
@@ -807,40 +811,80 @@ public final class RegionDialog {
         showDialog(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2);
     }
 
-    // ==================== 2D IN-GAME CELL MINI-MAP ====================
+    // ==================== 3-TILE MAP + LEGEND + DESCRIPTION ====================
 
-    private static void addMiniMapLines(
+    /**
+     * Emits the top 2-column row: Tile 1 («Карта», 228x146 with 13x9 monospace square cells + N/S/W/E compass)
+     * and Tile 2 («Легенда», 144x146 with matching 6 square cell definitions).
+     */
+    private static void addMapAndLegendTiles(
             List<MutableComponent> lines,
             ServerPlayer viewer,
             LhtrkZonesMod.ZoneEntry ownZone,
-            int cols,
-            int rows,
             ThemeSpec theme,
-            int accentRgb
+            ViewerStyle vs
     ) {
         RegionGrid.GridCell center = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
-        int halfC = cols / 2;
-        int halfR = rows / 2;
-
         Set<RegionGrid.GridCell> ownCells = (ownZone != null && ownZone.hasCells())
                 ? new LinkedHashSet<>(ownZone.cells) : Set.of();
         Set<RegionGrid.GridCell> adjCells = (!ownCells.isEmpty()
                 && ownCells.size() < LhtrkZonesMod.maxCellsForLevel(ownZone.resolvedLevel()))
                 ? new LinkedHashSet<>(RegionGrid.getAdjacentExpansionCells(ownCells)) : Set.of();
 
-        int ownCol = ownZone != null
-                ? (theme.lightBg() ? clampForLightBg(ZoneStyle.fromId(ownZone.style).colorRgb) : ZoneStyle.fromId(ownZone.style).colorRgb)
-                : theme.onlineColor();
-        int playerCol = theme.lightBg() ? clampForLightBg(accentRgb) : 0xFEE440;
-        int adjCol = theme.lightBg() ? 0x64748B : 0x9CA3AF;
-        int otherCol = theme.lightBg() ? 0xDC2626 : 0xF87171;
-        int freeCol = theme.mutedText();
+        // Row 0: Anchor both 146px-tall cards side by side (Map at X=0..228, Legend at X=236..380)
+        int mapAdv = MAP_CARD_W + CARD_PAD + 1;       // 241
+        int legDrawX = LEGEND_CARD_X - CARD_PAD;      // 224
+        int legAdv = LEGEND_CARD_W + CARD_PAD + 1;    // 157
+        MutableComponent anchor = Component.empty()
+                .append(Component.literal(
+                        pxShift(-CARD_PAD) + theme.cardRegMap() + pxShift(-(mapAdv - CARD_PAD))
+                                + pxShift(legDrawX) + theme.cardRegLegend() + pxShift(-(legDrawX + legAdv))
+                ).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow()))
+                .append(noShadowShift(GRID_WIDTH));
+        lines.add(anchor);
 
-        lines.add(cardLine(plain("Карта 32×32 (Пн ▲)   Клітинка: [" + center.gx + ", " + center.gz + "]", theme.secondaryText())));
-        for (int dr = -halfR; dr <= halfR; dr++) {
-            MutableComponent row = Component.empty();
-            String prefix = (dr == 0) ? "Зх " : "   ";
-            row.append(plain(prefix, theme.mutedText()));
+        // Row 1: Card headers inside the 18px top strips
+        MutableComponent mapHdr = iconPrefix(ICON_REGION)
+                .append(plaqueHeaderText(" Карта", theme, vs.accentRgb(), vs.boldHeaders()))
+                .append(plain(" [" + center.gx + ", " + center.gz + "]", plaqueColor(theme, theme.secondaryText())));
+        MutableComponent legHdr = plaqueHeaderText("Легенда", theme, vs.accentRgb(), vs.boldHeaders());
+        lines.add(twoColRow(12, mapHdr, LEGEND_CARD_X + 12, legHdr));
+
+        // Row 2: Clean breathing room below header divider
+        lines.add(blankGridLine());
+
+        // 13 columns x 9 rows of exact 9x9 GUI px square icons (13 * 9 = 117px wide)
+        final int cols = 13;
+        final int rows = 9;
+        final int halfC = cols / 2;
+        final int halfR = rows / 2;
+        final int gridStartX = (MAP_CARD_W - cols * 9) / 2; // 55px
+
+        // Legend rows mapped onto rows 3, 5, 7, 9, 11, 13 for even vertical rhythm
+        MutableComponent[] legendItems = new MutableComponent[11];
+        legendItems[0]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
+        legendItems[2]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
+        legendItems[4]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
+        legendItems[6]  = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
+        legendItems[8]  = legendEntry(MAP_CELL_BUFFER, "Буфер (1 чанк)", theme);
+        legendItems[10] = legendEntry(MAP_CELL_FREE,   "Вільна земля", theme);
+
+        // Row 3 (index 0): Compass ПН centered above map + Legend item 1
+        MutableComponent northLbl = plain("ПН", theme.secondaryText());
+        int northX = (MAP_CARD_W - estimatePixelWidth(northLbl)) / 2;
+        lines.add(twoColRow(northX, northLbl, LEGEND_CARD_X + 10, legendItems[0]));
+
+        // Rows 4..12 (indices 1..9): 9 map rows with ЗХ / СХ on the center row (dr == 0)
+        for (int rIdx = 0; rIdx < rows; rIdx++) {
+            int dr = rIdx - halfR;
+            MutableComponent mapRow = Component.empty();
+            int rowStartX = gridStartX;
+            if (dr == 0) {
+                MutableComponent west = plain("ЗХ ", theme.secondaryText());
+                rowStartX = Math.max(10, gridStartX - estimatePixelWidth(west));
+                mapRow.append(west);
+            }
+            StringBuilder squares = new StringBuilder(cols);
             for (int dc = -halfC; dc <= halfC; dc++) {
                 RegionGrid.GridCell c = new RegionGrid.GridCell(center.gx + dc, center.gz + dr);
                 boolean isPlayer = (dc == 0 && dr == 0);
@@ -850,43 +894,79 @@ public final class RegionDialog {
                 boolean isSpawn = LhtrkZonesMod.isCellSpawnProtected(c);
                 boolean isAdj = !isOwn && other == null && otherBuf == null && !isSpawn && adjCells.contains(c);
 
-                String sym;
-                int col;
-                if (isPlayer) {
-                    sym = "◆";
-                    col = playerCol;
-                } else if (isOwn) {
-                    sym = "■";
-                    col = ownCol;
-                } else if (isAdj) {
-                    sym = "□";
-                    col = adjCol;
-                } else if (other != null || isSpawn) {
-                    sym = "■";
-                    col = otherCol;
-                } else if (otherBuf != null) {
-                    sym = "░";
-                    col = theme.lightBg() ? 0xB45309 : 0xF59E0B;
-                } else {
-                    sym = "·";
-                    col = freeCol;
-                }
-                row.append(plain(sym + " ", col));
+                if (isPlayer) squares.append(MAP_CELL_PLAYER);
+                else if (isOwn) squares.append(MAP_CELL_OWN);
+                else if (isAdj) squares.append(MAP_CELL_SLOT);
+                else if (other != null || isSpawn) squares.append(MAP_CELL_OTHER);
+                else if (otherBuf != null) squares.append(MAP_CELL_BUFFER);
+                else squares.append(MAP_CELL_FREE);
             }
+            mapRow.append(Component.literal(squares.toString()).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow()));
             if (dr == 0) {
-                row.append(plain("Сх", theme.mutedText()));
+                mapRow.append(plain(" СХ", theme.secondaryText()));
             }
-            lines.add(cardLine(row));
+            lines.add(twoColRow(rowStartX, mapRow, LEGEND_CARD_X + 10, legendItems[rIdx + 1]));
         }
-        int bufCol = theme.lightBg() ? 0xB45309 : 0xF59E0B;
-        MutableComponent legend = Component.empty()
-                .append(plain("◆", playerCol)).append(plain(" Ти ", theme.mutedText()))
-                .append(plain("■", ownCol)).append(plain(" Свій ", theme.mutedText()))
-                .append(plain("□", adjCol)).append(plain(" Слот ", theme.mutedText()))
-                .append(plain("■", otherCol)).append(plain(" Чужі ", theme.mutedText()))
-                .append(plain("░", bufCol)).append(plain(" Буфер ", theme.mutedText()))
-                .append(plain("·", freeCol)).append(plain(" Вільно", theme.mutedText()));
-        lines.add(cardLine(legend));
+
+        // Row 13 (index 10): Compass ПД centered below map + Legend item 6
+        MutableComponent southLbl = plain("ПД", theme.secondaryText());
+        int southX = (MAP_CARD_W - estimatePixelWidth(southLbl)) / 2;
+        lines.add(twoColRow(southX, southLbl, LEGEND_CARD_X + 10, legendItems[10]));
+
+        // Rows 14..15: Bottom breathing room inside 146px cards
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
+    }
+
+    private static MutableComponent legendEntry(String cellGlyph, String label, ThemeSpec theme) {
+        return Component.literal(cellGlyph).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(plain(" " + label, theme.primaryText()));
+    }
+
+    private static MutableComponent twoColRow(int leftX, MutableComponent left, int rightX, MutableComponent right) {
+        MutableComponent row = Component.empty();
+        int cur = 0;
+        if (left != null) {
+            if (leftX > cur) {
+                row.append(noShadowShift(leftX - cur));
+                cur = leftX;
+            }
+            row.append(left);
+            cur += estimatePixelWidth(left);
+        }
+        if (right != null) {
+            int dx = rightX - cur;
+            if (dx != 0) row.append(noShadowShift(dx));
+            row.append(right);
+            cur = rightX + estimatePixelWidth(right);
+        }
+        int rem = GRID_WIDTH - cur;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
+    }
+
+    private static void appendGuideCardLines(List<MutableComponent> out, ThemeSpec theme, List<MutableComponent> contentLines) {
+        int startSize = out.size();
+        out.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
+        if (!contentLines.isEmpty()) {
+            out.add(contentLines.get(0));
+            out.add(blankGridLine());
+            for (int i = 1; i < contentLines.size(); i++) {
+                out.add(contentLines.get(i));
+            }
+        }
+        while (out.size() - startSize < 8) {
+            out.add(blankGridLine());
+        }
+    }
+
+    private static MutableComponent plaqueHeaderText(String text, ThemeSpec theme, int color, boolean boldHeaders) {
+        if ("book".equals(theme.id())) {
+            Style st = Style.EMPTY.withColor(0xFFF4DC);
+            if (boldHeaders) st = st.withFont(theme.headerFont());
+            return Component.literal(text).setStyle(st);
+        }
+        return headerText(text, theme, color, boldHeaders);
     }
 
     // ==================== THEME LOADING (FROM PROFILE JSON) ====================
@@ -1201,6 +1281,10 @@ public final class RegionDialog {
                 }
                 if (cp >= 0xE140 && cp <= 0xE17C) {
                     total[0] += (cp >= 0xE170 ? 14 : 11);
+                    continue;
+                }
+                if (cp >= 0xE240 && cp <= 0xE245) {
+                    total[0] += 9;
                     continue;
                 }
                 if (cp >= 0xE000 && cp <= 0xF8FF) continue;
