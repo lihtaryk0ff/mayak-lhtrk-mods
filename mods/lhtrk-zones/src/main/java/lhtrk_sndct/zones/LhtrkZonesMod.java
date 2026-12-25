@@ -594,6 +594,28 @@ public class LhtrkZonesMod implements ModInitializer {
                         }));
             }
 
+            // OP-only UI Tour command for automated live screenshot QA: /regtour <player> <screen>
+            dispatcher.register(Commands.literal("regtour")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .then(Commands.argument("screen", StringArgumentType.word())
+                                    .executes(ctx -> {
+                                        String pName = StringArgumentType.getString(ctx, "player");
+                                        String screen = StringArgumentType.getString(ctx, "screen");
+                                        ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
+                                        if (target == null) {
+                                            ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
+                                            return 0;
+                                        }
+                                        boolean ok = RegionDialog.openTourScreen(target, screen);
+                                        if (!ok) {
+                                            ctx.getSource().sendFailure(Component.literal("Unknown region screen: " + screen));
+                                            return 0;
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("Opened region/" + screen + " for " + pName), false);
+                                        return 1;
+                                    }))));
+
             for (String root : new String[]{"zone", "zn"}) {
                 dispatcher.register(Commands.literal(root)
                         .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)

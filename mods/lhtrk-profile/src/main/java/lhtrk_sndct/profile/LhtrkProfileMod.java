@@ -148,6 +148,30 @@ public class LhtrkProfileMod implements ModInitializer {
             for (String bCmd : new String[]{"badge", "бейдж"}) {
                 dispatcher.register(buildBadgeCommand(bCmd));
             }
+
+            // OP-only UI Tour command for automated live screenshot QA: /uitour <player> <theme> <screen>
+            dispatcher.register(Commands.literal("uitour")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .then(Commands.argument("theme", StringArgumentType.word())
+                                    .then(Commands.argument("screen", StringArgumentType.word())
+                                            .executes(ctx -> {
+                                                String pName = StringArgumentType.getString(ctx, "player");
+                                                String themeId = StringArgumentType.getString(ctx, "theme");
+                                                String screen = StringArgumentType.getString(ctx, "screen");
+                                                ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
+                                                if (target == null) {
+                                                    ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
+                                                    return 0;
+                                                }
+                                                boolean ok = ProfileDialog.openTourScreen(target, themeId, screen);
+                                                if (!ok) {
+                                                    ctx.getSource().sendFailure(Component.literal("Unknown screen: " + screen));
+                                                    return 0;
+                                                }
+                                                ctx.getSource().sendSuccess(() -> Component.literal("Opened " + themeId + "/" + screen + " for " + pName), false);
+                                                return 1;
+                                            })))));
         });
 
         LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
