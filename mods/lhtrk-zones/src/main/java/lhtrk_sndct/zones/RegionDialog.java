@@ -88,6 +88,7 @@ public final class RegionDialog {
     private static final String MAP_CELL_OTHER  = "\uE243";
     private static final String MAP_CELL_BUFFER = "\uE244";
     private static final String MAP_CELL_PLAYER = "\uE245";
+    private static final String MAP_CELL_CURSOR = "\uE246";
 
     private static final int MAP_CARD_W = 228;
     private static final int LEGEND_CARD_X = 236; // 228 + 8px gap
@@ -176,6 +177,7 @@ public final class RegionDialog {
     }
 
     private static final Map<UUID, WizardDraft> DRAFTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, RegionGrid.GridCell> MAP_CURSORS = new ConcurrentHashMap<>();
 
     private RegionDialog() {
     }
@@ -201,8 +203,36 @@ public final class RegionDialog {
     public static void handleAction(ServerPlayer viewer, String path, CompoundTag tag) {
         if (viewer == null || path == null) return;
         switch (path) {
-            case "main" -> openMain(viewer, null, false);
+            case "main" -> {
+                MAP_CURSORS.remove(viewer.getUUID());
+                openMain(viewer, null, false);
+            }
             case "cell_map" -> openCellMap(viewer, null, false);
+            case "cursor_move" -> {
+                LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+                RegionGrid.GridCell cur = resolveCursor(viewer, zone);
+                int dx = tag.getIntOr("dx", 0);
+                int dz = tag.getIntOr("dz", 0);
+                MAP_CURSORS.put(viewer.getUUID(), new RegionGrid.GridCell(cur.gx + dx, cur.gz + dz));
+                openCellMap(viewer, null, false);
+            }
+            case "cursor_next_slot" -> {
+                LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+                List<RegionGrid.GridCell> slots = getValidClaimableSlots(zone);
+                if (slots.isEmpty()) {
+                    openCellMap(viewer, "Немає доступних вільних слотів для розширення.", true);
+                } else {
+                    RegionGrid.GridCell cur = resolveCursor(viewer, zone);
+                    int idx = slots.indexOf(cur);
+                    RegionGrid.GridCell next = slots.get((idx + 1) % slots.size());
+                    MAP_CURSORS.put(viewer.getUUID(), next);
+                    openCellMap(viewer, null, false);
+                }
+            }
+            case "cursor_reset" -> {
+                MAP_CURSORS.put(viewer.getUUID(), RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ()));
+                openCellMap(viewer, null, false);
+            }
             case "preview" -> {
                 LhtrkZonesMod.startRegionPreview(viewer, 20);
                 openMain(viewer, "✦ Межі регіону та доступні сірі клітинки підсвічено на 20 сек!", false);
@@ -212,19 +242,29 @@ public final class RegionDialog {
                 openCellMap(viewer, "✦ 3D-межі та сірі клітинки розширення підсвічено на 20 сек!", false);
             }
             case "claim_cell" -> {
-                String err = LhtrkZonesMod.claimCellAtPlayer(viewer);
+                LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+                RegionGrid.GridCell target = resolveCursor(viewer, zone);
+                String err = LhtrkZonesMod.claimCellAt(viewer, target);
                 if (err != null) {
                     openCellMap(viewer, err, true);
                 } else {
-                    openCellMap(viewer, "✦ Клітинку 32×32 успішно додано до регіону!", false);
+                    // Auto-advance cursor to next valid claimable slot if capacity remains
+                    LhtrkZonesMod.ZoneEntry updated = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+                    List<RegionGrid.GridCell> nextSlots = getValidClaimableSlots(updated);
+                    if (!nextSlots.isEmpty()) {
+                        MAP_CURSORS.put(viewer.getUUID(), nextSlots.get(0));
+                    }
+                    openCellMap(viewer, "✦ Клітинку [" + target.gx + ", " + target.gz + "] додано до регіону!", false);
                 }
             }
             case "unclaim_cell" -> {
-                String err = LhtrkZonesMod.unclaimCellAtPlayer(viewer);
+                LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+                RegionGrid.GridCell target = resolveCursor(viewer, zone);
+                String err = LhtrkZonesMod.unclaimCellAt(viewer, target);
                 if (err != null) {
                     openCellMap(viewer, err, true);
                 } else {
-                    openCellMap(viewer, "◇ Клітинку 32×32 прибрано з регіону.", false);
+                    openCellMap(viewer, "◇ Клітинку [" + target.gx + ", " + target.gz + "] прибрано з регіону.", false);
                 }
             }
             case "create_step1" -> {
@@ -662,69 +702,123 @@ public final class RegionDialog {
         showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 1, back);
     }
 
+    private static RegionGrid.GridCell resolveCursor(ServerPlayer viewer, LhtrkZonesMod.ZoneEntry zone) {
+        RegionGrid.GridCell existing = MAP_CURSORS.get(viewer.getUUID());
+        if (existing != null) return existing;
+        List<RegionGrid.GridCell> slots = getValidClaimableSlots(zone);
+        RegionGrid.GridCell initial = !slots.isEmpty()
+                ? slots.get(0)
+                : RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        MAP_CURSORS.put(viewer.getUUID(), initial);
+        return initial;
+    }
+
+    private static List<RegionGrid.GridCell> getValidClaimableSlots(LhtrkZonesMod.ZoneEntry zone) {
+        if (zone == null || !zone.hasCells()) return List.of();
+        int maxCells = LhtrkZonesMod.maxCellsForLevel(zone.resolvedLevel());
+        if (zone.cells.size() >= maxCells) return List.of();
+        List<RegionGrid.GridCell> valid = new ArrayList<>();
+        for (RegionGrid.GridCell c : RegionGrid.getAdjacentExpansionCells(zone.cells)) {
+            if (zone.cells.contains(c)) continue;
+            if (LhtrkZonesMod.isCellSpawnProtected(c)) continue;
+            if (LhtrkZonesMod.findZoneAtCell(c) != null) continue;
+            if (LhtrkZonesMod.findConflictingOtherRegion(c, zone) != null) continue;
+            valid.add(c);
+        }
+        return valid;
+    }
+
     private static void openCellMap(ServerPlayer viewer, String notice, boolean isError) {
         ViewerStyle vs = loadViewerStyle(viewer);
         ThemeSpec theme = vs.theme();
         LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
-        RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        RegionGrid.GridCell cursor = resolveCursor(viewer, zone);
 
         List<MutableComponent> lines = new ArrayList<>();
-        // Tiles 1 & 2: Map (228x146) + Legend (144x146)
-        addMapAndLegendTiles(lines, viewer, zone, theme, vs);
-        lines.add(blankGridLine());
+        // Tiles 1 & 2: Map (228x200) centered on cursor + Legend (144x200) with Cursor icon
+        addMapAndLegendTiles(lines, viewer, zone, cursor, theme, vs);
 
         int count = (zone != null && zone.hasCells()) ? zone.cells.size() : 0;
         int maxCells = zone != null ? LhtrkZonesMod.maxCellsForLevel(zone.resolvedLevel()) : LhtrkZonesMod.maxCellsForLevel(0);
 
-        // Describe the cell the player is currently standing in (Tile 3: 380x74)
+        boolean canClaim = false;
+        boolean canUnclaim = false;
         String cellInfo;
-        int cellInfoCol = theme.secondaryText();
+        boolean okStatus = false;
         if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
-            cellInfo = "Ти не у світі Маяк — захоплення доступне лише на Маяку.";
-            cellInfoCol = errorCol(theme);
-        } else if (zone != null && zone.hasCells() && zone.cells.contains(cur)) {
-            cellInfo = "Ти стоїш у СВОЇЙ клітинці (" + cur.minBlockX() + ", " + cur.minBlockZ() + ").";
-            cellInfoCol = theme.onlineColor();
-        } else if (LhtrkZonesMod.isCellSpawnProtected(cur)) {
-            cellInfo = "Ця клітинка в охоронній зоні спавну Маяка.";
-            cellInfoCol = errorCol(theme);
-        } else {
-            LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
-            LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, zone) : null;
-            if (occ != null) {
-                cellInfo = "Зайнято регіоном «" + occ.name + "».";
-                cellInfoCol = errorCol(theme);
-            } else if (nearBuf != null) {
-                cellInfo = "Буфер «" + nearBuf.name + "» (потрібен проміжок 1 клітинка 32×32).";
-                cellInfoCol = errorCol(theme);
-            } else if (zone != null && zone.hasCells() && RegionGrid.isAdjacentToAny(zone.cells, cur)) {
-                cellInfo = "✔ Вільний слот розширення! Натисни «Захопити клітинку 32×32».";
-                cellInfoCol = theme.onlineColor();
-            } else if (zone != null) {
-                cellInfo = "Вільна земля (підійди до сусіднього вільного слоту поруч із регіоном).";
+            cellInfo = "✖ Ти не у світі Маяк — редагування клітинок доступне лише на Маяку.";
+        } else if (zone != null && zone.hasCells() && zone.cells.contains(cursor)) {
+            if (zone.cells.size() > 1 && RegionGrid.isConnectedAfterRemoval(zone.cells, cursor)) {
+                cellInfo = "✦ Твоя клітинка [" + cursor.gx + ", " + cursor.gz + "] — можна прибрати з регіону.";
+                canUnclaim = true;
+                okStatus = true;
+            } else if (zone.cells.size() <= 1) {
+                cellInfo = "✦ Твоя остання клітинка [" + cursor.gx + ", " + cursor.gz + "] — не можна прибрати.";
+                okStatus = true;
             } else {
-                cellInfo = "Вільна клітинка 32×32 — можна створити регіон тут!";
-                cellInfoCol = theme.onlineColor();
+                cellInfo = "✖ Клітинка [" + cursor.gx + ", " + cursor.gz + "] з'єднує частини регіону.";
+            }
+        } else if (LhtrkZonesMod.isCellSpawnProtected(cursor)) {
+            cellInfo = "✖ Клітинка [" + cursor.gx + ", " + cursor.gz + "] в охоронній зоні спавну Маяка.";
+        } else {
+            LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cursor);
+            LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cursor, zone) : null;
+            if (occ != null) {
+                cellInfo = "✖ Зайнято регіоном «" + trimText(occ.name, 26) + "».";
+            } else if (nearBuf != null) {
+                cellInfo = "✖ Буфер «" + trimText(nearBuf.name, 24) + "» (потрібен проміжок 1 клітинка).";
+            } else if (zone != null && zone.hasCells() && count >= maxCells) {
+                cellInfo = "✖ Досягнуто ліміт клітинок (" + count + "/" + maxCells + ") для Рівня " + zone.resolvedLevel() + ".";
+            } else if (zone != null && zone.hasCells() && RegionGrid.isAdjacentToAny(zone.cells, cursor)) {
+                cellInfo = "✔ Вільний слот [" + cursor.gx + ", " + cursor.gz + "] — натисни «Захопити»!";
+                canClaim = true;
+                okStatus = true;
+            } else if (zone != null) {
+                cellInfo = "◇ Вільна земля [" + cursor.gx + ", " + cursor.gz + "] — рухай курсор до блакитного слоту «+».";
+            } else {
+                cellInfo = "✔ Вільна клітинка [" + cursor.gx + ", " + cursor.gz + "] — можна створити регіон тут!";
+                okStatus = true;
             }
         }
 
+        int statusCol = "book".equals(theme.id())
+                ? (okStatus ? 0x6EE7B7 : 0xFCA5A5)
+                : (okStatus ? theme.onlineColor() : errorCol(theme));
+        lines.add(statusBarLine(plain(cellInfo, statusCol), theme));
+        lines.add(blankGridLine());
+
         List<MutableComponent> statusLines = new ArrayList<>();
         statusLines.add(cardLine(iconPrefix(ICON_REGION)
-                .append(plaqueHeaderText(" Поточна клітинка [" + cur.gx + ", " + cur.gz + "]", theme, vs.accentRgb(), vs.boldHeaders()))
+                .append(plaqueHeaderText(" Обрана клітинка [" + cursor.gx + ", " + cursor.gz + "]", theme, vs.accentRgb(), vs.boldHeaders()))
                 .append(plain(zone != null ? ("  (" + count + "/" + maxCells + ")") : "", plaqueColor(theme, theme.secondaryText())))));
-        statusLines.add(cardLine(plain(trimText(cellInfo, 58), cellInfoCol)));
-        statusLines.add(cardLine(plain("Координати блоків: X [" + cur.minBlockX() + ".." + (cur.maxBlockX() - 1) + "], Z [" + cur.minBlockZ() + ".." + (cur.maxBlockZ() - 1) + "]", theme.mutedText())));
+        statusLines.add(cardLine(plain("Координати блоків: X [" + cursor.minBlockX() + ".." + (cursor.maxBlockX() - 1) + "], Z [" + cursor.minBlockZ() + ".." + (cursor.maxBlockZ() - 1) + "]", theme.primaryText())));
+        statusLines.add(cardLine(plain("Рухай курсор стрілками ПН/ПД/ЗХ/СХ або кнопкою «Наступний слот».", theme.primaryText())));
         if (notice != null && !notice.isBlank()) {
             statusLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
         appendGuideCardLines(lines, theme, statusLines);
 
+        CompoundTag mN = new CompoundTag(); mN.putInt("dx", 0);  mN.putInt("dz", -1);
+        CompoundTag mS = new CompoundTag(); mS.putInt("dx", 0);  mS.putInt("dz", 1);
+        CompoundTag mW = new CompoundTag(); mW.putInt("dx", -1); mW.putInt("dz", 0);
+        CompoundTag mE = new CompoundTag(); mE.putInt("dx", 1);  mE.putInt("dz", 0);
+
         List<ActionButton> actions = new ArrayList<>();
         if (zone != null && zone.hasCells()) {
-            actions.add(styledBtn189(theme, ICON_STAR, "Захопити клітинку 32×32", theme.onlineColor(), "claim_cell", new CompoundTag()));
-            actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати цю клітинку", errorCol(theme), "unclaim_cell", new CompoundTag()));
-            actions.add(styledBtn189(theme, ICON_REGION, "3D-межі + сірі слоти (20с)", theme.btnTextPrimary(), "preview_map", new CompoundTag()));
-            actions.add(styledBtn189(theme, ICON_REFRESH, "Оновити позицію", theme.btnTextPrimary(), "cell_map", new CompoundTag()));
+            actions.add(styledBtn189(theme, null, "▲ Північ (ПН)", theme.btnTextPrimary(), "cursor_move", mN));
+            actions.add(styledBtn189(theme, null, "▼ Південь (ПД)", theme.btnTextPrimary(), "cursor_move", mS));
+            actions.add(styledBtn189(theme, null, "◀ Захід (ЗХ)", theme.btnTextPrimary(), "cursor_move", mW));
+            actions.add(styledBtn189(theme, null, "▶ Схід (СХ)", theme.btnTextPrimary(), "cursor_move", mE));
+            if (canClaim) {
+                actions.add(styledBtn189(theme, ICON_STAR, "Захопити [" + cursor.gx + ", " + cursor.gz + "]", theme.onlineColor(), "claim_cell", new CompoundTag()));
+            } else if (canUnclaim) {
+                actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати [" + cursor.gx + ", " + cursor.gz + "]", errorCol(theme), "unclaim_cell", new CompoundTag()));
+            } else {
+                actions.add(styledBtn189(theme, ICON_STAR, "Захопити [" + cursor.gx + ", " + cursor.gz + "]", theme.mutedText(), "claim_cell", new CompoundTag()));
+            }
+            actions.add(styledBtn189(theme, ICON_NEXT, "Наступний слот", theme.lightBg() ? 0x0E7490 : 0x38BDF8, "cursor_next_slot", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_REGION, "3D-межі (20с)", theme.btnTextPrimary(), "preview_map", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_REFRESH, "Курсор до себе", theme.btnTextPrimary(), "cursor_reset", new CompoundTag()));
         } else {
             actions.add(styledBtn189(theme, ICON_STAR, "Створити регіон тут", theme.onlineColor(), "create_step1", new CompoundTag()));
             actions.add(styledBtn189(theme, ICON_REFRESH, "Оновити позицію", theme.btnTextPrimary(), "cell_map", new CompoundTag()));
@@ -864,14 +958,26 @@ public final class RegionDialog {
             ThemeSpec theme,
             ViewerStyle vs
     ) {
-        RegionGrid.GridCell center = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        addMapAndLegendTiles(lines, viewer, ownZone, null, theme, vs);
+    }
+
+    private static void addMapAndLegendTiles(
+            List<MutableComponent> lines,
+            ServerPlayer viewer,
+            LhtrkZonesMod.ZoneEntry ownZone,
+            RegionGrid.GridCell cursor,
+            ThemeSpec theme,
+            ViewerStyle vs
+    ) {
+        RegionGrid.GridCell playerCell = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        RegionGrid.GridCell center = (cursor != null) ? cursor : playerCell;
         Set<RegionGrid.GridCell> ownCells = (ownZone != null && ownZone.hasCells())
                 ? new LinkedHashSet<>(ownZone.cells) : Set.of();
         Set<RegionGrid.GridCell> adjCells = (!ownCells.isEmpty()
                 && ownCells.size() < LhtrkZonesMod.maxCellsForLevel(ownZone.resolvedLevel()))
                 ? new LinkedHashSet<>(RegionGrid.getAdjacentExpansionCells(ownCells)) : Set.of();
 
-        // Row 0: Anchor both 146px-tall cards side by side (Map at X=0..228, Legend at X=236..380)
+        // Row 0: Anchor both 200px-tall cards side by side (Map at X=0..228, Legend at X=236..380)
         int mapAdv = MAP_CARD_W + CARD_PAD + 1;       // 241
         int legDrawX = LEGEND_CARD_X - CARD_PAD;      // 224
         int legAdv = LEGEND_CARD_W + CARD_PAD + 1;    // 157
@@ -904,7 +1010,9 @@ public final class RegionDialog {
 
         // Legend rows mapped onto indices 0, 3, 6, 9, 12, 15 across the 17 vertical rows (0..16)
         MutableComponent[] legendItems = new MutableComponent[rows + 2];
-        legendItems[0]  = legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
+        legendItems[0]  = (cursor != null)
+                ? legendEntry(MAP_CELL_CURSOR, "Обраний слот", theme)
+                : legendEntry(MAP_CELL_PLAYER, "Ти тут", theme);
         legendItems[3]  = legendEntry(MAP_CELL_OWN,    "Твій регіон", theme);
         legendItems[6]  = legendEntry(MAP_CELL_SLOT,   "Вільний слот", theme);
         legendItems[9]  = legendEntry(MAP_CELL_OTHER,  "Чужа зона", theme);
@@ -929,14 +1037,16 @@ public final class RegionDialog {
             StringBuilder squares = new StringBuilder(cols);
             for (int dc = -halfC; dc <= halfC; dc++) {
                 RegionGrid.GridCell c = new RegionGrid.GridCell(center.gx + dc, center.gz + dr);
-                boolean isPlayer = (dc == 0 && dr == 0);
+                boolean isCursor = (cursor != null && c.equals(cursor));
+                boolean isPlayer = c.equals(playerCell);
                 boolean isOwn = ownCells.contains(c);
                 LhtrkZonesMod.ZoneEntry other = isOwn ? null : LhtrkZonesMod.findZoneAtCell(c);
                 LhtrkZonesMod.ZoneEntry otherBuf = (isOwn || other != null) ? null : LhtrkZonesMod.findConflictingOtherRegion(c, ownZone);
                 boolean isSpawn = LhtrkZonesMod.isCellSpawnProtected(c);
                 boolean isAdj = !isOwn && other == null && otherBuf == null && !isSpawn && adjCells.contains(c);
 
-                if (isPlayer) squares.append(MAP_CELL_PLAYER);
+                if (isCursor) squares.append(MAP_CELL_CURSOR);
+                else if (isPlayer) squares.append(MAP_CELL_PLAYER);
                 else if (isOwn) squares.append(MAP_CELL_OWN);
                 else if (isAdj) squares.append(MAP_CELL_SLOT);
                 else if (other != null || isSpawn) squares.append(MAP_CELL_OTHER);
@@ -1377,7 +1487,7 @@ public final class RegionDialog {
                     total[0] += (cp >= 0xE170 ? 14 : 11);
                     continue;
                 }
-                if (cp >= 0xE240 && cp <= 0xE245) {
+                if (cp >= 0xE240 && cp <= 0xE246) {
                     total[0] += 9;
                     continue;
                 }

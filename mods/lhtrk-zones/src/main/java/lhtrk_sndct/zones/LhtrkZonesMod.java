@@ -2102,18 +2102,22 @@ public class LhtrkZonesMod implements ModInitializer {
     }
 
     static String claimCellAtPlayer(ServerPlayer player) {
+        return claimCellAt(player, RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ()));
+    }
+
+    static String claimCellAt(ServerPlayer player, RegionGrid.GridCell cell) {
         if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
             return "Розширювати регіон можна лише у світі Маяк!";
         }
         ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
         if (zone == null) return "У тебе ще немає власного регіону.";
         if (!zone.hasCells()) return "Цей регіон не використовує сітку 32×32.";
+        if (cell == null) return "Не обрано клітинку 32×32.";
 
         int maxCells = maxCellsForLevel(zone.resolvedLevel());
         if (zone.cells.size() >= maxCells) {
             return "Досягнуто ліміт клітинок (" + zone.cells.size() + "/" + maxCells + ") для Рівня " + zone.resolvedLevel() + ".";
         }
-        RegionGrid.GridCell cell = RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ());
         if (zone.cells.contains(cell)) {
             return "Ця клітинка 32×32 вже належить твоєму регіону.";
         }
@@ -2136,22 +2140,26 @@ public class LhtrkZonesMod implements ModInitializer {
         saveConfig();
         syncBlueMap();
         startRegionPreview(player, 20);
-        player.sendSystemMessage(Component.literal("✦ Додано клітинку 32×32 до «" + zone.name + "» (" + zone.cells.size() + "/" + maxCells + ")!").withColor(0x00F5D4));
+        player.sendSystemMessage(Component.literal("✦ Додано клітинку 32×32 [" + cell.gx + ", " + cell.gz + "] до «" + zone.name + "» (" + zone.cells.size() + "/" + maxCells + ")!").withColor(0x00F5D4));
         return null;
     }
 
     static String unclaimCellAtPlayer(ServerPlayer player) {
+        return unclaimCellAt(player, RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ()));
+    }
+
+    static String unclaimCellAt(ServerPlayer player, RegionGrid.GridCell cell) {
         if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
             return "Редагувати клітинки можна лише у світі Маяк!";
         }
         ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
         if (zone == null || !zone.hasCells()) return "У тебе немає власного сіткового регіону.";
+        if (cell == null) return "Не обрано клітинку 32×32.";
         if (zone.cells.size() <= 1) {
             return "Не можна видалити останню клітинку — скористайся кнопкою видалення регіону.";
         }
-        RegionGrid.GridCell cell = RegionGrid.cellAtBlock(player.getBlockX(), player.getBlockZ());
         if (!zone.cells.contains(cell)) {
-            return "Ти зараз не стоїш у клітинці свого регіону.";
+            return "Обрана клітинка [" + cell.gx + ", " + cell.gz + "] не належить твоєму регіону.";
         }
         if (!RegionGrid.isConnectedAfterRemoval(zone.cells, cell)) {
             return "Не можна прибрати цю клітинку — регіон розпадеться на дві окремі частини!";
@@ -2161,7 +2169,7 @@ public class LhtrkZonesMod implements ModInitializer {
         saveConfig();
         syncBlueMap();
         startRegionPreview(player, 15);
-        player.sendSystemMessage(Component.literal("◇ Клітинку 32×32 прибрано з «" + zone.name + "» (" + zone.cells.size() + "/" + maxCellsForLevel(zone.resolvedLevel()) + ").").withColor(0xFEE440));
+        player.sendSystemMessage(Component.literal("◇ Клітинку 32×32 [" + cell.gx + ", " + cell.gz + "] прибрано з «" + zone.name + "» (" + zone.cells.size() + "/" + maxCellsForLevel(zone.resolvedLevel()) + ").").withColor(0xFEE440));
         return null;
     }
 
