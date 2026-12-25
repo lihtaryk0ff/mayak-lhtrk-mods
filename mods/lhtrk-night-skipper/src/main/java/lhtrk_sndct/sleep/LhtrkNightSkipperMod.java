@@ -94,6 +94,7 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         public boolean ignoreAfkPlayers = true;
         public boolean clearWeatherOnDawn = true;
         public int disconnectGraceSeconds = 60;
+        public int minSessionMinutes = 30;
         public String msgSleepingPrefix = "🛏 Сплять: ";
         public String msgSleepingNeeded = " • Ще потрібно: ";
         public String msgDawnChat = "☀ Настає світанок... Ніч пропускається!";
@@ -117,6 +118,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
     private static int lastActionBarRequired = -1;
     // Tracks eligible Overworld/Mayak players who disconnected within disconnectGraceSeconds
     private static final Map<UUID, Long> RECENTLY_DISCONNECTED = new HashMap<>();
+    // Tracks when each player joined the server (preserved across quick relogs within disconnectGraceSeconds)
+    private static final Map<UUID, Long> SESSION_JOIN_MS = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -125,18 +128,31 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             reloadConfig();
             currentSleepPercentage = config.defaultSleepPercentage;
             RECENTLY_DISCONNECTED.clear();
+            SESSION_JOIN_MS.clear();
         });
 
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
-                RECENTLY_DISCONNECTED.remove(handler.getPlayer().getUUID()));
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            UUID uuid = handler.getPlayer().getUUID();
+            boolean wasInGrace = RECENTLY_DISCONNECTED.remove(uuid) != null;
+            if (!wasInGrace || !SESSION_JOIN_MS.containsKey(uuid)) {
+                SESSION_JOIN_MS.put(uuid, System.currentTimeMillis());
+            }
+        });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer player = handler.getPlayer();
-            if (config.disconnectGraceSeconds > 0 && isEligible(player)) {
+            UUID uuid = player.getUUID();
+            long now = System.currentTimeMillis();
+            boolean keepGrace = false;
+            if (config.disconnectGraceSeconds > 0 && isEligible(player) && hasMinSession(uuid, now)) {
                 var dim = player.level().dimension();
                 if (dim.equals(Level.OVERWORLD) || dim.equals(LhtrkAccessMod.MAYAK_DIM)) {
-                    RECENTLY_DISCONNECTED.put(player.getUUID(), System.currentTimeMillis());
+                    RECENTLY_DISCONNECTED.put(uuid, now);
+                    keepGrace = true;
                 }
+            }
+            if (!keepGrace) {
+                SESSION_JOIN_MS.remove(uuid);
             }
         });
 
@@ -169,14 +185,20 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         }
 
         // --- 1. Gather eligible players and active sleepers across Overworld + Mayak ---
+        long now = System.currentTimeMillis();
         List<ServerPlayer> eligiblePlayers = new ArrayList<>();
+        int quorumPlayers = 0;
         int sleepingCount = 0;
 
         for (ServerPlayer p : overworld.players()) {
             if (isEligible(p)) {
                 eligiblePlayers.add(p);
-                if (p.isSleeping()) {
+                boolean sleeping = p.isSleeping();
+                if (sleeping) {
                     sleepingCount++;
+                    quorumPlayers++;
+                } else if (hasMinSession(p.getUUID(), now)) {
+                    quorumPlayers++;
                 }
             }
         }
@@ -185,17 +207,26 @@ public class LhtrkNightSkipperMod implements ModInitializer {
             for (ServerPlayer p : mayakLevel.players()) {
                 if (isEligible(p)) {
                     eligiblePlayers.add(p);
-                    if (p.isSleeping()) {
+                    boolean sleeping = p.isSleeping();
+                    if (sleeping) {
                         sleepingCount++;
+                        quorumPlayers++;
+                    } else if (hasMinSession(p.getUUID(), now)) {
+                        quorumPlayers++;
                     }
                 }
             }
         }
 
         // Expire disconnect-grace entries and drop anyone who has already reconnected
-        long now = System.currentTimeMillis();
         long graceMs = Math.max(0, config.disconnectGraceSeconds) * 1000L;
-        RECENTLY_DISCONNECTED.entrySet().removeIf(e -> now - e.getValue() >= graceMs);
+        RECENTLY_DISCONNECTED.entrySet().removeIf(e -> {
+            if (now - e.getValue() >= graceMs) {
+                SESSION_JOIN_MS.remove(e.getKey());
+                return true;
+            }
+            return false;
+        });
         for (ServerPlayer p : eligiblePlayers) {
             RECENTLY_DISCONNECTED.remove(p.getUUID());
         }
@@ -247,8 +278,8 @@ public class LhtrkNightSkipperMod implements ModInitializer {
                 return;
             }
 
-            // Include recently disconnected players in the denominator to prevent relogging exploits
-            int totalCount = eligiblePlayers.size() + RECENTLY_DISCONNECTED.size();
+            // Include recently disconnected players (who met minSessionMinutes) in the denominator
+            int totalCount = Math.max(sleepingCount, quorumPlayers + RECENTLY_DISCONNECTED.size());
             int requiredCount = Math.max(1, (int) Math.ceil(totalCount * currentSleepPercentage));
             int neededMore = Math.max(0, requiredCount - sleepingCount);
 
@@ -412,6 +443,14 @@ public class LhtrkNightSkipperMod implements ModInitializer {
         return !p.isSpectator()
                 && LhtrkAccessMod.isFullPlayer(p)
                 && (!config.ignoreAfkPlayers || !LhtrkAfkMod.isAfk(p));
+    }
+
+    /** True if the player has been in the current session for at least {@code minSessionMinutes}. */
+    private static boolean hasMinSession(UUID uuid, long nowMs) {
+        long minMs = Math.max(0, config.minSessionMinutes) * 60_000L;
+        if (minMs == 0L) return true;
+        Long joinedAt = SESSION_JOIN_MS.get(uuid);
+        return joinedAt != null && (nowMs - joinedAt) >= minMs;
     }
 
     private static void resetWarpState() {
