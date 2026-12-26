@@ -329,7 +329,7 @@ public final class ProfileDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 181, 169, 241, 200, 200, FONT_HEADER_BOOK, FONT_TITLE_BOOK
+            232, 180, 180, 242, 202, 202, FONT_HEADER_BOOK, FONT_TITLE_BOOK
     );
 
     private static final DateTimeFormatter DATE_SHORT =
