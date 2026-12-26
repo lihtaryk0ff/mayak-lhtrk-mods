@@ -329,7 +329,7 @@ public final class ProfileDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 180, 180, 242, 202, 202, FONT_HEADER_BOOK, FONT_TITLE_BOOK
+            232, 169, 169, 231, 191, 191, FONT_HEADER_BOOK, FONT_TITLE_BOOK
     );
 
     private static final DateTimeFormatter DATE_SHORT =
@@ -1760,6 +1760,10 @@ public final class ProfileDialog {
 
     private static int liftLeatherBtnColor(ThemeSpec theme, int rgb) {
         if (!"book".equals(theme.id())) return rgb;
+        return liftLeatherRgb(rgb);
+    }
+
+    private static int liftLeatherRgb(int rgb) {
         int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
         double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
         if (lum >= 0.65) return rgb;
@@ -1780,7 +1784,10 @@ public final class ProfileDialog {
     private static ActionButton styledBtn(int width, String skinGlyph, String iconGlyph, String text, int color,
                                           String actionPath, CompoundTag payload, Optional<Component> tooltip) {
         int evenW = (width >= 180) ? 188 : 150;
-        return styledBtn(evenW, evenW, skinGlyph, iconGlyph, text, color, actionPath, payload, tooltip);
+        int finalColor = (THEME_BOOK.btn189().equals(skinGlyph) || THEME_BOOK.btn150().equals(skinGlyph))
+                ? liftLeatherRgb(color)
+                : color;
+        return styledBtn(evenW, evenW, skinGlyph, iconGlyph, text, finalColor, actionPath, payload, tooltip);
     }
 
     private static ActionButton styledBtn(int width, int skinPxW, String skinGlyph, String iconGlyph, String text, int color,
@@ -2153,20 +2160,18 @@ public final class ProfileDialog {
         }
 
         List<MutableComponent> lines = new ArrayList<>();
+        lines.add(subLeftLine(noShadowShift(10)
+                .append(iconPrefix(ICON_TROPHY))
+                .append(headerText(" Редактор вітрин (1–5)", theme, plaqueTextColor(theme, headerAccentOf(data, theme))))));
         for (String ln : wrapByPixels("Обери позицію від 1 до 5 для ачівки або бейджа (пусті місця зберігаються):", 344, 2)) {
-            lines.add(subLeftLine(styledText(ln, theme, theme.secondaryText(), false, false)));
+            lines.add(subLeftLine(noShadowShift(10).append(styledText(ln, theme, theme.secondaryText(), false, false))));
         }
         lines.add(subLeftLine(
-                iconPrefix(ICON_TROPHY).append(headerText(" Ачівки (" + filledAdvs + "/5)", theme, accSpec))
+                noShadowShift(10)
+                        .append(iconPrefix(ICON_TROPHY)).append(headerText(" Ачівки (" + filledAdvs + "/5)", theme, accSpec))
                         .append(noShadowShift(88))
                         .append(iconPrefix(ICON_MEDAL)).append(headerText(" Бейджі (" + filledBadges + "/5)", theme, accSpec))
         ));
-
-        MutableComponent unified = Component.empty();
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) unified.append(Component.literal("\n"));
-            unified.append(lines.get(i));
-        }
 
         List<ActionButton> actions = new ArrayList<>();
         for (int slot = 0; slot < MAX_SHOWCASE; slot++) {
@@ -2216,7 +2221,7 @@ public final class ProfileDialog {
 
         ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
         MutableComponent title = iconPrefix(ICON_HDR_TROPHY).append(headerText(" Редактор вітрин (1–5)", theme, accSpec));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, backFooter);
     }
 
     private static void openBadgeSlotPicker(ServerPlayer viewer, ProfileStorage.ProfileData data, int slot) {
@@ -2225,19 +2230,12 @@ public final class ProfileDialog {
         ProfileStorage.normalizeShowcaseSlots(data.showcaseBadges);
         String currentId = data.showcaseBadges.get(slot);
 
-        List<MutableComponent> msgLines = new ArrayList<>();
         String msg = granted.isEmpty()
-                ? "У тебе поки немає виданих особливих бейджів. Бейджі видаються окремо за івенти, будівництво та активність на Маяку."
+                ? "У тебе поки немає виданих особливих бейджів. Бейджі видаються за івенти й активність на Маяку."
                 : "Обери бейдж для позиції #" + (slot + 1) + " у вітрині:";
-        for (String ln : wrapByPixels(msg, 344, 3)) {
-            msgLines.add(subLeftLine(styledText(ln, theme, granted.isEmpty() ? theme.secondaryText() : theme.primaryText(), false, false)));
-        }
-        MutableComponent msgComp = Component.empty();
-        for (int i = 0; i < msgLines.size(); i++) {
-            if (i > 0) msgComp.append(Component.literal("\n"));
-            msgComp.append(msgLines.get(i));
-        }
-        List<DialogBody> body = List.of(new PlainMessage(msgComp, UNIFIED_WIDGET_WIDTH));
+        List<DialogBody> body = List.of(
+                headerPlaqueBody(theme, styledText(msg, theme, plaqueTextColor(theme, granted.isEmpty() ? theme.secondaryText() : theme.primaryText()), false, false))
+        );
 
         List<ActionButton> actions = new ArrayList<>();
         if (currentId != null && !currentId.isBlank()) {
@@ -3087,7 +3085,7 @@ public final class ProfileDialog {
         int hdrAccent = headerAccentOf(me, theme);
 
         List<DialogBody> body = List.of(
-                new PlainMessage(subLeftLine(styledText("Напиши приватне повідомлення для " + trimToPixels(partner.name, 110, false) + " (до 180 символів):", theme, theme.primaryText(), false, false)), UNIFIED_WIDGET_WIDTH)
+                headerPlaqueBody(theme, styledText("Напиши приватне повідомлення для " + trimToPixels(partner.name, 110, false) + " (до 180 символів):", theme, plaqueTextColor(theme, theme.primaryText()), false, false))
         );
         List<Input> inputs = List.of(
                 new Input("message", new TextInput(

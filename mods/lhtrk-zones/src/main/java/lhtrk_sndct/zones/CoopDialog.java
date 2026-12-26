@@ -30,6 +30,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -47,6 +50,10 @@ public final class CoopDialog {
     private static final int GRID_WIDTH = 380;
     private static final int CARD_PAD = 12;
     private static final int UNIFIED_WIDGET_WIDTH = 430;
+    private static final int SUB_AV_X = 7;
+    private static final int SUB_TEXT_X = 38;
+    private static final DateTimeFormatter DATE_SHORT =
+            DateTimeFormatter.ofPattern("dd.MM.yyyy").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String ICON_BACK = "\uE140";
     private static final String ICON_NEXT = "\uE142";
@@ -85,6 +92,8 @@ public final class CoopDialog {
         char winMainBr()  { return (char) (glyphBase + 3); }
         char cardRpBioL() { return (char) (glyphBase + 4); }
         char cardRpBioR() { return (char) (glyphBase + 5); }
+        char cardCoopL()  { return (char) (glyphBase + 28); }
+        char cardCoopR()  { return (char) (glyphBase + 29); }
         char cardGuideL() { return (char) (glyphBase + 10); }
         char cardGuideR() { return (char) (glyphBase + 11); }
         char hdrBarL()    { return (char) (glyphBase + 12); }
@@ -110,7 +119,7 @@ public final class CoopDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 202, FONT_HEADER_BOOK
+            232, 191, FONT_HEADER_BOOK
     );
 
     private record ViewerStyle(ThemeSpec theme, int accentRgb, boolean boldHeaders) {}
@@ -129,6 +138,7 @@ public final class CoopDialog {
             case "main" -> openMain(viewer, null, false);
             case "main_empty" -> openNoCoopMain(viewer, null, false);
             case "members" -> openMembers(viewer, null, false);
+            case "spec_picker" -> openSpecPicker(viewer, null, false);
             case "settings" -> openSettings(viewer, null, false);
             case "leave_confirm" -> openLeaveConfirm(viewer);
             default -> {
@@ -165,6 +175,20 @@ public final class CoopDialog {
                 openMain(viewer, res.message(), !res.ok());
             }
             case "members" -> openMembers(viewer, null, false);
+            case "open_profile" -> {
+                String targetName = sanitizeLine(tag.getStringOr("name", ""), 20);
+                if (!targetName.isEmpty()) {
+                    ZoneAvatarHelper.openPlayerProfile(viewer, targetName);
+                } else {
+                    openMembers(viewer, "Не вдалося відкрити профіль.", true);
+                }
+            }
+            case "spec_picker" -> openSpecPicker(viewer, null, false);
+            case "set_spec" -> {
+                String spec = sanitizeLine(tag.getStringOr("spec", ""), 24);
+                CoopManager.ActionResult res = cm.setMemberSpec(viewer.getUUID(), spec);
+                openMain(viewer, res.message(), !res.ok());
+            }
             case "invite" -> {
                 String targetName = sanitizeLine(tag.getStringOr("invite_nick", ""), 20);
                 if (targetName.isEmpty()) {
@@ -279,54 +303,65 @@ public final class CoopDialog {
                 ? (bestLvl >= 0 ? 0x86EFAC : 0xFFF4DC)
                 : (bestLvl >= 0 ? theme.onlineColor() : theme.secondaryText());
 
+        Path serverDir = LhtrkZonesMod.getServerDir();
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(statusBarLine(plain(lvlBanner, lvlCol), theme));
         lines.add(blankGridLine());
 
-        lines.add(fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW()));
+        // 6-slot avatar skeleton card (atlas_card_coop.png)
+        lines.add(fullWidthCardAnchorLine(theme.cardCoopL(), theme.cardCoopR(), theme.rpbioRW()));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS)
-                .append(plaqueHeaderText(" Кооператив «" + trimText(coop.name, 26) + "»", theme, vs.accentRgb(), vs.boldHeaders()))));
-        lines.add(blankGridLine());
-        lines.add(cardLine(plain("Учасники (" + coop.memberUuids.size() + "/" + maxM + "):", theme.mutedText())));
+                .append(plaqueHeaderText(" Кооператив «" + trimText(coop.name, 24) + "»  •  " + coop.memberUuids.size() + "/" + maxM, theme, vs.accentRgb(), vs.boldHeaders()))));
 
-        for (String uStr : coop.memberUuids) {
-            boolean memLeader = uStr.equals(coop.leaderUuid);
-            String mName = coop.displayNameOf(uStr);
-            LhtrkZonesMod.ZoneEntry z = null;
-            try {
-                z = LhtrkZonesMod.findPrimaryOwnZone(UUID.fromString(uStr));
-            } catch (IllegalArgumentException ignored) {}
-            String regInfo = (z != null)
-                    ? ("Регіон «" + trimText(z.name, 18) + "» (Р." + z.resolvedLevel() + ")")
-                    : "Без регіону";
-            MutableComponent row = plain(memLeader ? "★ " : "• ", memLeader ? leaderGoldCol(theme) : theme.mutedText())
-                    .append(plain(mName, memLeader ? theme.primaryText() : theme.secondaryText()))
-                    .append(plain("  —  " + regInfo, z != null ? theme.onlineColor() : theme.mutedText()));
-            lines.add(cardLine(row));
+        for (int k = 0; k < 6; k++) {
+            if (k < coop.memberUuids.size()) {
+                String uStr = coop.memberUuids.get(k);
+                boolean memLeader = uStr.equals(coop.leaderUuid);
+                String mName = coop.displayNameOf(uStr);
+                LhtrkZonesMod.ZoneEntry z = null;
+                try {
+                    z = LhtrkZonesMod.findPrimaryOwnZone(UUID.fromString(uStr));
+                } catch (IllegalArgumentException ignored) {}
+                String regInfo = (z != null)
+                        ? ("«" + trimText(z.name, 14) + "» Р." + z.resolvedLevel())
+                        : "Без регіону";
+                String spec = (coop.memberSpecs != null) ? coop.memberSpecs.getOrDefault(uStr, "") : "";
+                long joinedMs = (coop.memberJoinedAtMs != null) ? coop.memberJoinedAtMs.getOrDefault(uStr, coop.createdAtMs) : coop.createdAtMs;
+                String joinedStr = joinedMs > 0 ? DATE_SHORT.format(Instant.ofEpochMilli(joinedMs)) : "—";
+
+                List<Component> avLayers = ZoneAvatarHelper.getMiniAvatar(serverDir, uStr, mName, vs.accentRgb());
+                MutableComponent namePart = plain((memLeader ? "★ " : "") + mName, memLeader ? leaderGoldCol(theme) : theme.primaryText());
+                if (spec != null && !spec.isBlank()) {
+                    namePart.append(plain("  •  " + trimText(spec, 16), theme.secondaryText()));
+                }
+                MutableComponent subPart = plain(regInfo, z != null ? theme.onlineColor() : theme.mutedText())
+                        .append(plain("  •  у коопі з " + joinedStr, theme.mutedText()));
+
+                lines.add(withSubMiniAvatar(blankGridLine(), avLayers));
+                lines.add(subTextColLine(namePart));
+                lines.add(subTextColLine(subPart));
+            } else {
+                lines.add(blankGridLine());
+                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
+                lines.add(blankGridLine());
+            }
         }
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
 
-        // Active vote status (if any)
+        // Active vote status (if any) below card
         CoopManager.CoopVote activeVote = firstEligibleVote(coop, viewer.getUUID());
+        lines.add(blankGridLine());
         if (coop.activeVotes != null && !coop.activeVotes.isEmpty()) {
             CoopManager.CoopVote v = coop.activeVotes.get(0);
             int req = "KICK".equals(v.type) ? (coop.memberUuids.size() - 1) : coop.memberUuids.size();
             String vLabel = "KICK".equals(v.type) ? ("кік " + v.targetName) : ("запрошення " + v.targetName);
-            lines.add(blankGridLine());
-            lines.add(cardLine(plain("Голосування: " + vLabel + " (" + v.yesVotes.size() + "/" + req + " ЗА; 1 ПРОТИ скасовує)", 0xFEE440)));
-        }
-
-        // Reserved empty space inside the card for future cooperative features
-        lines.add(blankGridLine());
-        lines.add(blankGridLine());
-        lines.add(blankGridLine());
-
-        if (notice != null && !notice.isBlank()) {
-            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+            lines.add(statusBarLine(plain("Голосування: " + vLabel + " (" + v.yesVotes.size() + "/" + req + " ЗА; 1 ПРОТИ скасовує)", 0xFEE440), theme));
+        } else if (notice != null && !notice.isBlank()) {
+            lines.add(statusBarLine(plain(trimText(notice, 56), isError ? errorCol(theme) : theme.onlineColor()), theme));
         } else {
-            lines.add(cardLine(plain("Якщо учасник заважає коопу — подай скаргу", theme.mutedText())));
-            lines.add(cardLine(plain("у відповідних каналах Discord.", theme.mutedText())));
+            lines.add(statusBarLine(plain("Заважає гравець? Подай скаргу у відповідних каналах Discord.", theme.mutedText()), theme));
         }
-        padCardLines(lines, 20);
 
         List<ActionButton> actions = new ArrayList<>();
         if (activeVote != null) {
@@ -334,7 +369,10 @@ public final class CoopDialog {
             actions.add(styledBtn189(theme, ICON_STAR, "Голосувати: ЗА", theme.onlineColor(), "vote_yes", vt));
             actions.add(styledBtn189(theme, ICON_CLOSE, "Голосувати: ПРОТИ", errorCol(theme), "vote_no", vt));
         }
-        actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники та кік (" + coop.memberUuids.size() + "/" + maxM + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники, профілі, кік (" + coop.memberUuids.size() + "/" + maxM + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
+        String mySpec = (coop.memberSpecs != null) ? coop.memberSpecs.getOrDefault(viewer.getUUID().toString(), "") : "";
+        String specLbl = mySpec.isBlank() ? "Моя спеціалізація" : ("Роль: " + trimText(mySpec, 14));
+        actions.add(styledBtn189(theme, ICON_STAR, specLbl, theme.btnTextPrimary(), "spec_picker", new CompoundTag()));
         if (isLeader) {
             actions.add(styledBtn189(theme, ICON_GEAR, "Налаштування коопу", theme.btnTextPrimary(), "settings", new CompoundTag()));
         }
@@ -400,24 +438,49 @@ public final class CoopDialog {
         ViewerStyle vs = loadViewerStyle(viewer);
         ThemeSpec theme = vs.theme();
         int maxM = LhtrkZonesMod.getCoopMaxMembers();
+        Path serverDir = LhtrkZonesMod.getServerDir();
 
         List<MutableComponent> lines = new ArrayList<>();
+        lines.add(fullWidthCardAnchorLine(theme.cardCoopL(), theme.cardCoopR(), theme.rpbioRW()));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS)
-                .append(plaqueHeaderText(" Учасники «" + trimText(coop.name, 22) + "» (" + coop.memberUuids.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders()))));
-        for (String uStr : coop.memberUuids) {
-            boolean memLeader = uStr.equals(coop.leaderUuid);
-            String mName = coop.displayNameOf(uStr);
-            LhtrkZonesMod.ZoneEntry z = null;
-            try {
-                z = LhtrkZonesMod.findPrimaryOwnZone(UUID.fromString(uStr));
-            } catch (IllegalArgumentException ignored) {}
-            String regInfo = (z != null) ? ("«" + trimText(z.name, 16) + "» Р." + z.resolvedLevel()) : "Без регіону";
-            lines.add(cardLine(plain((memLeader ? "★ " : "• ") + mName, memLeader ? leaderGoldCol(theme) : theme.primaryText())
-                    .append(plain(" — " + regInfo, z != null ? theme.onlineColor() : theme.mutedText()))));
+                .append(plaqueHeaderText(" Учасники «" + trimText(coop.name, 20) + "» (" + coop.memberUuids.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders()))));
+
+        for (int k = 0; k < 6; k++) {
+            if (k < coop.memberUuids.size()) {
+                String uStr = coop.memberUuids.get(k);
+                boolean memLeader = uStr.equals(coop.leaderUuid);
+                String mName = coop.displayNameOf(uStr);
+                LhtrkZonesMod.ZoneEntry z = null;
+                try {
+                    z = LhtrkZonesMod.findPrimaryOwnZone(UUID.fromString(uStr));
+                } catch (IllegalArgumentException ignored) {}
+                String regInfo = (z != null) ? ("«" + trimText(z.name, 14) + "» Р." + z.resolvedLevel()) : "Без регіону";
+                String spec = (coop.memberSpecs != null) ? coop.memberSpecs.getOrDefault(uStr, "") : "";
+                long joinedMs = (coop.memberJoinedAtMs != null) ? coop.memberJoinedAtMs.getOrDefault(uStr, coop.createdAtMs) : coop.createdAtMs;
+                String joinedStr = joinedMs > 0 ? DATE_SHORT.format(Instant.ofEpochMilli(joinedMs)) : "—";
+
+                List<Component> avLayers = ZoneAvatarHelper.getMiniAvatar(serverDir, uStr, mName, vs.accentRgb());
+                MutableComponent l1 = plain((memLeader ? "★ " : "") + mName, memLeader ? leaderGoldCol(theme) : theme.primaryText());
+                if (spec != null && !spec.isBlank()) {
+                    l1.append(plain("  •  " + trimText(spec, 16), theme.secondaryText()));
+                }
+                MutableComponent l2 = plain(regInfo, z != null ? theme.onlineColor() : theme.mutedText())
+                        .append(plain("  •  з " + joinedStr, theme.mutedText()));
+                lines.add(withSubMiniAvatar(blankGridLine(), avLayers));
+                lines.add(subTextColLine(l1));
+                lines.add(subTextColLine(l2));
+            } else {
+                lines.add(blankGridLine());
+                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
+                lines.add(blankGridLine());
+            }
         }
-        lines.add(cardLine(plain("Кік можливий лише при 100% голосів ЗА (раз на добу за гравця).", theme.mutedText())));
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
         if (notice != null && !notice.isBlank()) {
-            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+            lines.add(statusBarLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor()), theme));
+        } else {
+            lines.add(statusBarLine(plain("Кік — лише 100% голосів ЗА (раз на добу за гравця).", theme.mutedText()), theme));
         }
 
         List<Input> inputs = new ArrayList<>();
@@ -436,6 +499,7 @@ public final class CoopDialog {
         if (coop.memberUuids.size() < maxM) {
             actions.add(styledBtn189(theme, ICON_ADD_FRIEND, "Запросити гравця", theme.onlineColor(), "invite", new CompoundTag()));
         }
+        actions.add(styledBtn189(theme, ICON_STAR, "Моя спеціалізація", theme.btnTextPrimary(), "spec_picker", new CompoundTag()));
         CoopManager.CoopVote activeVote = firstEligibleVote(coop, viewer.getUUID());
         if (activeVote != null) {
             CompoundTag vt = new CompoundTag(); vt.putString("ret", "members");
@@ -444,16 +508,58 @@ public final class CoopDialog {
         }
         String myUuid = viewer.getUUID().toString();
         for (String uStr : coop.memberUuids) {
-            if (uStr.equals(myUuid)) continue;
             String mName = coop.displayNameOf(uStr);
-            CompoundTag kt = new CompoundTag();
-            kt.putString("name", mName);
-            actions.add(styledBtn189(theme, ICON_TRASH, "Кік: " + trimText(mName, 14), errorCol(theme), "kick_vote", kt));
+            CompoundTag pt = new CompoundTag();
+            pt.putString("name", mName);
+            actions.add(styledBtn189(theme, ICON_FRIENDS, "Профіль: " + trimText(mName, 12), theme.btnTextPrimary(), "open_profile", pt));
+            if (!uStr.equals(myUuid)) {
+                CompoundTag kt = new CompoundTag();
+                kt.putString("name", mName);
+                actions.add(styledBtn189(theme, ICON_TRASH, "Кік: " + trimText(mName, 12), errorCol(theme), "kick_vote", kt));
+            }
         }
 
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до коопу", theme.btnTextPrimary(), "main", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_FRIENDS).append(headerText(" Учасники коопу", theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 2, back);
+    }
+
+    private static void openSpecPicker(ServerPlayer viewer, String notice, boolean isError) {
+        CoopManager cm = LhtrkZonesMod.getCoopManager();
+        CoopManager.CoopEntry coop = cm.findByMember(viewer.getUUID());
+        if (coop == null) {
+            openNoCoopMain(viewer, "Ти не перебуваєш у кооперативі.", true);
+            return;
+        }
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        String current = (coop.memberSpecs != null) ? coop.memberSpecs.getOrDefault(viewer.getUUID().toString(), "") : "";
+
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(cardLine(iconPrefix(ICON_STAR).append(plaqueHeaderText(" Спеціалізація в кооперативі", theme, vs.accentRgb(), vs.boldHeaders()))));
+        lines.add(cardLine(plain("Обери свою роль у коопі «" + trimText(coop.name, 20) + "»:", theme.primaryText())));
+        lines.add(cardLine(plain("Поточна: " + (current.isBlank() ? "Не обрано" : current), current.isBlank() ? theme.mutedText() : theme.onlineColor())));
+        if (notice != null && !notice.isBlank()) {
+            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+        }
+
+        List<ActionButton> actions = new ArrayList<>();
+        for (String spec : ZoneAvatarHelper.SPECIALIZATIONS) {
+            boolean active = spec.equalsIgnoreCase(current);
+            CompoundTag t = new CompoundTag();
+            t.putString("spec", spec);
+            actions.add(styledBtn189(theme, ICON_STAR, (active ? "✔ " : "") + spec,
+                    active ? theme.onlineColor() : theme.btnTextPrimary(), "set_spec", t));
+        }
+        if (!current.isBlank()) {
+            CompoundTag clr = new CompoundTag();
+            clr.putString("spec", "");
+            actions.add(styledBtn189(theme, ICON_TRASH, "Зняти спеціалізацію", errorCol(theme), "set_spec", clr));
+        }
+
+        ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до коопу", theme.btnTextPrimary(), "main", new CompoundTag());
+        MutableComponent title = iconPrefix(ICON_STAR).append(headerText(" Моя спеціалізація", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
     }
 
     private static void openSettings(ServerPlayer viewer, String notice, boolean isError) {
@@ -651,6 +757,27 @@ public final class CoopDialog {
 
     private static MutableComponent noShadowShift(int px) {
         return Component.literal(pxShift(px)).setStyle(Style.EMPTY.withoutShadow());
+    }
+
+    private static MutableComponent subTextColLine(MutableComponent text) {
+        int tw = estimatePixelWidth(text);
+        MutableComponent row = Component.empty()
+                .append(noShadowShift(SUB_TEXT_X))
+                .append(text);
+        int rem = GRID_WIDTH - SUB_TEXT_X - tw;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
+    }
+
+    private static MutableComponent withSubMiniAvatar(MutableComponent baseRow, List<Component> avatarLayers) {
+        if (avatarLayers == null || avatarLayers.isEmpty()) return baseRow;
+        MutableComponent prefix = Component.empty();
+        prefix.append(noShadowShift(SUB_AV_X));
+        for (Component layer : avatarLayers) {
+            prefix.append(layer);
+        }
+        prefix.append(noShadowShift(-SUB_AV_X));
+        return prefix.append(baseRow);
     }
 
     private static MutableComponent blankGridLine() {
