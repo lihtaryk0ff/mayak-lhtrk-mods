@@ -3339,7 +3339,7 @@ public class LhtrkZonesMod implements ModInitializer {
         return Math.max(1, config.tempDurationDays);
     }
 
-    private static void syncBlueMap() {
+    static void syncBlueMap() {
         if (!blueMapAvailable) return;
         try {
             BlueMapBridge.syncAll(getMapId(), getZonesSnapshot(), getInfraSnapshot(), getPlayerBufferBlocks());
