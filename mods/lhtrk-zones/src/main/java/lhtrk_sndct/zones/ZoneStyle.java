@@ -17,6 +17,7 @@ import java.util.List;
 public enum ZoneStyle {
     MEDIEVAL("medieval", "Середньовіччя", Items.STONE_BRICKS, 0xF4C430, "#F4C430", "assets/zones/medieval.svg"),
     FANTASY("fantasy", "Фентезі", Items.AMETHYST_CLUSTER, 0xA855F7, "#A855F7", "assets/zones/fantasy.svg"),
+    HITECH("hitech", "Хай-тек", Items.QUARTZ_BLOCK, 0x38BDF8, "#38BDF8", "assets/zones/modern.svg"),
     MODERN("modern", "Модерн", Items.PRISMARINE_BRICKS, 0x00F5D4, "#00F5D4", "assets/zones/modern.svg"),
     EASTERN("eastern", "Східний", Items.CHERRY_SAPLING, 0xFF4D6D, "#FF4D6D", "assets/zones/eastern.svg"),
     NORDIC("nordic", "Скандинавія", Items.SPRUCE_LOG, 0x60A5FA, "#60A5FA", "assets/zones/nordic.svg"),
@@ -56,6 +57,10 @@ public enum ZoneStyle {
         }
         return MEDIEVAL;
     }
+
+    public static final List<ZoneStyle> CORE_7 = List.of(
+            MEDIEVAL, FANTASY, HITECH, CYBERPUNK, STEAMPUNK, EASTERN, NORDIC
+    );
 
     public static final List<ZoneStyle> CORE_10 = List.of(
             MEDIEVAL, FANTASY, MODERN, EASTERN, NORDIC,

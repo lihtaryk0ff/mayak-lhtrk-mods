@@ -17,17 +17,31 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import com.mojang.math.Transformation;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
-import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Brightness;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -116,24 +130,23 @@ public class LhtrkZonesMod implements ModInitializer {
     private static final Map<String, Long> PLAYER_ZONE_LAST_NOTIFY_MS = new HashMap<>();
     private static final Map<UUID, BorderPreview> ACTIVE_PREVIEWS = new HashMap<>();
 
+    private static final Identifier BORDER_BEAM_MODEL =
+            Identifier.fromNamespaceAndPath("mayak", "region_border_beam");
+
     private static class BorderPreview {
-        final List<double[]> rects; // each: [minX, maxX, minZ, maxZ]
-        final List<RegionGrid.GridCell> claimedCells; // optional: draws merged outer perimeter only
-        final List<RegionGrid.GridCell> expansionCells; // optional: grey 32x32 adjacent expansion squares
-        final int colorRgb;
+        final List<RegionGrid.GridCell> claimedCells;
+        final List<double[]> fallbackRects;
         long expiresAtMs;
+        boolean permanent;
+        double lastCenterY;
+        int[] virtualEntityIds = new int[0];
 
-        BorderPreview(List<double[]> rects, int colorRgb, long expiresAtMs) {
-            this(rects, null, null, colorRgb, expiresAtMs);
-        }
-
-        BorderPreview(List<double[]> rects, List<RegionGrid.GridCell> claimedCells,
-                      List<RegionGrid.GridCell> expansionCells, int colorRgb, long expiresAtMs) {
-            this.rects = rects;
+        BorderPreview(List<RegionGrid.GridCell> claimedCells, List<double[]> fallbackRects,
+                      long expiresAtMs, boolean permanent) {
             this.claimedCells = claimedCells;
-            this.expansionCells = expansionCells;
-            this.colorRgb = colorRgb;
+            this.fallbackRects = fallbackRects;
             this.expiresAtMs = expiresAtMs;
+            this.permanent = permanent;
         }
     }
 
@@ -162,7 +175,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public int level2MaxSubs = 6;
         public int level3MaxSubs = 12;
         public int minSecondZoneDistanceBlocks = 256;
-        public int coopMaxMembers = 5;
+        public int coopMaxMembers = 6;
         public int coopLeaveCooldownDays = 7;
         public int coopNewbieMinDays = 7;
         public int coopVoteHours = 24;
@@ -174,6 +187,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public String webMapUrl = "http://51.195.148.135:40001";
         public List<String> purposes = new ArrayList<>(ZonePurpose.DEFAULT_PURPOSES);
         public List<ZoneEntry> zones = new ArrayList<>();
+        public List<ZoneEntry> expiredZones = new ArrayList<>();
         public List<InfraPoi> infraPois = new ArrayList<>();
     }
 
@@ -263,6 +277,7 @@ public class LhtrkZonesMod implements ModInitializer {
         public boolean permanent = false;
         public long createdAtMs;
         public long expiresAtMs;
+        public long expiredAtMs = 0L;
         public long lastMovedAtMs;
         public long lastEditedAtMs;
         public List<String> members = new ArrayList<>();
@@ -507,22 +522,28 @@ public class LhtrkZonesMod implements ModInitializer {
             }
         }
 
-        // Підсвітка меж частинками (раз на 10 тіків)
+        // Віртуальні променеві межі (Client-only Display.ItemDisplay, без спаму частинками)
         if (tick % 10 == 0 && !ACTIVE_PREVIEWS.isEmpty()) {
             ServerLevel mayak = server.getLevel(LhtrkAccessMod.MAYAK_DIM);
             var it = ACTIVE_PREVIEWS.entrySet().iterator();
             while (it.hasNext()) {
                 var e = it.next();
-                if (now >= e.getValue().expiresAtMs) {
-                    it.remove();
-                    continue;
-                }
+                BorderPreview p = e.getValue();
                 ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
                 if (player == null || mayak == null || !player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+                    if (player != null) clearBorderBeamDisplays(player, p);
                     it.remove();
                     continue;
                 }
-                spawnChunkBorderParticles(mayak, player, e.getValue());
+                if (!p.permanent && now >= p.expiresAtMs) {
+                    clearBorderBeamDisplays(player, p);
+                    it.remove();
+                    continue;
+                }
+                double targetY = player.getY() + 1.0;
+                if (p.virtualEntityIds.length == 0 || Math.abs(targetY - p.lastCenterY) > 6.0) {
+                    spawnBorderBeamDisplays(mayak, player, p);
+                }
             }
         }
 
@@ -593,6 +614,28 @@ public class LhtrkZonesMod implements ModInitializer {
                             return 1;
                         }));
             }
+
+            // OP-only UI Tour command for automated live screenshot QA: /regtour <player> <screen>
+            dispatcher.register(Commands.literal("regtour")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .then(Commands.argument("screen", StringArgumentType.word())
+                                    .executes(ctx -> {
+                                        String pName = StringArgumentType.getString(ctx, "player");
+                                        String screen = StringArgumentType.getString(ctx, "screen");
+                                        ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
+                                        if (target == null) {
+                                            ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
+                                            return 0;
+                                        }
+                                        boolean ok = RegionDialog.openTourScreen(target, screen);
+                                        if (!ok) {
+                                            ctx.getSource().sendFailure(Component.literal("Unknown region screen: " + screen));
+                                            return 0;
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("Opened region/" + screen + " for " + pName), false);
+                                        return 1;
+                                    }))));
 
             for (String root : new String[]{"zone", "zn"}) {
                 dispatcher.register(Commands.literal(root)
@@ -733,14 +776,46 @@ public class LhtrkZonesMod implements ModInitializer {
                                 })));
             }
 
-            // Leaderless cooperatives: /coop and /кооп
+            // Cooperatives UI & CLI: /coop and /кооп
             for (String coopRoot : new String[]{"coop", "кооп"}) {
                 dispatcher.register(Commands.literal(coopRoot)
                         .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
                                 || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
-                        .executes(ctx -> showCoopInfo(ctx.getSource().getPlayerOrException()))
+                        .executes(ctx -> {
+                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                            CoopDialog.openMain(p);
+                            return 1;
+                        })
                         .then(Commands.literal("info")
                                 .executes(ctx -> showCoopInfo(ctx.getSource().getPlayerOrException())))
+                        .then(Commands.literal("create")
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                            String n = StringArgumentType.getString(ctx, "name").trim();
+                                            CoopManager.ActionResult res = COOP_MANAGER.createCoop(p.getUUID(), p.getName().getString(), n, System.currentTimeMillis());
+                                            p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+                                            if (res.ok()) CoopDialog.openMain(p);
+                                            return res.ok() ? 1 : 0;
+                                        })))
+                        .then(Commands.literal("rename")
+                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                        .executes(ctx -> {
+                                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                            String n = StringArgumentType.getString(ctx, "name").trim();
+                                            CoopManager.ActionResult res = COOP_MANAGER.renameCoop(p.getUUID(), n, System.currentTimeMillis());
+                                            p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+                                            return res.ok() ? 1 : 0;
+                                        })))
+                        .then(Commands.literal("transfer")
+                                .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(ctx -> {
+                                            ServerPlayer p = ctx.getSource().getPlayerOrException();
+                                            String t = StringArgumentType.getString(ctx, "player");
+                                            CoopManager.ActionResult res = COOP_MANAGER.transferLeadership(p.getUUID(), t);
+                                            p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
+                                            return res.ok() ? 1 : 0;
+                                        })))
                         .then(Commands.literal("invite")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
@@ -759,6 +834,28 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("leave")
                                 .executes(ctx -> coopLeave(ctx.getSource().getPlayerOrException()))));
             }
+
+            // OP-only UI Tour command for CoopDialog QA: /cooptour <player> <screen>
+            dispatcher.register(Commands.literal("cooptour")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .then(Commands.argument("screen", StringArgumentType.word())
+                                    .executes(ctx -> {
+                                        String pName = StringArgumentType.getString(ctx, "player");
+                                        String screen = StringArgumentType.getString(ctx, "screen");
+                                        ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
+                                        if (target == null) {
+                                            ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
+                                            return 0;
+                                        }
+                                        boolean ok = CoopDialog.openTourScreen(target, screen);
+                                        if (!ok) {
+                                            ctx.getSource().sendFailure(Component.literal("Unknown coop screen: " + screen));
+                                            return 0;
+                                        }
+                                        ctx.getSource().sendSuccess(() -> Component.literal("Opened coop/" + screen + " for " + pName), false);
+                                        return 1;
+                                    }))));
         });
     }
 
@@ -1339,19 +1436,38 @@ public class LhtrkZonesMod implements ModInitializer {
         double half = size / 2.0;
         int bx = player.getBlockX(), bz = player.getBlockZ();
         List<double[]> rects = List.of(new double[]{bx - half, bx + half, bz - half, bz + half});
-        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, PREVIEW_PARTICLE_RED, System.currentTimeMillis() + 15_000L));
+        BorderPreview old = ACTIVE_PREVIEWS.remove(player.getUUID());
+        if (old != null) clearBorderBeamDisplays(player, old);
+        BorderPreview bp = new BorderPreview(List.of(), rects, System.currentTimeMillis() + 15_000L, false);
+        ACTIVE_PREVIEWS.put(player.getUUID(), bp);
+        ServerLevel mayak = player.level().getServer().getLevel(LhtrkAccessMod.MAYAK_DIM);
+        if (mayak != null && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            spawnBorderBeamDisplays(mayak, player, bp);
+        }
         player.sendSystemMessage(Component.literal("✦ Прев'ю меж " + size + "×" + size + " бл. підсвічено червоним на 15 сек.").withColor(0xFF5555));
     }
 
     private static void startPreviewForZone(ServerPlayer player, ZoneEntry zone) {
-        List<double[]> rects = new ArrayList<>();
-        rects.add(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()});
-        if (zone.subZones != null) {
-            for (SubZone s : zone.subZones) {
-                rects.add(new double[]{s.minBlockX(), s.maxBlockX(), s.minBlockZ(), s.maxBlockZ()});
+        BorderPreview old = ACTIVE_PREVIEWS.remove(player.getUUID());
+        if (old != null) clearBorderBeamDisplays(player, old);
+        BorderPreview bp;
+        if (zone.hasCells()) {
+            bp = new BorderPreview(List.copyOf(zone.cells), List.of(), System.currentTimeMillis() + 15_000L, false);
+        } else {
+            List<double[]> rects = new ArrayList<>();
+            rects.add(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()});
+            if (zone.subZones != null) {
+                for (SubZone s : zone.subZones) {
+                    rects.add(new double[]{s.minBlockX(), s.maxBlockX(), s.minBlockZ(), s.maxBlockZ()});
+                }
             }
+            bp = new BorderPreview(List.of(), rects, System.currentTimeMillis() + 15_000L, false);
         }
-        ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, PREVIEW_PARTICLE_RED, System.currentTimeMillis() + 15_000L));
+        ACTIVE_PREVIEWS.put(player.getUUID(), bp);
+        ServerLevel mayak = player.level().getServer().getLevel(LhtrkAccessMod.MAYAK_DIM);
+        if (mayak != null && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            spawnBorderBeamDisplays(mayak, player, bp);
+        }
     }
 
     private static int showZoneInfo(ServerPlayer player) {
@@ -1562,54 +1678,80 @@ public class LhtrkZonesMod implements ModInitializer {
         return aMin < bMax && bMin < aMax;
     }
 
-    private static void spawnChunkBorderParticles(ServerLevel level, ServerPlayer player, BorderPreview p) {
-        double y = player.getY() + 1.2;
-        DustParticleOptions dust = new DustParticleOptions(p.colorRgb, 1.4F);
+    private static void clearBorderBeamDisplays(ServerPlayer player, BorderPreview p) {
+        if (player == null || p == null || p.virtualEntityIds == null || p.virtualEntityIds.length == 0) return;
+        player.connection.send(new ClientboundRemoveEntitiesPacket(p.virtualEntityIds));
+        p.virtualEntityIds = new int[0];
+    }
+
+    private static void spawnBorderBeamDisplays(ServerLevel level, ServerPlayer player, BorderPreview p) {
+        clearBorderBeamDisplays(player, p);
+        double centerY = player.getY() + 1.0;
+        ItemStack stack = new ItemStack(Items.STAINED_GLASS_PANE.red());
+        stack.set(DataComponents.ITEM_MODEL, BORDER_BEAM_MODEL);
+
+        List<Integer> ids = new ArrayList<>();
         if (p.claimedCells != null && !p.claimedCells.isEmpty()) {
             Set<RegionGrid.GridCell> owned = new HashSet<>(p.claimedCells);
             for (RegionGrid.GridCell c : p.claimedCells) {
                 double x0 = c.minBlockX(), x1 = c.maxBlockX(), z0 = c.minBlockZ(), z1 = c.maxBlockZ();
-                // Draw only outer perimeter edges (skip internal shared edges between adjacent claimed cells!)
+                float sz = (float) RegionGrid.CELL_SIZE;
                 if (!owned.contains(new RegionGrid.GridCell(c.gx, c.gz - 1))) {
-                    for (double x = x0; x <= x1; x += 2.0) level.sendParticles(player, dust, true, false, x, y, z0, 1, 0, 0.25, 0, 0);
+                    sendVirtualBeamEdge(level, player, stack, x0 + sz * 0.5, centerY, z0, 0.0F, sz, ids);
                 }
                 if (!owned.contains(new RegionGrid.GridCell(c.gx, c.gz + 1))) {
-                    for (double x = x0; x <= x1; x += 2.0) level.sendParticles(player, dust, true, false, x, y, z1, 1, 0, 0.25, 0, 0);
+                    sendVirtualBeamEdge(level, player, stack, x0 + sz * 0.5, centerY, z1, 0.0F, sz, ids);
                 }
                 if (!owned.contains(new RegionGrid.GridCell(c.gx - 1, c.gz))) {
-                    for (double z = z0; z <= z1; z += 2.0) level.sendParticles(player, dust, true, false, x0, y, z, 1, 0, 0.25, 0, 0);
+                    sendVirtualBeamEdge(level, player, stack, x0, centerY, z0 + sz * 0.5, 90.0F, sz, ids);
                 }
                 if (!owned.contains(new RegionGrid.GridCell(c.gx + 1, c.gz))) {
-                    for (double z = z0; z <= z1; z += 2.0) level.sendParticles(player, dust, true, false, x1, y, z, 1, 0, 0.25, 0, 0);
+                    sendVirtualBeamEdge(level, player, stack, x1, centerY, z0 + sz * 0.5, 90.0F, sz, ids);
                 }
             }
-            if (p.expansionCells != null && !p.expansionCells.isEmpty()) {
-                DustParticleOptions greyDust = new DustParticleOptions(0x9CA3AF, 1.1F);
-                for (RegionGrid.GridCell c : p.expansionCells) {
-                    double x0 = c.minBlockX(), x1 = c.maxBlockX(), z0 = c.minBlockZ(), z1 = c.maxBlockZ();
-                    for (double x = x0; x <= x1; x += 4.0) {
-                        level.sendParticles(player, greyDust, true, false, x, y, z0, 1, 0, 0.15, 0, 0);
-                        level.sendParticles(player, greyDust, true, false, x, y, z1, 1, 0, 0.15, 0, 0);
-                    }
-                    for (double z = z0; z <= z1; z += 4.0) {
-                        level.sendParticles(player, greyDust, true, false, x0, y, z, 1, 0, 0.15, 0, 0);
-                        level.sendParticles(player, greyDust, true, false, x1, y, z, 1, 0, 0.15, 0, 0);
-                    }
-                }
-            }
-            return;
-        }
-        for (double[] r : p.rects) {
-            double minX = r[0], maxX = r[1], minZ = r[2], maxZ = r[3];
-            for (double x = minX; x <= maxX; x += 2.0) {
-                level.sendParticles(player, dust, true, false, x, y, minZ, 1, 0, 0.25, 0, 0);
-                level.sendParticles(player, dust, true, false, x, y, maxZ, 1, 0, 0.25, 0, 0);
-            }
-            for (double z = minZ; z <= maxZ; z += 2.0) {
-                level.sendParticles(player, dust, true, false, minX, y, z, 1, 0, 0.25, 0, 0);
-                level.sendParticles(player, dust, true, false, maxX, y, z, 1, 0, 0.25, 0, 0);
+        } else if (p.fallbackRects != null) {
+            for (double[] r : p.fallbackRects) {
+                double minX = r[0], maxX = r[1], minZ = r[2], maxZ = r[3];
+                float wx = (float) Math.max(1.0, maxX - minX);
+                float wz = (float) Math.max(1.0, maxZ - minZ);
+                sendVirtualBeamEdge(level, player, stack, (minX + maxX) * 0.5, centerY, minZ, 0.0F, wx, ids);
+                sendVirtualBeamEdge(level, player, stack, (minX + maxX) * 0.5, centerY, maxZ, 0.0F, wx, ids);
+                sendVirtualBeamEdge(level, player, stack, minX, centerY, (minZ + maxZ) * 0.5, 90.0F, wz, ids);
+                sendVirtualBeamEdge(level, player, stack, maxX, centerY, (minZ + maxZ) * 0.5, 90.0F, wz, ids);
             }
         }
+        p.virtualEntityIds = ids.stream().mapToInt(Integer::intValue).toArray();
+        p.lastCenterY = centerY;
+    }
+
+    private static void sendVirtualBeamEdge(
+            ServerLevel level, ServerPlayer player, ItemStack template,
+            double ex, double ey, double ez, float yaw, float edgeLen, List<Integer> idsOut
+    ) {
+        Display.ItemDisplay d = EntityTypes.ITEM_DISPLAY.create(level, EntitySpawnReason.COMMAND);
+        if (d == null) return;
+        d.setPos(ex, ey, ez);
+        d.setYRot(yaw);
+        d.setXRot(0.0F);
+        d.setItemStack(template.copy());
+        d.setItemTransform(ItemDisplayContext.NONE);
+        d.setBrightnessOverride(Brightness.FULL_BRIGHT);
+        d.setBillboardConstraints(Display.BillboardConstraints.FIXED);
+        // Span full edge width x 36 blocks vertically (red glowing strip at center + upward/downward rays)
+        d.setTransformation(new Transformation(null, null, new Vector3f(edgeLen, 36.0F, 1.0F), null));
+        d.setViewRange(4.0F);
+        d.setShadowRadius(0.0F);
+        d.setShadowStrength(0.0F);
+        d.setWidth(edgeLen + 2.0F);
+        d.setHeight(38.0F);
+        player.connection.send(new ClientboundAddEntityPacket(
+                d.getId(), d.getUUID(), ex, ey, ez, 0.0F, yaw, EntityTypes.ITEM_DISPLAY, 0, Vec3.ZERO, yaw
+        ));
+        var data = d.getEntityData().getNonDefaultValues();
+        if (data != null && !data.isEmpty()) {
+            player.connection.send(new ClientboundSetEntityDataPacket(d.getId(), data));
+        }
+        idsOut.add(d.getId());
     }
 
     private static Component discordLink() {
@@ -1808,7 +1950,21 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private static boolean cleanupExpiredZones() {
         long now = System.currentTimeMillis();
-        boolean removedZones = config.zones.removeIf(z -> !z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now);
+        if (config.expiredZones == null) config.expiredZones = new ArrayList<>();
+        boolean removedZones = false;
+        var it = config.zones.iterator();
+        while (it.hasNext()) {
+            ZoneEntry z = it.next();
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) {
+                if (z.ownerUuid != null && !"server".equalsIgnoreCase(z.ownerUuid)) {
+                    config.expiredZones.removeIf(old -> z.ownerUuid.equalsIgnoreCase(old.ownerUuid));
+                    z.expiredAtMs = now;
+                    config.expiredZones.add(z);
+                }
+                it.remove();
+                removedZones = true;
+            }
+        }
         boolean removedSubs = false;
         for (ZoneEntry z : config.zones) {
             if (z.subZones != null && z.subZones.removeIf(s -> !s.isPermanent() && s.expiresAtMs > 0 && s.expiresAtMs <= now)) {
@@ -1820,6 +1976,54 @@ public class LhtrkZonesMod implements ModInitializer {
             saveConfig();
         }
         return changed;
+    }
+
+    static ZoneEntry findExpiredByOwner(UUID ownerUuid) {
+        if (ownerUuid == null || config.expiredZones == null) return null;
+        String u = ownerUuid.toString();
+        for (ZoneEntry z : config.expiredZones) {
+            if (u.equalsIgnoreCase(z.ownerUuid)) return z;
+        }
+        return null;
+    }
+
+    static String restoreExpiredZone(ServerPlayer owner) {
+        if (owner == null) return "Гравець не знайдений.";
+        if (findPrimaryOwnZone(owner.getUUID()) != null) {
+            return "У тебе вже є активний регіон.";
+        }
+        ZoneEntry expired = findExpiredByOwner(owner.getUUID());
+        if (expired == null) {
+            return "Немає згаслого регіону для відновлення.";
+        }
+        if (expired.hasCells()) {
+            for (RegionGrid.GridCell cell : expired.cells) {
+                if (isCellSpawnProtected(cell)) {
+                    return "Клітинка [" + cell.gx + ", " + cell.gz + "] тепер в охоронній зоні спавну.";
+                }
+                ZoneEntry occ = findZoneAtCell(cell);
+                if (occ != null) {
+                    return "Клітинку [" + cell.gx + ", " + cell.gz + "] вже зайняв регіон «" + occ.name + "».";
+                }
+                ZoneEntry near = findConflictingOtherRegion(cell, expired);
+                if (near != null) {
+                    return "Поруч вже є буфер регіону «" + near.name + "» — відновити на цьому місці не можна.";
+                }
+            }
+        }
+        long now = System.currentTimeMillis();
+        expired.expiredAtMs = 0L;
+        expired.expiresAtMs = now + Math.max(1, config.tempDurationDays) * DAY_MS;
+        expired.renewCount = 0;
+        expired.reminded48h = false;
+        expired.invalidateBounds();
+        config.expiredZones.remove(expired);
+        config.zones.add(expired);
+        saveConfig();
+        syncBlueMap();
+        startRegionPreview(owner, 15);
+        owner.sendSystemMessage(Component.literal("✦ Регіон «" + expired.name + "» відновлено на попередньому місці!").withColor(0x00F5D4));
+        return null;
     }
 
     /**
@@ -1835,11 +2039,15 @@ public class LhtrkZonesMod implements ModInitializer {
             cfg.zones = new ArrayList<>();
             changed = true;
         }
+        if (cfg.expiredZones == null) {
+            cfg.expiredZones = new ArrayList<>();
+            changed = true;
+        }
         if (cfg.infraPois == null) {
             cfg.infraPois = new ArrayList<>();
             changed = true;
         }
-        if (cfg.purposes == null || cfg.purposes.isEmpty()) {
+        if (cfg.purposes == null || cfg.purposes.size() < 20) {
             cfg.purposes = new ArrayList<>(ZonePurpose.DEFAULT_PURPOSES);
             changed = true;
         }
@@ -1851,7 +2059,7 @@ public class LhtrkZonesMod implements ModInitializer {
         if (cfg.renewWindowMaxDays <= 0) cfg.renewWindowMaxDays = 5;
         if (cfg.maxSelfRenews <= 0) cfg.maxSelfRenews = 1;
         if (cfg.grantDefaultDays <= 0) cfg.grantDefaultDays = 30;
-        if (cfg.coopMaxMembers < 2) cfg.coopMaxMembers = 5;
+        if (cfg.coopMaxMembers < 6) { cfg.coopMaxMembers = 6; changed = true; }
         if (cfg.coopLeaveCooldownDays <= 0) cfg.coopLeaveCooldownDays = 7;
         if (cfg.coopNewbieMinDays <= 0) cfg.coopNewbieMinDays = 7;
         if (cfg.level0MaxCells <= 0) { cfg.level0MaxCells = 4; changed = true; }
@@ -2015,6 +2223,11 @@ public class LhtrkZonesMod implements ModInitializer {
 
     static String createGridRegion(ServerPlayer player, String rawName, List<String> selectedStyles,
                                    String customStyleName, String customStyleDesc, String baseType) {
+        return createGridRegion(player, rawName, selectedStyles, customStyleName, customStyleDesc, baseType, null);
+    }
+
+    static String createGridRegion(ServerPlayer player, String rawName, List<String> selectedStyles,
+                                   String customStyleName, String customStyleDesc, String baseType, String purposeRaw) {
         if (!player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
             return "Створювати регіони можна лише у світі Маяк!";
         }
@@ -2072,15 +2285,22 @@ public class LhtrkZonesMod implements ModInitializer {
                 }
             }
         }
-        if (cleanStyles.isEmpty()) cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        String cleanCustomStyle = sanitizeOptionalText(customStyleName, 40);
+        if (cleanStyles.isEmpty() && cleanCustomStyle == null) {
+            cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        }
         entry.styles = cleanStyles;
-        entry.style = cleanStyles.get(0);
-        entry.customStyleName = sanitizeOptionalText(customStyleName, 40);
+        entry.style = cleanStyles.isEmpty() ? ZoneStyle.OTHER.id : cleanStyles.get(0);
+        entry.customStyleName = cleanCustomStyle;
         entry.customStyleDescription = sanitizeOptionalText(customStyleDesc, 200);
         String bt = (baseType == null || baseType.isBlank()) ? "open" : baseType.trim().toLowerCase(Locale.ROOT);
         if (!bt.equals("open") && !bt.equals("closed") && !bt.equals("private")) bt = "open";
         entry.baseType = bt;
         entry.openToNeighbors = bt.equals("open");
+        if (purposeRaw != null && !purposeRaw.isBlank()) {
+            entry.purpose = ZonePurpose.matchConfigured(purposeRaw, getConfiguredPurposes());
+            if (entry.purpose == null) entry.purpose = purposeRaw.trim();
+        }
         entry.level = 0;
         entry.permanent = false;
         entry.cells = new ArrayList<>(List.of(cell));
@@ -2096,7 +2316,7 @@ public class LhtrkZonesMod implements ModInitializer {
         config.zones.add(entry);
         saveConfig();
         syncBlueMap();
-        startRegionPreview(player, 20);
+        startRegionPreview(player, 15);
         player.sendSystemMessage(Component.literal("✦ Регіон «" + entry.name + "» створено! (1/" + maxCellsForLevel(0) + " клітинок 32×32).").withColor(0x00F5D4));
         return null;
     }
@@ -2139,7 +2359,11 @@ public class LhtrkZonesMod implements ModInitializer {
         zone.invalidateBounds();
         saveConfig();
         syncBlueMap();
-        startRegionPreview(player, 20);
+        if (isBorderPermanentActive(player.getUUID())) {
+            refreshBorderIfActive(player);
+        } else {
+            startRegionPreview(player, 15);
+        }
         player.sendSystemMessage(Component.literal("✦ Додано клітинку 32×32 [" + cell.gx + ", " + cell.gz + "] до «" + zone.name + "» (" + zone.cells.size() + "/" + maxCells + ")!").withColor(0x00F5D4));
         return null;
     }
@@ -2168,7 +2392,11 @@ public class LhtrkZonesMod implements ModInitializer {
         zone.invalidateBounds();
         saveConfig();
         syncBlueMap();
-        startRegionPreview(player, 15);
+        if (isBorderPermanentActive(player.getUUID())) {
+            refreshBorderIfActive(player);
+        } else {
+            startRegionPreview(player, 15);
+        }
         player.sendSystemMessage(Component.literal("◇ Клітинку 32×32 [" + cell.gx + ", " + cell.gz + "] прибрано з «" + zone.name + "» (" + zone.cells.size() + "/" + maxCellsForLevel(zone.resolvedLevel()) + ").").withColor(0xFEE440));
         return null;
     }
@@ -2185,10 +2413,13 @@ public class LhtrkZonesMod implements ModInitializer {
                 }
             }
         }
-        if (cleanStyles.isEmpty()) cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        String cleanCustomStyle = sanitizeOptionalText(customStyleName, 40);
+        if (cleanStyles.isEmpty() && cleanCustomStyle == null) {
+            cleanStyles.add(ZoneStyle.MEDIEVAL.id);
+        }
         zone.styles = cleanStyles;
-        zone.style = cleanStyles.get(0);
-        zone.customStyleName = sanitizeOptionalText(customStyleName, 40);
+        zone.style = cleanStyles.isEmpty() ? ZoneStyle.OTHER.id : cleanStyles.get(0);
+        zone.customStyleName = cleanCustomStyle;
         zone.customStyleDescription = sanitizeOptionalText(customStyleDesc, 200);
         zone.lastEditedAtMs = System.currentTimeMillis();
         saveConfig();
@@ -2232,22 +2463,108 @@ public class LhtrkZonesMod implements ModInitializer {
     static void startRegionPreview(ServerPlayer player, int seconds) {
         ZoneEntry zone = findPrimaryOwnZone(player.getUUID());
         if (zone == null) return;
-        ZoneStyle st = ZoneStyle.fromId(zone.style);
+        ServerLevel mayak = player.level().getServer().getLevel(LhtrkAccessMod.MAYAK_DIM);
+        BorderPreview old = ACTIVE_PREVIEWS.remove(player.getUUID());
+        if (old != null) clearBorderBeamDisplays(player, old);
+
         long until = System.currentTimeMillis() + Math.max(5, seconds) * 1000L;
-        if (zone.hasCells()) {
-            List<RegionGrid.GridCell> expansion = new ArrayList<>();
-            if (zone.cells.size() < maxCellsForLevel(zone.resolvedLevel())) {
-                for (RegionGrid.GridCell adj : RegionGrid.getAdjacentExpansionCells(zone.cells)) {
-                    if (!isCellSpawnProtected(adj) && findZoneAtCell(adj) == null && findConflictingOtherRegion(adj, zone) == null) {
-                        expansion.add(adj);
-                    }
-                }
-            }
-            ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(List.of(), List.copyOf(zone.cells), expansion, st.colorRgb, until));
-        } else {
-            List<double[]> rects = List.of(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()});
-            ACTIVE_PREVIEWS.put(player.getUUID(), new BorderPreview(rects, st.colorRgb, until));
+        BorderPreview bp = zone.hasCells()
+                ? new BorderPreview(List.copyOf(zone.cells), List.of(), until, false)
+                : new BorderPreview(List.of(), List.of(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()}), until, false);
+        ACTIVE_PREVIEWS.put(player.getUUID(), bp);
+        if (mayak != null && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            spawnBorderBeamDisplays(mayak, player, bp);
         }
+    }
+
+    static boolean isBorderPermanentActive(UUID playerUuid) {
+        BorderPreview p = ACTIVE_PREVIEWS.get(playerUuid);
+        return p != null && p.permanent;
+    }
+
+    static boolean toggleOwnBorderPermanent(ServerPlayer player) {
+        UUID id = player.getUUID();
+        BorderPreview existing = ACTIVE_PREVIEWS.get(id);
+        if (existing != null && existing.permanent) {
+            clearBorderBeamDisplays(player, existing);
+            ACTIVE_PREVIEWS.remove(id);
+            return false;
+        }
+        ZoneEntry zone = findPrimaryOwnZone(id);
+        if (zone == null) return false;
+        if (existing != null) clearBorderBeamDisplays(player, existing);
+        ServerLevel mayak = player.level().getServer().getLevel(LhtrkAccessMod.MAYAK_DIM);
+        BorderPreview bp = zone.hasCells()
+                ? new BorderPreview(List.copyOf(zone.cells), List.of(), Long.MAX_VALUE, true)
+                : new BorderPreview(List.of(), List.of(new double[]{zone.minBlockX(), zone.maxBlockX(), zone.minBlockZ(), zone.maxBlockZ()}), Long.MAX_VALUE, true);
+        ACTIVE_PREVIEWS.put(id, bp);
+        if (mayak != null && player.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            spawnBorderBeamDisplays(mayak, player, bp);
+        }
+        return true;
+    }
+
+    static void refreshBorderIfActive(ServerPlayer player) {
+        BorderPreview existing = ACTIVE_PREVIEWS.get(player.getUUID());
+        if (existing == null) return;
+        if (existing.permanent) {
+            toggleOwnBorderPermanent(player); // off
+            toggleOwnBorderPermanent(player); // back on with updated cells
+        } else {
+            startRegionPreview(player, 15);
+        }
+    }
+
+    static String getDiscordUrl() {
+        return (config.discordUrl != null && !config.discordUrl.isBlank())
+                ? config.discordUrl : "https://discord.gg/gxEgpubfqa";
+    }
+
+    static int getCoopMaxMembers() {
+        return Math.max(2, config.coopMaxMembers);
+    }
+
+    static int getCoopVoteHours() {
+        return Math.max(1, config.coopVoteHours);
+    }
+
+    static int getCoopLeaveCooldownDays() {
+        return Math.max(1, config.coopLeaveCooldownDays);
+    }
+
+    static int getCoopNewbieMinDays() {
+        return Math.max(0, config.coopNewbieMinDays);
+    }
+
+    static long computeActivityScore(MinecraftServer server, UUID uuid) {
+        if (uuid == null) return 0L;
+        long score = 0L;
+        if (server != null && server.getPlayerList().getPlayer(uuid) != null) {
+            score += 1_000_000_000_000L; // online players prioritized
+        }
+        score += COOP_MANAGER.getFirstSeenMs(uuid);
+        return score;
+    }
+
+    static CoopManager.CoopEntry findCoopByPlayerName(String name) {
+        if (name == null || name.isBlank()) return null;
+        for (CoopManager.CoopEntry c : COOP_MANAGER.getCoopsSnapshot()) {
+            if (c.memberNames == null) continue;
+            for (String n : c.memberNames.values()) {
+                if (name.equalsIgnoreCase(n)) return c;
+            }
+        }
+        return null;
+    }
+
+    static ZoneEntry findPrimaryOwnZoneByName(String playerName) {
+        if (playerName == null || playerName.isBlank()) return null;
+        long now = System.currentTimeMillis();
+        for (ZoneEntry z : config.zones) {
+            if (!z.permanent && z.expiresAtMs > 0 && z.expiresAtMs <= now) continue;
+            if (z.ownerName != null && z.ownerName.equalsIgnoreCase(playerName)) return z;
+        }
+        return null;
     }
 
     static int modifyMemberDirect(ServerPlayer owner, String targetName, boolean add) {
@@ -2728,7 +3045,9 @@ public class LhtrkZonesMod implements ModInitializer {
         MinecraftServer server = voter.level().getServer();
         long now = System.currentTimeMillis();
         CoopManager.ActionResult res = COOP_MANAGER.castVote(
-                voter.getUUID(), approve, config.coopMaxMembers, config.coopLeaveCooldownDays, config.coopVoteHours, now
+                voter.getUUID(), approve, config.coopMaxMembers, config.coopLeaveCooldownDays, config.coopVoteHours, now,
+                LhtrkZonesMod::getOwnMaxZoneLevel,
+                u -> computeActivityScore(server, u)
         );
         voter.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
         if (res.ok() && res.invite() != null) {
@@ -2748,7 +3067,11 @@ public class LhtrkZonesMod implements ModInitializer {
 
     private static int coopLeave(ServerPlayer player) {
         MinecraftServer server = player.level().getServer();
-        CoopManager.ActionResult res = COOP_MANAGER.leave(player.getUUID(), config.coopLeaveCooldownDays, System.currentTimeMillis());
+        CoopManager.ActionResult res = COOP_MANAGER.leave(
+                player.getUUID(), config.coopLeaveCooldownDays, System.currentTimeMillis(),
+                LhtrkZonesMod::getOwnMaxZoneLevel,
+                u -> computeActivityScore(server, u)
+        );
         player.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0xFEE440 : 0xFF5555));
         if (res.ok() && res.coop() != null) {
             notifyCoopMembers(server, res.coop(), player.getUUID(),
@@ -3016,7 +3339,7 @@ public class LhtrkZonesMod implements ModInitializer {
         return Math.max(1, config.tempDurationDays);
     }
 
-    private static void syncBlueMap() {
+    static void syncBlueMap() {
         if (!blueMapAvailable) return;
         try {
             BlueMapBridge.syncAll(getMapId(), getZonesSnapshot(), getInfraSnapshot(), getPlayerBufferBlocks());

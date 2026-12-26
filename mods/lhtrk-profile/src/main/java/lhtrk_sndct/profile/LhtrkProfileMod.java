@@ -148,6 +148,30 @@ public class LhtrkProfileMod implements ModInitializer {
             for (String bCmd : new String[]{"badge", "бейдж"}) {
                 dispatcher.register(buildBadgeCommand(bCmd));
             }
+
+            // OP-only UI Tour command for automated live screenshot QA: /uitour <player> <theme> <screen>
+            dispatcher.register(Commands.literal("uitour")
+                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .then(Commands.argument("player", StringArgumentType.word())
+                            .then(Commands.argument("theme", StringArgumentType.word())
+                                    .then(Commands.argument("screen", StringArgumentType.word())
+                                            .executes(ctx -> {
+                                                String pName = StringArgumentType.getString(ctx, "player");
+                                                String themeId = StringArgumentType.getString(ctx, "theme");
+                                                String screen = StringArgumentType.getString(ctx, "screen");
+                                                ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
+                                                if (target == null) {
+                                                    ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
+                                                    return 0;
+                                                }
+                                                boolean ok = ProfileDialog.openTourScreen(target, themeId, screen);
+                                                if (!ok) {
+                                                    ctx.getSource().sendFailure(Component.literal("Unknown screen: " + screen));
+                                                    return 0;
+                                                }
+                                                ctx.getSource().sendSuccess(() -> Component.literal("Opened " + themeId + "/" + screen + " for " + pName), false);
+                                                return 1;
+                                            })))));
         });
 
         LOGGER.info("Модуль LHTRK sndct Profile завантажено!");
@@ -240,13 +264,13 @@ public class LhtrkProfileMod implements ModInitializer {
                     .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("style", StringArgumentType.word())
                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                    List.of("dark", "light", "midnight", "book", "grimoire", "темна", "світла", "маяк", "сувій", "гримуар"), builder))
+                                    List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
                             .executes(ctx -> {
                                 ServerPlayer player = ctx.getSource().getPlayerOrException();
                                 String raw = StringArgumentType.getString(ctx, "style").trim().toLowerCase(Locale.ROOT);
                                 String st = normalizeThemeAlias(raw);
                                 if (st == null) {
-                                    ctx.getSource().sendFailure(Component.literal("◇ Доступні теми: темна (dark), світла (light), маяк (midnight), сувій (book), гримуар (grimoire)."));
+                                    ctx.getSource().sendFailure(Component.literal("◇ Доступні теми: темна (mono_dark), світла (mayak_light), сувій (book), аметист (grimoire)."));
                                     return 0;
                                 }
                                 ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
@@ -563,9 +587,8 @@ public class LhtrkProfileMod implements ModInitializer {
 
     private static String normalizeThemeAlias(String raw) {
         return switch (raw) {
-            case "dark", "темна", "графіт" -> "dark";
-            case "light", "світла", "шовк" -> "light";
-            case "midnight", "маяк", "океан", "нічний" -> "midnight";
+            case "mono_dark", "dark", "темна", "графіт" -> "mono_dark";
+            case "mayak_light", "light", "світла", "шовк" -> "mayak_light";
             case "book", "сувій", "книга" -> "book";
             case "grimoire", "гримуар", "аметист" -> "grimoire";
             default -> null;
