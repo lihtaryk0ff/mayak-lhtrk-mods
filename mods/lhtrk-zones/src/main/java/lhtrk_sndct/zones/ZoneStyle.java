@@ -59,7 +59,7 @@ public enum ZoneStyle {
     }
 
     public static final List<ZoneStyle> CORE_7 = List.of(
-            MEDIEVAL, FANTASY, HITECH, CYBERPUNK, STEAMPUNK, EASTERN, NORDIC
+            MEDIEVAL, FANTASY, HITECH, CYBERPUNK, STEAMPUNK, EASTERN, GOTHIC
     );
 
     public static final List<ZoneStyle> CORE_10 = List.of(
