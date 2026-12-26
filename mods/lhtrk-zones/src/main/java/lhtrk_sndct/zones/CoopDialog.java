@@ -119,7 +119,7 @@ public final class CoopDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 198, FONT_HEADER_BOOK
+            232, 200, FONT_HEADER_BOOK
     );
 
     private record ViewerStyle(ThemeSpec theme, int accentRgb, boolean boldHeaders) {}
