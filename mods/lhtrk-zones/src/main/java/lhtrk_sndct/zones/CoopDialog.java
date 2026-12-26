@@ -351,7 +351,7 @@ public final class CoopDialog {
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(statusBarLine(plain("◇ Кооператив ще не створено — створи власний або прийми запрошення.", theme.secondaryText()), theme));
         lines.add(blankGridLine());
-        lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), theme.rpbioRW()));
+        lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS).append(plaqueHeaderText(" Що таке Кооператив?", theme, vs.accentRgb(), vs.boldHeaders()))));
         lines.add(cardLine(plain("• До " + LhtrkZonesMod.getCoopMaxMembers() + " гравців разом з організатором.", theme.primaryText())));
         lines.add(cardLine(plain("• Рівень коопу = найвищий рівень регіону серед учасників.", theme.primaryText())));
@@ -601,193 +601,305 @@ public final class CoopDialog {
     }
 
     private static int plaqueColor(ThemeSpec theme, int color) {
-        return "book".equals(theme.id()) ? 0xF5E6C8 : color;
+        return "book".equals(theme.id()) ? 0xFFF4DC : color;
     }
 
-    private static MutableComponent plain(String s, int rgb) {
-        return Component.literal(s).withStyle(st -> st.withColor(rgb).withItalic(false).withBold(false));
+    private static MutableComponent plain(String text, int color) {
+        return Component.literal(text).setStyle(Style.EMPTY.withColor(color).withoutShadow());
     }
 
-    private static MutableComponent iconPrefix(String glyph) {
-        return Component.literal(glyph).withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false).withBold(false));
+    private static MutableComponent headerText(String text, ThemeSpec theme, int color, boolean boldHeaders) {
+        Style st = Style.EMPTY.withColor(color).withoutShadow();
+        if (boldHeaders) {
+            st = st.withFont(theme.headerFont());
+        }
+        return Component.literal(text).setStyle(st);
     }
 
-    private static MutableComponent headerText(String s, ThemeSpec theme, int rgb, boolean bold) {
-        int col = theme.lightBg() ? clampForLightBg(rgb) : rgb;
-        return Component.literal(s).withStyle(st -> st.withFont(theme.headerFont()).withColor(col).withBold(bold).withItalic(false));
+    private static MutableComponent plaqueHeaderText(String text, ThemeSpec theme, int color, boolean boldHeaders) {
+        int col = "book".equals(theme.id()) ? 0xFDE68A : (theme.lightBg() ? clampForLightBg(color) : color);
+        Style st = Style.EMPTY.withColor(col).withoutShadow();
+        if (boldHeaders) {
+            st = st.withFont(theme.headerFont());
+        }
+        return Component.literal(text).setStyle(st);
     }
 
-    private static MutableComponent plaqueHeaderText(String s, ThemeSpec theme, int rgb, boolean bold) {
-        int col = "book".equals(theme.id()) ? 0xFDE68A : (theme.lightBg() ? clampForLightBg(rgb) : rgb);
-        return Component.literal(s).withStyle(st -> st.withFont(theme.headerFont()).withColor(col).withBold(bold).withItalic(false));
+    private static MutableComponent iconPrefix(String iconGlyph) {
+        return Component.literal(iconGlyph).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow());
+    }
+
+    private static MutableComponent noShadowShift(int px) {
+        return Component.literal(pxShift(px)).setStyle(Style.EMPTY.withoutShadow());
     }
 
     private static MutableComponent blankGridLine() {
-        return Component.literal(pxShift(GRID_WIDTH)).withStyle(st -> st.withFont(FONT_PROFILE_UI));
+        return noShadowShift(GRID_WIDTH);
     }
 
     private static MutableComponent cardLine(MutableComponent content) {
-        int w = exactPixelWidth(content);
-        int right = Math.max(0, GRID_WIDTH - (CARD_PAD + w));
-        return Component.empty()
-                .append(Component.literal(pxShift(CARD_PAD)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(content)
-                .append(Component.literal(pxShift(right)).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
-    }
-
-    private static MutableComponent fullWidthCardAnchorLine(char left, char right, int rightW) {
-        return Component.literal(String.valueOf(left) + pxShift(-1) + right + pxShift(GRID_WIDTH - (190 + rightW)))
-                .withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false));
-    }
-
-    private static MutableComponent statusBarLine(MutableComponent content, ThemeSpec theme) {
-        MutableComponent bg = Component.literal(String.valueOf(theme.hdrBarL()) + pxShift(-1) + theme.hdrBarR())
-                .withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false));
-        int tw = exactPixelWidth(content);
-        int startX = Math.max(8, (GRID_WIDTH - tw) / 2);
-        return Component.empty()
-                .append(bg)
-                .append(Component.literal(pxShift(-GRID_WIDTH + startX)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(content)
-                .append(Component.literal(pxShift(Math.max(0, GRID_WIDTH - startX - tw))).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
-    }
-
-    private static MutableComponent headerPlaque(MutableComponent label, ThemeSpec theme) {
-        int tw = exactPixelWidth(label);
-        int pad = Math.max(6, (GRID_WIDTH - tw) / 2);
-        return Component.empty()
-                .append(Component.literal(String.valueOf(theme.hdrBarL()) + pxShift(-1) + theme.hdrBarR())
-                        .withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false)))
-                .append(Component.literal(pxShift(-GRID_WIDTH + pad)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(label)
-                .append(Component.literal(pxShift(Math.max(0, GRID_WIDTH - pad - tw))).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
-    }
-
-    private static DialogBody guideCardBody(ThemeSpec theme, List<MutableComponent> lines) {
-        List<MutableComponent> out = new ArrayList<>();
-        out.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), theme.rpbioRW()));
-        out.addAll(lines);
-        padCardLines(out, 9);
-        return new PlainMessage(joinLines(out), UNIFIED_WIDGET_WIDTH);
+        int padX = CARD_PAD;
+        int cw = estimatePixelWidth(content);
+        MutableComponent row = Component.empty()
+                .append(noShadowShift(padX))
+                .append(content);
+        int rem = GRID_WIDTH - padX - cw;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
     }
 
     private static void padCardLines(List<MutableComponent> lines, int target) {
-        while (lines.size() < target) lines.add(blankGridLine());
+        while (lines.size() < target) {
+            lines.add(blankGridLine());
+        }
     }
 
     private static List<DialogBody> bodyFromLines(List<MutableComponent> lines) {
-        return List.of(new PlainMessage(joinLines(lines), UNIFIED_WIDGET_WIDTH));
-    }
-
-    private static MutableComponent joinLines(List<MutableComponent> lines) {
-        MutableComponent out = Component.empty();
+        MutableComponent combined = Component.empty();
         for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) out.append(Component.literal("\n"));
-            out.append(lines.get(i));
+            if (i > 0) combined.append(Component.literal("\n"));
+            combined.append(lines.get(i));
         }
-        return out;
+        return List.of(new PlainMessage(combined, UNIFIED_WIDGET_WIDTH));
     }
 
-    private static MutableComponent withOuterWindow(MutableComponent title, ThemeSpec theme) {
-        int tw = exactPixelWidth(title);
-        int half = theme.outerHalfW();
-        int leftEdge = -202;
-        int start = leftEdge + Math.max(0, (404 - tw) / 2);
+    private static PlainMessage guideCardBody(ThemeSpec theme, List<MutableComponent> contentLines) {
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
+        if (!contentLines.isEmpty()) {
+            lines.add(contentLines.get(0));
+            lines.add(blankGridLine());
+            for (int i = 1; i < contentLines.size(); i++) {
+                lines.add(contentLines.get(i));
+            }
+        }
+        while (lines.size() < 8) {
+            lines.add(blankGridLine());
+        }
+        MutableComponent combined = Component.empty();
+        for (int i = 0; i < lines.size(); i++) {
+            if (i > 0) combined.append(Component.literal("\n"));
+            combined.append(lines.get(i));
+        }
+        return new PlainMessage(combined, UNIFIED_WIDGET_WIDTH);
+    }
+
+    private static MutableComponent statusBarLine(MutableComponent content, ThemeSpec theme) {
+        int padX = "grimoire".equals(theme.id()) ? 14 : 10;
+        int cw = estimatePixelWidth(content);
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
+        MutableComponent row = Component.empty()
+                .append(Component.literal(barSeq).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow()))
+                .append(content);
+        int rem = GRID_WIDTH - padX - cw;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
+    }
+
+    private static MutableComponent headerPlaque(Component labelContent, ThemeSpec theme) {
+        int padX = "grimoire".equals(theme.id()) ? 16 : 12;
+        String barSeq = "" + theme.hdrBarL() + '\uE130' + theme.hdrBarR() + pxShift(-381) + pxShift(padX);
+        MutableComponent bg = Component.literal(barSeq)
+                .setStyle(Style.EMPTY.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withoutShadow());
+        return bg.append(withProfileBaseFont(labelContent));
+    }
+
+    private static MutableComponent fullWidthCardAnchorLine(char leftHalf, char rightHalf, int rightHalfW) {
+        int leftAdv = (GRID_WIDTH / 2) + CARD_PAD + 1;
+        int endX = -CARD_PAD + leftAdv - 1 + (rightHalfW + 1);
         return Component.empty()
-                .append(Component.literal(pxShift(leftEdge) + theme.winMainTl() + pxShift(-1) + theme.winMainTr()
-                        + pxShift(-half * 2) + theme.winMainBl() + pxShift(-1) + theme.winMainBr())
-                        .withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false)))
-                .append(Component.literal(pxShift(start - (leftEdge + half * 2))).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(title);
+                .append(Component.literal(pxShift(-CARD_PAD) + leftHalf + '\uE130' + rightHalf + pxShift(-endX))
+                        .setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow()))
+                .append(noShadowShift(GRID_WIDTH));
     }
 
-    private static ActionButton styledBtn189(ThemeSpec theme, String iconGlyph, String label, int colorRgb, String actionPath, CompoundTag payload) {
-        MutableComponent text = Component.empty();
+    private static Component withOuterWindow(MutableComponent cleanTitle, ThemeSpec theme) {
+        int titleW = estimatePixelWidth(cleanTitle);
+        int halfW = theme.outerHalfW();
+        int dx = (titleW + 30) / 2 - halfW;
+        int pairAdv = halfW * 2 + 1;
+        StringBuilder win = new StringBuilder();
+        win.append(pxShift(dx));
+        win.append(theme.winMainTl()).append('\uE130').append(theme.winMainTr()).append(pxShift(-pairAdv));
+        win.append(theme.winMainBl()).append('\uE130').append(theme.winMainBr()).append(pxShift(-(dx + pairAdv)));
+        return Component.literal(win.toString()).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(cleanTitle);
+    }
+
+    private static ActionButton styledBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
+                                             String actionPath, CompoundTag payload) {
+        MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
-            text.append(iconPrefix(iconGlyph)).append(plain(" ", colorRgb));
+            content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        text.append(plain(label, colorRgb));
-        int tw = exactPixelWidth(text);
-        int off = Math.max(4, (188 - tw) / 2);
-        MutableComponent comp = Component.empty()
-                .append(Component.literal(theme.btn189()).withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false)))
-                .append(Component.literal(pxShift(-188 + off)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(text)
-                .append(Component.literal(pxShift(Math.max(0, 188 - off - tw))).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
+        content.append(Component.literal(text).withColor(color));
+
+        int contentW = estimatePixelWidth(content);
+        if ((contentW & 1) != 0) {
+            content.append(noShadowShift(1));
+            contentW += 1;
+        }
+        int skinPxW = 188;
+        int dx = -(skinPxW - contentW) / 2;
+        int skinAdv = skinPxW + 1;
+        MutableComponent skinned = Component.literal(pxShift(dx) + theme.btn189() + pxShift(-(dx + skinAdv)))
+                .setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(content);
+
         return new ActionButton(
-                new CommonButtonData(comp, 189),
+                new CommonButtonData(skinned, Optional.empty(), 188),
                 Optional.of(new CustomAll(Identifier.fromNamespaceAndPath(NS, actionPath), Optional.of(payload)))
         );
     }
 
-    private static ActionButton styledUrlBtn189(ThemeSpec theme, String iconGlyph, String label, int colorRgb, String url, String hover) {
-        MutableComponent text = Component.empty();
+    private static ActionButton styledUrlBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
+                                                String url, String hoverTip) {
+        MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
-            text.append(iconPrefix(iconGlyph)).append(plain(" ", colorRgb));
+            content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        text.append(plain(label, colorRgb));
-        int tw = exactPixelWidth(text);
-        int off = Math.max(4, (188 - tw) / 2);
-        MutableComponent comp = Component.empty()
-                .append(Component.literal(theme.btn189()).withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false)))
-                .append(Component.literal(pxShift(-188 + off)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(text)
-                .append(Component.literal(pxShift(Math.max(0, 188 - off - tw))).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
+        content.append(Component.literal(text).withColor(color));
+
+        int contentW = estimatePixelWidth(content);
+        if ((contentW & 1) != 0) {
+            content.append(noShadowShift(1));
+            contentW += 1;
+        }
+        int skinPxW = 188;
+        int dx = -(skinPxW - contentW) / 2;
+        int skinAdv = skinPxW + 1;
+        MutableComponent skinned = Component.literal(pxShift(dx) + theme.btn189() + pxShift(-(dx + skinAdv)))
+                .setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(content);
+
         return new ActionButton(
-                new CommonButtonData(comp, Optional.of(Component.literal(hover)), 189),
+                new CommonButtonData(skinned, Optional.of(Component.literal(hoverTip)), 188),
                 Optional.of(new StaticAction(new ClickEvent.OpenUrl(URI.create(url))))
         );
     }
 
     private static ActionButton styledCloseBtn189(ThemeSpec theme) {
-        MutableComponent text = Component.empty()
-                .append(iconPrefix(ICON_CLOSE))
-                .append(plain(" Закрити", errorCol(theme)));
-        int tw = exactPixelWidth(text);
-        int off = Math.max(4, (188 - tw) / 2);
-        MutableComponent comp = Component.empty()
-                .append(Component.literal(theme.btn189()).withStyle(st -> st.withFont(FONT_PROFILE_UI).withColor(0xFFFFFF).withItalic(false)))
-                .append(Component.literal(pxShift(-188 + off)).withStyle(st -> st.withFont(FONT_PROFILE_UI)))
-                .append(text)
-                .append(Component.literal(pxShift(Math.max(0, 188 - off - tw))).withStyle(st -> st.withFont(FONT_PROFILE_UI)));
-        return new ActionButton(new CommonButtonData(comp, 189), Optional.empty());
+        int closeCol = errorCol(theme);
+        MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
+        int contentW = estimatePixelWidth(content);
+        if ((contentW & 1) != 0) {
+            content.append(noShadowShift(1));
+            contentW += 1;
+        }
+        int skinPxW = 188;
+        int dx = -(skinPxW - contentW) / 2;
+        MutableComponent skinned = Component.literal(pxShift(dx) + theme.btn189() + pxShift(-(dx + skinPxW + 1)))
+                .setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
+                .append(content);
+        return new ActionButton(new CommonButtonData(skinned, 188), Optional.empty());
     }
 
-    private static void showDialog(ServerPlayer viewer, MutableComponent title, List<DialogBody> body,
-                                   List<Input> inputs, List<ActionButton> actions, int cols) {
-        CommonDialogData data = new CommonDialogData(title, Optional.empty(), true, false, DialogAction.CLOSE, body, inputs);
-        Dialog dialog = new MultiActionDialog(data, actions, Optional.empty(), cols);
-        viewer.openDialog(Holder.direct(dialog));
+    private static void showDialog(
+            ServerPlayer player,
+            Component title,
+            List<DialogBody> body,
+            List<Input> inputs,
+            List<ActionButton> actions,
+            int columns
+    ) {
+        List<ActionButton> safeActions = actions.stream().map(CoopDialog::withProfileBaseFont).toList();
+        CommonDialogData common = new CommonDialogData(
+                withProfileBaseFont(title),
+                Optional.empty(),
+                true,
+                false,
+                DialogAction.CLOSE,
+                withProfileBaseFont(body),
+                inputs
+        );
+        Dialog dialog = new MultiActionDialog(common, safeActions, Optional.empty(), columns);
+        player.openDialog(Holder.direct(dialog));
     }
 
-    private static void showDialogWithFooter(ServerPlayer viewer, MutableComponent title, List<DialogBody> body,
-                                             List<Input> inputs, List<ActionButton> actions, int cols, ActionButton footer) {
-        CommonDialogData data = new CommonDialogData(title, Optional.empty(), true, false, DialogAction.CLOSE, body, inputs);
-        Dialog dialog = new MultiActionDialog(data, actions, Optional.of(footer), cols);
-        viewer.openDialog(Holder.direct(dialog));
+    private static void showDialogWithFooter(
+            ServerPlayer player,
+            Component title,
+            List<DialogBody> body,
+            List<Input> inputs,
+            List<ActionButton> actions,
+            int columns,
+            ActionButton footerButton
+    ) {
+        List<ActionButton> safeActions = new ArrayList<>(actions);
+        Optional<ActionButton> safeExit = Optional.ofNullable(footerButton);
+        if (safeActions.isEmpty() && footerButton != null) {
+            safeActions.add(footerButton);
+            safeExit = Optional.empty();
+        }
+        safeActions = safeActions.stream().map(CoopDialog::withProfileBaseFont).toList();
+        safeExit = safeExit.map(CoopDialog::withProfileBaseFont);
+        CommonDialogData common = new CommonDialogData(
+                withProfileBaseFont(title),
+                Optional.empty(),
+                true,
+                false,
+                DialogAction.CLOSE,
+                withProfileBaseFont(body),
+                inputs
+        );
+        Dialog dialog = new MultiActionDialog(common, safeActions, safeExit, columns);
+        player.openDialog(Holder.direct(dialog));
     }
 
-    private static int exactPixelWidth(Component comp) {
+    private static Component withProfileBaseFont(Component component) {
+        if (component == null) return null;
+        if (!FontDescription.DEFAULT.equals(component.getStyle().getFont())) return component;
+        return component.copy().withStyle(style -> style.withFont(FONT_PROFILE_UI));
+    }
+
+    private static ActionButton withProfileBaseFont(ActionButton button) {
+        if (button == null) return null;
+        CommonButtonData data = button.button();
+        CommonButtonData updated = new CommonButtonData(
+                withProfileBaseFont(data.label()),
+                data.tooltip().map(CoopDialog::withProfileBaseFont),
+                data.width());
+        return new ActionButton(updated, button.action());
+    }
+
+    private static List<DialogBody> withProfileBaseFont(List<DialogBody> body) {
+        if (body == null) return List.of();
+        List<DialogBody> out = new ArrayList<>(body.size());
+        for (DialogBody entry : body) {
+            if (entry instanceof PlainMessage pm) {
+                out.add(new PlainMessage(withProfileBaseFont(pm.contents()), pm.width()));
+            } else {
+                out.add(entry);
+            }
+        }
+        return out;
+    }
+
+    private static int estimatePixelWidth(Component comp) {
         int[] total = {0};
-        comp.visit((style, str) -> {
-            FontDescription f = style.getFont();
-            boolean isHdr = FONT_HEADER_SANS.equals(f) || FONT_HEADER_BOOK.equals(f);
-            for (int i = 0; i < str.length(); ) {
-                int cp = str.codePointAt(i);
-                i += Character.charCount(cp);
-                if (cp >= 0xE120 && cp <= 0xE138) {
-                    int[] pos = {1, 2, 4, 8, 16, 32, 64, 128};
-                    int[] neg = {-1, -2, -4, -8, -16, -32, -64, -128, -256};
-                    if (cp <= 0xE127) total[0] += pos[cp - 0xE120];
-                    else if (cp >= 0xE130) total[0] += neg[cp - 0xE130];
+        comp.visit((style, text) -> {
+            boolean isHeader = FONT_HEADER_SANS.equals(style.getFont()) || FONT_HEADER_BOOK.equals(style.getFont());
+            for (int i = 0; i < text.length(); i++) {
+                int cp = text.charAt(i);
+                if (cp >= 0xE120 && cp <= 0xE127) {
+                    total[0] += (1 << (cp - 0xE120));
+                    continue;
+                }
+                if (cp >= 0xE130 && cp <= 0xE138) {
+                    total[0] -= (1 << (cp - 0xE130));
                     continue;
                 }
                 if (cp >= 0xE140 && cp <= 0xE17C) {
                     total[0] += (cp >= 0xE170 ? 14 : 11);
                     continue;
                 }
+                if (cp >= 0xE240 && cp <= 0xE246) {
+                    total[0] += 9;
+                    continue;
+                }
                 if (cp >= 0xE000 && cp <= 0xF8FF) continue;
-                total[0] += charPxWidth(cp) + (isHdr ? 1 : 0);
+                int w = charPxWidth(cp);
+                total[0] += w + (isHeader ? 1 : 0);
             }
             return Optional.empty();
         }, Style.EMPTY);

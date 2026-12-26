@@ -54,7 +54,7 @@ class ZonesV2AndCoopTest {
         assertEquals(6, cfg.level1MaxCells);
         assertEquals(10, cfg.level2MaxCells);
         assertEquals(16, cfg.level3MaxCells);
-        assertEquals(5, cfg.coopMaxMembers);
+        assertEquals(6, cfg.coopMaxMembers);
         assertEquals(16, cfg.playerBufferBlocks);
         assertFalse(cfg.bufferBlocksConflict);
     }
@@ -75,7 +75,8 @@ class ZonesV2AndCoopTest {
     @Test
     void purposeMatchingWorks() {
         List<String> allowed = ZonePurpose.DEFAULT_PURPOSES;
-        assertEquals("Порт", ZonePurpose.matchConfigured("порт", allowed));
+        assertEquals(20, allowed.size());
+        assertEquals("Порт / Пристань", ZonePurpose.matchConfigured("порт / пристань", allowed));
         assertEquals("", ZonePurpose.matchConfigured("clear", allowed));
         assertNull(ZonePurpose.matchConfigured("unknown_purpose", allowed));
     }
@@ -108,31 +109,46 @@ class ZonesV2AndCoopTest {
         CoopManager.ActionResult invNewbie = mgr.invite(u1, "Alice", newbie, "Newbie", null, 4, 24, 7, 2, now);
         assertFalse(invNewbie.ok());
 
-        // 3rd member requires unanimous vote
-        CoopManager.ActionResult inv3 = mgr.invite(u1, "Alice", u3, "Charlie", null, 4, 24, 7, 2, now);
+        // 3rd member proposed by non-organizer requires unanimous vote
+        CoopManager.ActionResult inv3 = mgr.invite(u2, "Bob", u3, "Charlie", null, 6, 24, 7, 2, now);
         assertTrue(inv3.ok());
         assertNotNull(inv3.vote());
-        // Bob votes yes -> unanimous (2/2) -> invite dispatched
-        CoopManager.ActionResult voteYes = mgr.castVote(u2, true, 4, 7, 24, now);
+        // Alice (organizer) votes yes -> unanimous (2/2) -> invite dispatched
+        CoopManager.ActionResult voteYes = mgr.castVote(u1, true, 6, 7, 24, now);
         assertTrue(voteYes.ok());
         assertNotNull(voteYes.invite());
         // Charlie accepts
-        CoopManager.ActionResult acc3 = mgr.acceptInvite(u3, "Charlie", 4, 7, 2, now);
+        CoopManager.ActionResult acc3 = mgr.acceptInvite(u3, "Charlie", 6, 7, 2, now);
         assertTrue(acc3.ok());
         assertEquals(3, mgr.findByMember(u1).memberUuids.size());
 
-        // Kick requires unanimous vote among remaining 2 members
-        CoopManager.ActionResult kickStart = mgr.startKickVote(u1, "Charlie", 24, now);
-        assertTrue(kickStart.ok());
-        CoopManager.ActionResult kickApprove = mgr.castVote(u2, true, 4, 7, 24, now);
+        // Kick vote cancelled by NO vote, and enforces 24h per-target cooldown
+        CoopManager.ActionResult kickStart1 = mgr.startKickVote(u1, "Charlie", 24, now);
+        assertTrue(kickStart1.ok());
+        CoopManager.ActionResult kickReject = mgr.castVote(u2, false, 6, 7, 24, now);
+        assertTrue(kickReject.ok());
+        assertNotNull(mgr.findByMember(u3));
+        assertFalse(mgr.startKickVote(u1, "Charlie", 24, now + 1000L).ok());
+
+        // After 24h cooldown, unanimous kick succeeds
+        long later = now + DAY_MS + 1000L;
+        CoopManager.ActionResult kickStart2 = mgr.startKickVote(u1, "Charlie", 24, later);
+        assertTrue(kickStart2.ok());
+        CoopManager.ActionResult kickApprove = mgr.castVote(u2, true, 6, 7, 24, later);
         assertTrue(kickApprove.ok());
         assertNull(mgr.findByMember(u3));
-        assertTrue(mgr.getLeaveCooldownRemainingMs(u3, now) > 0);
+        assertTrue(mgr.getLeaveCooldownRemainingMs(u3, later) > 0);
 
-        // Leaving when 2 players remain auto-disbands the coop
-        CoopManager.ActionResult leave = mgr.leave(u1, 7, now);
-        assertTrue(leave.ok());
+        // Organizer leaves while Bob remains -> leadership auto-transfers to Bob
+        CoopManager.ActionResult leave1 = mgr.leave(u1, 7, later);
+        assertTrue(leave1.ok());
         assertNull(mgr.findByMember(u1));
+        assertNotNull(mgr.findByMember(u2));
+        assertEquals(u2.toString(), mgr.findByMember(u2).leaderUuid);
+
+        // Last member leaves -> coop disbands
+        CoopManager.ActionResult leave2 = mgr.leave(u2, 7, later);
+        assertTrue(leave2.ok());
         assertNull(mgr.findByMember(u2));
     }
 }
