@@ -680,7 +680,7 @@ public final class CoopDialog {
                         theme = switch (obj.get("theme").getAsString()) {
                             case "mayak_light", "light" -> THEME_MAYAK_LIGHT;
                             case "book" -> THEME_BOOK;
-                            case "grimoire" -> THEME_GRIMOIRE;
+                            case "grimoire" -> THEME_MONO_DARK;
                             default -> THEME_MONO_DARK;
                         };
                     }

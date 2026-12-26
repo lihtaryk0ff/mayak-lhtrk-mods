@@ -294,14 +294,23 @@ public final class ProfileStorage {
             if (data.wallCooldowns == null) data.wallCooldowns = new LinkedHashMap<>();
             if (data.stats == null) data.stats = new StatsSnapshot();
             if (data.accentColor == null || data.accentColor.isEmpty()) data.accentColor = "#EF7FAA";
-            if (data.theme == null || (!data.theme.equals("light") && !data.theme.equals("dark")
-                    && !data.theme.equals("midnight") && !data.theme.equals("book") && !data.theme.equals("grimoire"))) {
-                data.theme = "dark";
+            boolean themeMigrated = false;
+            if ("grimoire".equals(data.theme)) {
+                data.theme = "mono_dark";
+                themeMigrated = true;
+            } else if (data.theme == null || (!data.theme.equals("light") && !data.theme.equals("dark")
+                    && !data.theme.equals("mayak_light") && !data.theme.equals("mono_dark")
+                    && !data.theme.equals("midnight") && !data.theme.equals("book"))) {
+                data.theme = "mono_dark";
+                themeMigrated = true;
             }
             normalizeShowcaseSlots(data.showcaseAdvancements);
             normalizeShowcaseSlots(data.showcaseBadges);
             loadOrMigrateAvatarPixels(data);
             CACHE.put(uuid, data);
+            if (themeMigrated) {
+                save(data);
+            }
         } else {
             if (data.friends == null) data.friends = new ArrayList<>();
             normalizeShowcaseSlots(data.showcaseAdvancements);
