@@ -1521,7 +1521,7 @@ public final class RegionDialog {
         ThemeSpec spec = switch (themeId) {
             case "mayak_light", "light" -> THEME_MAYAK_LIGHT;
             case "book" -> THEME_BOOK;
-            case "grimoire" -> THEME_GRIMOIRE;
+            case "grimoire" -> THEME_MONO_DARK;
             default -> THEME_MONO_DARK;
         };
         if (spec.lightBg()) {

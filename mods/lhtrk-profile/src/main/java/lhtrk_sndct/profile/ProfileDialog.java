@@ -338,10 +338,10 @@ public final class ProfileDialog {
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String[][] THEME_OPTIONS = {
-            {"mono_dark",   "Темна",      ICON_THEME_MONO_DARK},
-            {"mayak_light", "Світла",     ICON_THEME_MAYAK_SILK},
-            {"book",        "РП сувій",   ICON_THEME_SCROLL},
-            {"grimoire",    "РП аметист", ICON_THEME_AMETHYST}
+            {"mono_dark",   "Темна",                         ICON_THEME_MONO_DARK},
+            {"mayak_light", "Світла",                        ICON_THEME_MAYAK_SILK},
+            {"book",        "РП сувій",                      ICON_THEME_SCROLL},
+            {"grimoire",    "РП аметист (на опрацюванні)",   ICON_THEME_AMETHYST}
     };
 
     private static final String[][] ACCENT_PALETTE = {
@@ -538,7 +538,7 @@ public final class ProfileDialog {
         return switch (data.theme) {
             case "mayak_light", "light" -> THEME_MAYAK_LIGHT;
             case "book" -> THEME_BOOK;
-            case "grimoire" -> THEME_GRIMOIRE;
+            case "grimoire" -> THEME_MONO_DARK;
             default -> THEME_MONO_DARK;
         };
     }
@@ -657,12 +657,19 @@ public final class ProfileDialog {
             case "theme_set" -> {
                 if (!isOwner) return;
                 String newTheme = tag.getStringOr("theme", target.theme);
-                if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("mayak_light")
+                if ("grimoire".equals(newTheme)) {
+                    viewer.sendSystemMessage(Component.literal("◇ Тема «РП аметист» тимчасово на опрацюванні.").withColor(0x94A3B8));
+                } else if (newTheme.equals("light") || newTheme.equals("dark") || newTheme.equals("mayak_light")
                         || newTheme.equals("mono_dark") || newTheme.equals("midnight")
-                        || newTheme.equals("book") || newTheme.equals("grimoire")) {
+                        || newTheme.equals("book")) {
                     target.theme = newTheme;
                     ProfileStorage.save(target);
                 }
+                openThemePicker(viewer, target);
+            }
+            case "theme_wip" -> {
+                if (!isOwner) return;
+                viewer.sendSystemMessage(Component.literal("◇ Тема «РП аметист» тимчасово на опрацюванні.").withColor(0x94A3B8));
                 openThemePicker(viewer, target);
             }
             case "toggle_font_bold" -> {
@@ -2436,11 +2443,17 @@ public final class ProfileDialog {
         );
         List<ActionButton> actions = new ArrayList<>();
         for (String[] pair : THEME_OPTIONS) {
-            boolean sel = pair[0].equalsIgnoreCase(data.theme);
             CompoundTag t = targetTag(data.uuid);
             t.putString("theme", pair[0]);
-            actions.add(styledBtn189(theme, pair[2], (sel ? "✔ " : "") + pair[1],
-                    sel ? theme.onlineColor() : theme.btnTextPrimary(), "theme_set", t));
+            if ("grimoire".equals(pair[0])) {
+                actions.add(styledBtn(188, theme.btn189(), pair[2], pair[1],
+                        theme.mutedText(), "theme_wip", t,
+                        Optional.of(Component.literal("Тема «РП аметист» тимчасово неактивна — на опрацюванні."))));
+            } else {
+                boolean sel = pair[0].equalsIgnoreCase(data.theme);
+                actions.add(styledBtn189(theme, pair[2], (sel ? "✔ " : "") + pair[1],
+                        sel ? theme.onlineColor() : theme.btnTextPrimary(), "theme_set", t));
+            }
         }
 
         ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до налаштувань", theme.btnTextPrimary(), "edit", targetTag(data.uuid));
