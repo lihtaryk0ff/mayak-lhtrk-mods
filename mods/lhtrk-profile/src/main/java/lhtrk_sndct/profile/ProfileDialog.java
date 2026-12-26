@@ -1758,12 +1758,23 @@ public final class ProfileDialog {
 
     // ==================== THEMED ACTION BUTTONS (EXACT EVEN 188px & 150px, ZERO JITTER!) ====================
 
+    private static int liftLeatherBtnColor(ThemeSpec theme, int rgb) {
+        if (!"book".equals(theme.id())) return rgb;
+        int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+        double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        if (lum >= 0.65) return rgb;
+        r = (int) (r + (255 - r) * 0.60);
+        g = (int) (g + (255 - g) * 0.60);
+        b = (int) (b + (255 - b) * 0.60);
+        return ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
+    }
+
     private static ActionButton styledBtn189(ThemeSpec theme, String iconGlyph, String text, int color, String actionPath, CompoundTag payload) {
-        return styledBtn(188, 188, theme.btn189(), iconGlyph, text, color, actionPath, payload, Optional.empty());
+        return styledBtn(188, 188, theme.btn189(), iconGlyph, text, liftLeatherBtnColor(theme, color), actionPath, payload, Optional.empty());
     }
 
     private static ActionButton styledBtn150(ThemeSpec theme, String iconGlyph, String text, int color, String actionPath, CompoundTag payload) {
-        return styledBtn(150, 150, theme.btn150(), iconGlyph, text, color, actionPath, payload, Optional.empty());
+        return styledBtn(150, 150, theme.btn150(), iconGlyph, text, liftLeatherBtnColor(theme, color), actionPath, payload, Optional.empty());
     }
 
     private static ActionButton styledBtn(int width, String skinGlyph, String iconGlyph, String text, int color,
@@ -1802,7 +1813,7 @@ public final class ProfileDialog {
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
             content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        content.append(Component.literal(text).withColor(color));
+        content.append(Component.literal(text).withColor(liftLeatherBtnColor(theme, color)));
         int contentW = exactPixelWidth(content);
         if ((contentW & 1) != 0) {
             content.append(noShadowShift(1));
@@ -1829,7 +1840,7 @@ public final class ProfileDialog {
     }
 
     private static ActionButton styledCloseBtnWidth(int width, int skinPxW, String skinGlyph, ThemeSpec theme) {
-        int closeCol = theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
+        int closeCol = liftLeatherBtnColor(theme, theme.lightBg() ? 0xB91C1C : 0xFF6B6B);
         MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
         int contentW = exactPixelWidth(content);
         if ((contentW & 1) != 0) {

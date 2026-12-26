@@ -275,9 +275,12 @@ public final class CoopDialog {
         String lvlBanner = bestLvl >= 0
                 ? ("★ Рівень кооперативу: Рівень " + bestLvl + " («" + trimText(bestRegionName, 22) + "»)  •  " + coop.memberUuids.size() + "/" + maxM)
                 : ("◇ Рівень кооперативу: 0 (регіонів ще немає)  •  " + coop.memberUuids.size() + "/" + maxM);
+        int lvlCol = "book".equals(theme.id())
+                ? (bestLvl >= 0 ? 0x86EFAC : 0xFFF4DC)
+                : (bestLvl >= 0 ? theme.onlineColor() : theme.secondaryText());
 
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(statusBarLine(plain(lvlBanner, bestLvl >= 0 ? theme.onlineColor() : theme.secondaryText()), theme));
+        lines.add(statusBarLine(plain(lvlBanner, lvlCol), theme));
         lines.add(blankGridLine());
 
         lines.add(fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW()));
@@ -296,7 +299,7 @@ public final class CoopDialog {
             String regInfo = (z != null)
                     ? ("Регіон «" + trimText(z.name, 18) + "» (Р." + z.resolvedLevel() + ")")
                     : "Без регіону";
-            MutableComponent row = plain(memLeader ? "★ " : "• ", memLeader ? 0xFEE440 : theme.mutedText())
+            MutableComponent row = plain(memLeader ? "★ " : "• ", memLeader ? leaderGoldCol(theme) : theme.mutedText())
                     .append(plain(mName, memLeader ? theme.primaryText() : theme.secondaryText()))
                     .append(plain("  —  " + regInfo, z != null ? theme.onlineColor() : theme.mutedText()));
             lines.add(cardLine(row));
@@ -320,7 +323,8 @@ public final class CoopDialog {
         if (notice != null && !notice.isBlank()) {
             lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         } else {
-            lines.add(cardLine(plain("Якщо учасник заважає коопу — подай скаргу у відповідних каналах Discord.", theme.mutedText())));
+            lines.add(cardLine(plain("Якщо учасник заважає коопу — подай скаргу", theme.mutedText())));
+            lines.add(cardLine(plain("у відповідних каналах Discord.", theme.mutedText())));
         }
         padCardLines(lines, 20);
 
@@ -349,10 +353,11 @@ public final class CoopDialog {
         CoopManager.PendingInvite inv = cm.getPendingInvite(viewer.getUUID(), System.currentTimeMillis());
 
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(statusBarLine(plain("◇ Кооператив ще не створено — створи власний або прийми запрошення.", theme.secondaryText()), theme));
+        lines.add(statusBarLine(plain("◇ Кооператив ще не створено — створи власний нижче.", "book".equals(theme.id()) ? 0xFFF4DC : theme.secondaryText()), theme));
         lines.add(blankGridLine());
         lines.add(fullWidthCardAnchorLine(theme.cardGuideL(), theme.cardGuideR(), 190));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS).append(plaqueHeaderText(" Що таке Кооператив?", theme, vs.accentRgb(), vs.boldHeaders()))));
+        lines.add(blankGridLine());
         lines.add(cardLine(plain("• До " + LhtrkZonesMod.getCoopMaxMembers() + " гравців разом з організатором.", theme.primaryText())));
         lines.add(cardLine(plain("• Рівень коопу = найвищий рівень регіону серед учасників.", theme.primaryText())));
         lines.add(cardLine(plain("• Виключення гравця — лише 100% голосів ЗА (1 ПРОТИ скасовує).", theme.primaryText())));
@@ -407,7 +412,7 @@ public final class CoopDialog {
                 z = LhtrkZonesMod.findPrimaryOwnZone(UUID.fromString(uStr));
             } catch (IllegalArgumentException ignored) {}
             String regInfo = (z != null) ? ("«" + trimText(z.name, 16) + "» Р." + z.resolvedLevel()) : "Без регіону";
-            lines.add(cardLine(plain((memLeader ? "★ " : "• ") + mName, memLeader ? 0xFEE440 : theme.primaryText())
+            lines.add(cardLine(plain((memLeader ? "★ " : "• ") + mName, memLeader ? leaderGoldCol(theme) : theme.primaryText())
                     .append(plain(" — " + regInfo, z != null ? theme.onlineColor() : theme.mutedText()))));
         }
         lines.add(cardLine(plain("Кік можливий лише при 100% голосів ЗА (раз на добу за гравця).", theme.mutedText())));
@@ -469,7 +474,7 @@ public final class CoopDialog {
         lines.add(cardLine(iconPrefix(ICON_GEAR)
                 .append(plaqueHeaderText(" Налаштування організатора", theme, vs.accentRgb(), vs.boldHeaders()))));
         lines.add(cardLine(plain("Перейменуй кооператив або передай лідерство іншому учаснику.", theme.primaryText())));
-        lines.add(cardLine(plain("Якщо ти вийдеш — лідерство перейде до найвищого рівня/активного.", theme.secondaryText())));
+        lines.add(cardLine(plain("При виході лідерство перейде до найвищого рівня/активного.", theme.secondaryText())));
         if (notice != null && !notice.isBlank()) {
             lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
@@ -600,6 +605,21 @@ public final class CoopDialog {
         return theme.lightBg() ? 0xB91C1C : 0xF87171;
     }
 
+    private static int leaderGoldCol(ThemeSpec theme) {
+        return theme.lightBg() ? 0xB45309 : 0xFEE440;
+    }
+
+    private static int liftLeatherBtnColor(ThemeSpec theme, int rgb) {
+        if (!"book".equals(theme.id())) return rgb;
+        int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+        double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        if (lum >= 0.65) return rgb;
+        r = (int) (r + (255 - r) * 0.60);
+        g = (int) (g + (255 - g) * 0.60);
+        b = (int) (b + (255 - b) * 0.60);
+        return ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
+    }
+
     private static int plaqueColor(ThemeSpec theme, int color) {
         return "book".equals(theme.id()) ? 0xFFF4DC : color;
     }
@@ -728,11 +748,12 @@ public final class CoopDialog {
 
     private static ActionButton styledBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
                                              String actionPath, CompoundTag payload) {
+        int col = liftLeatherBtnColor(theme, color);
         MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
             content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        content.append(Component.literal(text).withColor(color));
+        content.append(Component.literal(text).withColor(col));
 
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {
@@ -754,11 +775,12 @@ public final class CoopDialog {
 
     private static ActionButton styledUrlBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
                                                 String url, String hoverTip) {
+        int col = liftLeatherBtnColor(theme, color);
         MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
             content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        content.append(Component.literal(text).withColor(color));
+        content.append(Component.literal(text).withColor(col));
 
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {
@@ -779,7 +801,7 @@ public final class CoopDialog {
     }
 
     private static ActionButton styledCloseBtn189(ThemeSpec theme) {
-        int closeCol = errorCol(theme);
+        int closeCol = liftLeatherBtnColor(theme, errorCol(theme));
         MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {

@@ -545,10 +545,10 @@ public final class RegionDialog {
 
             List<ActionButton> actions = new ArrayList<>();
             if (availCount > 0) {
-                actions.add(styledBtn189(theme, null, "▲ Вверх (ПН)", theme.btnTextPrimary(), "cursor_move", mN));
-                actions.add(styledBtn189(theme, null, "▼ Вниз (ПД)", theme.btnTextPrimary(), "cursor_move", mS));
-                actions.add(styledBtn189(theme, null, "◀ Вліво (ЗХ)", theme.btnTextPrimary(), "cursor_move", mW));
-                actions.add(styledBtn189(theme, null, "▶ Вправо (СХ)", theme.btnTextPrimary(), "cursor_move", mE));
+                actions.add(styledBtn189(theme, null, "↑ Вверх (ПН)", theme.btnTextPrimary(), "cursor_move", mN));
+                actions.add(styledBtn189(theme, null, "↓ Вниз (ПД)", theme.btnTextPrimary(), "cursor_move", mS));
+                actions.add(styledBtn189(theme, null, "← Вліво (ЗХ)", theme.btnTextPrimary(), "cursor_move", mW));
+                actions.add(styledBtn189(theme, null, "→ Вправо (СХ)", theme.btnTextPrimary(), "cursor_move", mE));
             }
             if (canClaim) {
                 actions.add(styledBtn189(theme, ICON_STAR, "Захопити [" + cursor.gx + ", " + cursor.gz + "]", theme.onlineColor(), "claim_cell", new CompoundTag()));
@@ -567,7 +567,7 @@ public final class RegionDialog {
         String purposePart = (zone.purpose != null && !zone.purpose.isBlank()) ? zone.purpose : "Не задано";
         String expiryPart = (!zone.permanent && zone.expiresAtMs > 0)
                 ? ("  •  до " + DATE_SHORT.format(Instant.ofEpochMilli(zone.expiresAtMs))) : "  •  Постійний";
-        lines.add(statusBarLine(plain("★ Рівень " + level + "  •  " + cellCount + "/" + maxCells + " кліт. 32×32" + expiryPart, theme.onlineColor()), theme));
+        lines.add(statusBarLine(plain("★ Рівень " + level + "  •  " + cellCount + "/" + maxCells + " кліт. 32×32" + expiryPart, "book".equals(theme.id()) ? 0x86EFAC : theme.onlineColor()), theme));
         lines.add(blankGridLine());
 
         List<MutableComponent> descLines = new ArrayList<>();
@@ -724,8 +724,9 @@ public final class RegionDialog {
                 ? "Редагування стилю та опису"
                 : ("Крок 2 з 3  •  Стиль району («" + d.name + "»)");
         lines.add(cardLine(headerText(stepTitle, theme, vs.accentRgb(), vs.boldHeaders())));
-        lines.add(cardLine(plain("Обери до 2 стилів нижче АБО впиши власний (якщо не обрано — власний обов'язковий).", theme.secondaryText())));
-        lines.add(cardLine(plain("Обов'язково коротко опиши, про що район (хоча б у кількох словах).", theme.secondaryText())));
+        lines.add(cardLine(plain("Обери до 2 стилів нижче АБО впиши власний стиль.", theme.secondaryText())));
+        lines.add(cardLine(plain("Якщо нічого не обрано — власний стиль обов'язковий.", theme.secondaryText())));
+        lines.add(cardLine(plain("Обов'язково коротко опиши, про що цей район.", theme.secondaryText())));
 
         String selectedPreview = d.selectedStyles.isEmpty()
                 ? "власний стиль"
@@ -1088,7 +1089,7 @@ public final class RegionDialog {
         // Owner row with their cooperative
         String ownerName = zone.ownerName != null ? zone.ownerName : viewer.getName().getString();
         CoopManager.CoopEntry ownerCoop = LhtrkZonesMod.findCoopByPlayerName(ownerName);
-        lines.add(cardLine(plain("★ " + ownerName, 0xFEE440)
+        lines.add(cardLine(plain("★ " + ownerName, theme.lightBg() ? 0xB45309 : 0xFEE440)
                 .append(plain("  •  " + (ownerCoop != null ? ("Кооп: «" + trimText(ownerCoop.name, 16) + "»") : "Без коопу"), ownerCoop != null ? theme.onlineColor() : theme.mutedText()))));
 
         if (members.isEmpty()) {
@@ -1413,6 +1414,17 @@ public final class RegionDialog {
         return theme.lightBg() ? 0xB91C1C : 0xFF6B6B;
     }
 
+    private static int liftLeatherBtnColor(ThemeSpec theme, int rgb) {
+        if (!"book".equals(theme.id())) return rgb;
+        int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+        double lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        if (lum >= 0.65) return rgb;
+        r = (int) (r + (255 - r) * 0.60);
+        g = (int) (g + (255 - g) * 0.60);
+        b = (int) (b + (255 - b) * 0.60);
+        return ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF);
+    }
+
     private static MutableComponent plain(String text, int color) {
         return Component.literal(text).setStyle(Style.EMPTY.withColor(color).withoutShadow());
     }
@@ -1532,11 +1544,12 @@ public final class RegionDialog {
 
     private static ActionButton styledBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
                                              String actionPath, CompoundTag payload) {
+        int col = liftLeatherBtnColor(theme, color);
         MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
             content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        content.append(Component.literal(text).withColor(color));
+        content.append(Component.literal(text).withColor(col));
 
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {
@@ -1558,11 +1571,12 @@ public final class RegionDialog {
 
     private static ActionButton styledUrlBtn189(ThemeSpec theme, String iconGlyph, String text, int color,
                                                 String url, String hoverTip) {
+        int col = liftLeatherBtnColor(theme, color);
         MutableComponent content = Component.empty();
         if (iconGlyph != null && !iconGlyph.isEmpty()) {
             content.append(iconPrefix(iconGlyph)).append(Component.literal(" "));
         }
-        content.append(Component.literal(text).withColor(color));
+        content.append(Component.literal(text).withColor(col));
 
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {
@@ -1583,7 +1597,7 @@ public final class RegionDialog {
     }
 
     private static ActionButton styledCloseBtn189(ThemeSpec theme) {
-        int closeCol = errorCol(theme);
+        int closeCol = liftLeatherBtnColor(theme, errorCol(theme));
         MutableComponent content = iconPrefix(ICON_CLOSE).append(Component.literal(" Закрити").withColor(closeCol));
         int contentW = estimatePixelWidth(content);
         if ((contentW & 1) != 0) {
