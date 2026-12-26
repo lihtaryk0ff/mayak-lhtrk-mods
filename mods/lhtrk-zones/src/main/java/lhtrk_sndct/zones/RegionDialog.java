@@ -65,6 +65,8 @@ public final class RegionDialog {
     private static final int GRID_WIDTH = 380;
     private static final int CARD_PAD = 12;
     private static final int UNIFIED_WIDGET_WIDTH = 430;
+    private static final int SUB_AV_X = 7;
+    private static final int SUB_TEXT_X = 38;
 
     // PUA icons from mayak:profile_ui resource pack
     private static final String ICON_BACK = "\uE140";
@@ -123,6 +125,8 @@ public final class RegionDialog {
         char winMainBr()  { return (char) (glyphBase + 3); }
         char cardRpBioL() { return (char) (glyphBase + 4); }
         char cardRpBioR() { return (char) (glyphBase + 5); }
+        char cardListL()  { return (char) (glyphBase + 6); }
+        char cardListR()  { return (char) (glyphBase + 7); }
         char cardGuideL() { return (char) (glyphBase + 10); }
         char cardGuideR() { return (char) (glyphBase + 11); }
         char hdrBarL()    { return (char) (glyphBase + 12); }
@@ -273,11 +277,11 @@ public final class RegionDialog {
             }
             case "preview", "preview_15s" -> {
                 LhtrkZonesMod.startRegionPreview(viewer, 15);
-                openSettings(viewer, "✦ Межі регіону підсвічено на 15 сек!", false);
+                openBorderMenu(viewer, "✦ Межі регіону підсвічено на 15 сек!", false);
             }
             case "preview_perm_toggle" -> {
                 boolean on = LhtrkZonesMod.toggleOwnBorderPermanent(viewer);
-                openSettings(viewer, on ? "✦ Постійні променеві межі УВІМКНЕНО!" : "◇ Постійні межі вимкнено.", false);
+                openBorderMenu(viewer, on ? "✦ Постійні променеві межі УВІМКНЕНО!" : "◇ Постійні межі вимкнено.", false);
             }
             case "preview_map" -> {
                 LhtrkZonesMod.startRegionPreview(viewer, 15);
@@ -420,6 +424,8 @@ public final class RegionDialog {
                 }
             }
             case "settings" -> openSettings(viewer, null, false);
+            case "access_picker" -> openAccessTypePicker(viewer, null, false);
+            case "border_menu" -> openBorderMenu(viewer, null, false);
             case "settings_save_name" -> {
                 String newName = sanitizeLine(tag.getStringOr("region_name", ""), 32);
                 String err = LhtrkZonesMod.updateRegionSettings(viewer, newName, null, null);
@@ -428,15 +434,29 @@ public final class RegionDialog {
             case "settings_type" -> {
                 String bt = tag.getStringOr("base_type", "open");
                 String err = LhtrkZonesMod.updateRegionSettings(viewer, null, bt, null);
-                openSettings(viewer, err != null ? err : "✦ Тип доступу оновлено!", err != null);
+                openAccessTypePicker(viewer, err != null ? err : ("✦ Тип доступу: " + accessLabel(bt)), err != null);
             }
             case "purpose_picker" -> openPurposePicker(viewer, tag.getIntOr("page", 0), null);
             case "settings_purpose_set" -> {
                 String p = tag.getStringOr("purpose", "");
                 String err = LhtrkZonesMod.updateRegionSettings(viewer, null, null, p);
-                openSettings(viewer, err != null ? err : "✦ Призначення оновлено: " + p, err != null);
+                openSettings(viewer, err != null ? err : "✦ Спеціалізацію оновлено: " + p, err != null);
             }
             case "members" -> openMembers(viewer, null, false);
+            case "open_profile" -> {
+                String targetName = sanitizeLine(tag.getStringOr("name", ""), 20);
+                if (!targetName.isEmpty()) {
+                    ZoneAvatarHelper.openPlayerProfile(viewer, targetName);
+                } else {
+                    openMembers(viewer, "Не вдалося відкрити профіль.", true);
+                }
+            }
+            case "member_spec_picker" -> openMemberSpecPicker(viewer, null, false);
+            case "member_spec_set" -> {
+                String spec = sanitizeLine(tag.getStringOr("spec", ""), 24);
+                String err = LhtrkZonesMod.setRegionMemberSpec(viewer, spec);
+                openMembers(viewer, err != null ? err : (spec.isBlank() ? "◇ Спеціалізацію знято." : ("✦ Твоя роль: " + spec)), err != null);
+            }
             case "member_add" -> {
                 String targetName = sanitizeLine(tag.getStringOr("member_name", ""), 20);
                 if (targetName.isBlank()) {
@@ -476,14 +496,15 @@ public final class RegionDialog {
     // ==================== SCREENS ====================
 
     private static void openMain(ServerPlayer viewer, String notice, boolean isError) {
-        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnOrMemberZone(viewer);
         if (zone == null) {
             openNoRegionMain(viewer, notice, isError);
             return;
         }
+        boolean isOwner = viewer.getUUID().toString().equals(zone.ownerUuid);
         ViewerStyle vs = loadViewerStyle(viewer);
         ThemeSpec theme = vs.theme();
-        boolean expand = Boolean.TRUE.equals(EXPAND_MODE.get(viewer.getUUID()));
+        boolean expand = isOwner && Boolean.TRUE.equals(EXPAND_MODE.get(viewer.getUUID()));
         RegionGrid.GridCell cursor = expand ? resolveCursor(viewer, zone) : null;
         RegionGrid.GridCell playerCell = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
         RegionGrid.GridCell mapCenter = regionCentroid(zone, playerCell);
@@ -591,9 +612,14 @@ public final class RegionDialog {
         appendGuideCardLines(lines, theme, descLines);
 
         List<ActionButton> actions = new ArrayList<>();
-        actions.add(styledBtn189(theme, ICON_GEAR, "Налаштування", theme.btnTextPrimary(), "settings", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники (" + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_STAR, "Розширити (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "expand_toggle", new CompoundTag()));
+        if (isOwner) {
+            actions.add(styledBtn189(theme, ICON_GEAR, "Налаштування", theme.btnTextPrimary(), "settings", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники (" + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_STAR, "Розширити (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "expand_toggle", new CompoundTag()));
+        } else {
+            actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники (" + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_STAR, "Моя спеціалізація", theme.onlineColor(), "member_spec_picker", new CompoundTag()));
+        }
         actions.add(styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
                 LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"));
 
@@ -1022,17 +1048,16 @@ public final class RegionDialog {
         ThemeSpec theme = vs.theme();
         LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
         if (zone == null) {
-            openMain(viewer, "У тебе немає власного регіону.", true);
+            openMain(viewer, "Налаштування доступні лише власнику регіону.", true);
             return;
         }
 
-        List<MutableComponent> lines = new ArrayList<>();
-        lines.add(cardLine(headerText("Налаштування  •  " + zone.name, theme, vs.accentRgb(), vs.boldHeaders())));
-        lines.add(cardLine(plain("Тип доступу: ", theme.mutedText()).append(plain(accessLabel(zone.resolvedBaseType()), theme.primaryText()))));
         String curPurpose = (zone.purpose != null && !zone.purpose.isBlank()) ? zone.purpose : "не задано";
-        lines.add(cardLine(plain("Призначення: ", theme.mutedText()).append(plain(curPurpose, theme.secondaryText()))));
         boolean permOn = LhtrkZonesMod.isBorderPermanentActive(viewer.getUUID());
-        lines.add(cardLine(plain("Променеві межі: ", theme.mutedText()).append(plain(permOn ? "Постійно УВІМК" : "Вимкнено", permOn ? theme.onlineColor() : theme.secondaryText()))));
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(cardLine(headerText("Налаштування  •  " + trimText(zone.name, 22), theme, vs.accentRgb(), vs.boldHeaders())));
+        lines.add(cardLine(plain("Зміни назву нижче або відкрий потрібну підвкладку.", theme.primaryText())));
+        lines.add(cardLine(plain("Спеціалізація: " + curPurpose + "  •  Доступ: " + accessLabel(zone.resolvedBaseType()), theme.secondaryText())));
         if (notice != null && !notice.isBlank()) {
             lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
@@ -1048,20 +1073,12 @@ public final class RegionDialog {
                 ))
         );
 
-        CompoundTag tOpen = new CompoundTag(); tOpen.putString("base_type", "open");
-        CompoundTag tClosed = new CompoundTag(); tClosed.putString("base_type", "closed");
-        CompoundTag tPriv = new CompoundTag(); tPriv.putString("base_type", "private");
-
-        String bt = zone.resolvedBaseType();
         List<ActionButton> actions = new ArrayList<>();
         actions.add(styledBtn189(theme, ICON_SAVE, "Зберегти назву", theme.onlineColor(), "settings_save_name", new CompoundTag()));
         actions.add(styledBtn189(theme, ICON_PEN, "Стиль та опис", theme.btnTextPrimary(), "edit_style", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_REFRESH, "Призначення: " + trimText(curPurpose, 12), theme.btnTextPrimary(), "purpose_picker", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_REGION, "Межі: 15 сек", theme.btnTextPrimary(), "preview_15s", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_STAR, permOn ? "✔ Межі: Постійно" : "Межі: Постійно", permOn ? theme.onlineColor() : theme.btnTextPrimary(), "preview_perm_toggle", new CompoundTag()));
-        actions.add(styledBtn189(theme, null, ("open".equals(bt) ? "✔ " : "") + "Відкритий регіон", "open".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tOpen));
-        actions.add(styledBtn189(theme, null, ("closed".equals(bt) ? "✔ " : "") + "Закритий регіон", "closed".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tClosed));
-        actions.add(styledBtn189(theme, null, ("private".equals(bt) ? "✔ " : "") + "Особиста база", "private".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tPriv));
+        actions.add(styledBtn189(theme, ICON_REFRESH, "Спеціалізація регіону", theme.btnTextPrimary(), "purpose_picker", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_GEAR, "Тип доступу (База)", theme.btnTextPrimary(), "access_picker", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_REGION, permOn ? "Променеві межі (УВІМК)" : "Променеві межі", permOn ? theme.onlineColor() : theme.btnTextPrimary(), "border_menu", new CompoundTag()));
         if (!zone.permanent) {
             actions.add(styledBtn189(theme, ICON_REFRESH, "Продовжити термін", theme.onlineColor(), "renew", new CompoundTag()));
         }
@@ -1072,7 +1089,7 @@ public final class RegionDialog {
         showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
     }
 
-    private static void openMembers(ServerPlayer viewer, String notice, boolean isError) {
+    private static void openAccessTypePicker(ServerPlayer viewer, String notice, boolean isError) {
         ViewerStyle vs = loadViewerStyle(viewer);
         ThemeSpec theme = vs.theme();
         LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
@@ -1080,57 +1097,183 @@ public final class RegionDialog {
             openMain(viewer, "У тебе немає власного регіону.", true);
             return;
         }
-        List<String> members = zone.members != null ? zone.members : List.of();
-        int maxM = LhtrkZonesMod.getMaxMembersPerZone();
-
+        String bt = zone.resolvedBaseType();
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(cardLine(headerText("Учасники регіону (" + members.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders())));
-
-        // Owner row with their cooperative
-        String ownerName = zone.ownerName != null ? zone.ownerName : viewer.getName().getString();
-        CoopManager.CoopEntry ownerCoop = LhtrkZonesMod.findCoopByPlayerName(ownerName);
-        lines.add(cardLine(plain("★ " + ownerName, theme.lightBg() ? 0xB45309 : 0xFEE440)
-                .append(plain("  •  " + (ownerCoop != null ? ("Кооп: «" + trimText(ownerCoop.name, 16) + "»") : "Без коопу"), ownerCoop != null ? theme.onlineColor() : theme.mutedText()))));
-
-        if (members.isEmpty()) {
-            lines.add(cardLine(plain("Поки що нікого не запрошено.", theme.mutedText())));
-        } else {
-            for (String m : members) {
-                CoopManager.CoopEntry mc = LhtrkZonesMod.findCoopByPlayerName(m);
-                lines.add(cardLine(plain("• " + m, theme.primaryText())
-                        .append(plain("  •  " + (mc != null ? ("Кооп: «" + trimText(mc.name, 16) + "»") : "Без коопу"), mc != null ? theme.onlineColor() : theme.mutedText()))));
-            }
-        }
-        // Reserved empty space for future additional info
-        lines.add(blankGridLine());
-        lines.add(blankGridLine());
+        lines.add(cardLine(headerText("Тип доступу до «" + trimText(zone.name, 20) + "»", theme, vs.accentRgb(), vs.boldHeaders())));
+        lines.add(cardLine(plain("Поточний режим: " + accessLabel(bt), theme.onlineColor())));
+        lines.add(cardLine(plain("Обери, хто може заходити та будувати поруч:", theme.secondaryText())));
         if (notice != null && !notice.isBlank()) {
             lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
 
-        List<Input> inputs = List.of(
-                new Input("member_name", new TextInput(
-                        380,
-                        headerPlaque(plain("Нік гравця для запрошення (до " + maxM + ")", plaqueColor(theme, theme.primaryText())), theme),
-                        true,
-                        "",
-                        20,
-                        Optional.empty()
-                ))
+        CompoundTag tOpen = new CompoundTag(); tOpen.putString("base_type", "open");
+        CompoundTag tClosed = new CompoundTag(); tClosed.putString("base_type", "closed");
+        CompoundTag tPriv = new CompoundTag(); tPriv.putString("base_type", "private");
+
+        List<ActionButton> actions = List.of(
+                styledBtn189(theme, null, ("open".equals(bt) ? "✔ " : "") + "Відкритий регіон", "open".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tOpen),
+                styledBtn189(theme, null, ("closed".equals(bt) ? "✔ " : "") + "Закритий регіон", "closed".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tClosed),
+                styledBtn189(theme, null, ("private".equals(bt) ? "✔ " : "") + "Особиста база", "private".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tPriv)
         );
+        ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до налаштувань", theme.btnTextPrimary(), "settings", new CompoundTag());
+        MutableComponent title = iconPrefix(ICON_GEAR).append(headerText(" Тип доступу", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
+    }
+
+    private static void openBorderMenu(ServerPlayer viewer, String notice, boolean isError) {
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+        if (zone == null) {
+            openMain(viewer, "У тебе немає власного регіону.", true);
+            return;
+        }
+        boolean permOn = LhtrkZonesMod.isBorderPermanentActive(viewer.getUUID());
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(cardLine(headerText("Променеві межі регіону", theme, vs.accentRgb(), vs.boldHeaders())));
+        lines.add(cardLine(plain("Постійні межі: " + (permOn ? "УВІМКНЕНО" : "Вимкнено"), permOn ? theme.onlineColor() : theme.secondaryText())));
+        lines.add(cardLine(plain("Підсвітка показує межі червоними світловими променями.", theme.mutedText())));
+        if (notice != null && !notice.isBlank()) {
+            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+        }
+
+        List<ActionButton> actions = List.of(
+                styledBtn189(theme, ICON_REGION, "Підсвітити на 15 сек", theme.btnTextPrimary(), "preview_15s", new CompoundTag()),
+                styledBtn189(theme, ICON_STAR, permOn ? "✔ Вимкнути постійні" : "Увімкнути постійні", permOn ? theme.onlineColor() : theme.btnTextPrimary(), "preview_perm_toggle", new CompoundTag())
+        );
+        ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до налаштувань", theme.btnTextPrimary(), "settings", new CompoundTag());
+        MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Променеві межі", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
+    }
+
+    private static void openMembers(ServerPlayer viewer, String notice, boolean isError) {
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnOrMemberZone(viewer);
+        if (zone == null) {
+            openMain(viewer, "У тебе немає регіону.", true);
+            return;
+        }
+        boolean isOwner = viewer.getUUID().toString().equals(zone.ownerUuid);
+        List<String> members = zone.members != null ? zone.members : List.of();
+        int maxM = LhtrkZonesMod.getMaxMembersPerZone();
+        Path serverDir = LhtrkZonesMod.getServerDir();
+
+        // 5-slot avatar skeleton card (atlas_card_list.png): slot 0 = owner, slots 1..4 = invited members (up to 5 total)
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(fullWidthCardAnchorLine(theme.cardListL(), theme.cardListR(), theme.rpbioRW()));
+        lines.add(cardLine(iconPrefix(ICON_FRIENDS)
+                .append(plaqueHeaderText(" Учасники «" + trimText(zone.name, 18) + "» (" + members.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders()))));
+        lines.add(blankGridLine());
+
+        List<String> displayNames = new ArrayList<>();
+        String ownerName = zone.ownerName != null ? zone.ownerName : "Власник";
+        displayNames.add(ownerName);
+        for (String m : members) {
+            if (displayNames.size() < 5 && !m.equalsIgnoreCase(ownerName)) {
+                displayNames.add(m);
+            }
+        }
+
+        for (int k = 0; k < 5; k++) {
+            if (k < displayNames.size()) {
+                String pName = displayNames.get(k);
+                boolean rowOwner = (k == 0);
+                String uuidHint = rowOwner ? zone.ownerUuid : null;
+                CoopManager.CoopEntry pc = LhtrkZonesMod.findCoopByPlayerName(pName);
+                String coopLabel = pc != null ? ("Кооп «" + trimText(pc.name, 12) + "»") : "Без коопу";
+                String spec = (zone.memberSpecs != null) ? zone.memberSpecs.getOrDefault(pName.toLowerCase(Locale.ROOT), "") : "";
+                long addedMs = rowOwner
+                        ? zone.createdAtMs
+                        : (zone.memberAddedAtMs != null ? zone.memberAddedAtMs.getOrDefault(pName.toLowerCase(Locale.ROOT), zone.createdAtMs) : zone.createdAtMs);
+                String dateStr = addedMs > 0 ? DATE_SHORT.format(Instant.ofEpochMilli(addedMs)) : "—";
+
+                List<Component> avLayers = ZoneAvatarHelper.getMiniAvatar(serverDir, uuidHint, pName, vs.accentRgb());
+                MutableComponent l1 = plain((rowOwner ? "★ " : "") + pName, rowOwner ? (theme.lightBg() ? 0xB45309 : 0xFEE440) : theme.primaryText());
+                if (spec != null && !spec.isBlank()) {
+                    l1.append(plain("  •  " + trimText(spec, 16), theme.secondaryText()));
+                }
+                MutableComponent l2 = plain(coopLabel, pc != null ? theme.onlineColor() : theme.mutedText())
+                        .append(plain("  •  з " + dateStr, theme.mutedText()));
+                lines.add(subTextColLine(l1));
+                lines.add(withSubMiniAvatar(subTextColLine(l2), avLayers));
+                lines.add(blankGridLine());
+            } else {
+                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
+                lines.add(blankGridLine());
+                lines.add(blankGridLine());
+            }
+        }
+        if (notice != null && !notice.isBlank()) {
+            lines.add(statusBarLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor()), theme));
+        }
+
+        List<Input> inputs = new ArrayList<>();
+        if (isOwner && members.size() < maxM) {
+            inputs.add(new Input("member_name", new TextInput(
+                    380,
+                    headerPlaque(plain("Нік гравця для запрошення (до " + maxM + ")", plaqueColor(theme, theme.primaryText())), theme),
+                    true,
+                    "",
+                    20,
+                    Optional.empty()
+            )));
+        }
 
         List<ActionButton> actions = new ArrayList<>();
-        if (members.size() < maxM) {
+        if (isOwner && members.size() < maxM) {
             actions.add(styledBtn189(theme, ICON_ADD_FRIEND, "Додати учасника", theme.onlineColor(), "member_add", new CompoundTag()));
         }
-        for (String m : members) {
-            CompoundTag kickTag = new CompoundTag();
-            kickTag.putString("name", m);
-            actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати: " + m, errorCol(theme), "member_kick", kickTag));
+        actions.add(styledBtn189(theme, ICON_STAR, "Моя спеціалізація", theme.btnTextPrimary(), "member_spec_picker", new CompoundTag()));
+        for (String pName : displayNames) {
+            CompoundTag pt = new CompoundTag();
+            pt.putString("name", pName);
+            actions.add(styledBtn189(theme, ICON_FRIENDS, "Профіль: " + trimText(pName, 12), theme.btnTextPrimary(), "open_profile", pt));
+            if (isOwner && !pName.equalsIgnoreCase(ownerName)) {
+                CompoundTag kickTag = new CompoundTag();
+                kickTag.putString("name", pName);
+                actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати: " + trimText(pName, 12), errorCol(theme), "member_kick", kickTag));
+            }
         }
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до регіону", theme.btnTextPrimary(), "main", new CompoundTag());
-        MutableComponent title = iconPrefix(ICON_FRIENDS).append(headerText(" Учасники • " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
+        MutableComponent title = iconPrefix(ICON_FRIENDS).append(headerText(" Учасники • " + trimText(zone.name, 18), theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), inputs, actions, 2, back);
+    }
+
+    private static void openMemberSpecPicker(ServerPlayer viewer, String notice, boolean isError) {
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnOrMemberZone(viewer);
+        if (zone == null) {
+            openMain(viewer, "У тебе немає регіону.", true);
+            return;
+        }
+        String key = viewer.getName().getString().toLowerCase(Locale.ROOT);
+        String current = (zone.memberSpecs != null) ? zone.memberSpecs.getOrDefault(key, "") : "";
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(cardLine(iconPrefix(ICON_STAR).append(plaqueHeaderText(" Спеціалізація в регіоні", theme, vs.accentRgb(), vs.boldHeaders()))));
+        lines.add(cardLine(plain("Обери свою роль у «" + trimText(zone.name, 20) + "»:", theme.primaryText())));
+        lines.add(cardLine(plain("Поточна: " + (current.isBlank() ? "Не обрано" : current), current.isBlank() ? theme.mutedText() : theme.onlineColor())));
+        if (notice != null && !notice.isBlank()) {
+            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+        }
+
+        List<ActionButton> actions = new ArrayList<>();
+        for (String spec : ZoneAvatarHelper.SPECIALIZATIONS) {
+            boolean active = spec.equalsIgnoreCase(current);
+            CompoundTag t = new CompoundTag();
+            t.putString("spec", spec);
+            actions.add(styledBtn189(theme, ICON_STAR, (active ? "✔ " : "") + spec,
+                    active ? theme.onlineColor() : theme.btnTextPrimary(), "member_spec_set", t));
+        }
+        if (!current.isBlank()) {
+            CompoundTag clr = new CompoundTag();
+            clr.putString("spec", "");
+            actions.add(styledBtn189(theme, ICON_TRASH, "Зняти спеціалізацію", errorCol(theme), "member_spec_set", clr));
+        }
+        ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до учасників", theme.btnTextPrimary(), "members", new CompoundTag());
+        MutableComponent title = iconPrefix(ICON_STAR).append(headerText(" Моя спеціалізація", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
     }
 
     private static void openDeleteConfirm(ServerPlayer viewer) {
@@ -1443,6 +1586,25 @@ public final class RegionDialog {
 
     private static MutableComponent noShadowShift(int px) {
         return Component.literal(pxShift(px)).setStyle(Style.EMPTY.withoutShadow());
+    }
+
+    private static MutableComponent subTextColLine(MutableComponent text) {
+        int tw = estimatePixelWidth(text);
+        MutableComponent row = Component.empty()
+                .append(noShadowShift(SUB_TEXT_X))
+                .append(text);
+        int rem = GRID_WIDTH - SUB_TEXT_X - tw;
+        if (rem != 0) row.append(noShadowShift(rem));
+        return row;
+    }
+
+    private static MutableComponent withSubMiniAvatar(MutableComponent baseRow, List<Component> avatarLayers) {
+        if (avatarLayers == null || avatarLayers.isEmpty()) return baseRow;
+        MutableComponent prefix = Component.empty();
+        for (Component layer : avatarLayers) {
+            prefix.append(noShadowShift(SUB_AV_X)).append(layer).append(noShadowShift(-SUB_AV_X));
+        }
+        return prefix.append(baseRow);
     }
 
     private static MutableComponent blankGridLine() {

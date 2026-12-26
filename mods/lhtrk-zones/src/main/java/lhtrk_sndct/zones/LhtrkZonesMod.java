@@ -281,6 +281,8 @@ public class LhtrkZonesMod implements ModInitializer {
         public long lastMovedAtMs;
         public long lastEditedAtMs;
         public List<String> members = new ArrayList<>();
+        public Map<String, Long> memberAddedAtMs = new HashMap<>();
+        public Map<String, String> memberSpecs = new HashMap<>();
         public List<SubZone> subZones = new ArrayList<>();
         public Map<String, Long> memberCooldowns = new HashMap<>();
         public List<double[]> polygon = null;
@@ -2567,8 +2569,45 @@ public class LhtrkZonesMod implements ModInitializer {
         return null;
     }
 
+    static ZoneEntry findPrimaryOwnOrMemberZone(ServerPlayer player) {
+        if (player == null) return null;
+        ZoneEntry own = findPrimaryOwnZone(player.getUUID());
+        if (own != null) return own;
+        return findAnyZoneByMember(player.getName().getString());
+    }
+
+    static String setRegionMemberSpec(ServerPlayer player, String specRaw) {
+        ZoneEntry zone = findPrimaryOwnOrMemberZone(player);
+        if (zone == null) return "Ти не перебуваєш у жодному регіоні.";
+        if (zone.memberSpecs == null) zone.memberSpecs = new HashMap<>();
+        String key = player.getName().getString().toLowerCase(Locale.ROOT);
+        String clean = (specRaw == null) ? "" : specRaw.trim();
+        if (clean.isEmpty()) {
+            zone.memberSpecs.remove(key);
+        } else {
+            zone.memberSpecs.put(key, clean.length() > 24 ? clean.substring(0, 24) : clean);
+        }
+        saveConfig();
+        return null;
+    }
+
     static int modifyMemberDirect(ServerPlayer owner, String targetName, boolean add) {
-        return modifyMember(owner, targetName, add);
+        int res = modifyMember(owner, targetName, add);
+        if (res > 0) {
+            ZoneEntry zone = findPrimaryOwnZone(owner.getUUID());
+            if (zone != null) {
+                if (zone.memberAddedAtMs == null) zone.memberAddedAtMs = new HashMap<>();
+                String key = targetName.trim().toLowerCase(Locale.ROOT);
+                if (add) {
+                    zone.memberAddedAtMs.put(key, System.currentTimeMillis());
+                } else {
+                    zone.memberAddedAtMs.remove(key);
+                    if (zone.memberSpecs != null) zone.memberSpecs.remove(key);
+                }
+                saveConfig();
+            }
+        }
+        return res;
     }
 
     static int deleteOwnZoneDirect(ServerPlayer owner) {

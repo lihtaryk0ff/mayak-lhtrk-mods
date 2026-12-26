@@ -65,6 +65,8 @@ public final class CoopManager {
         public long createdAtMs;
         public List<String> memberUuids = new ArrayList<>();
         public Map<String, String> memberNames = new LinkedHashMap<>();
+        public Map<String, Long> memberJoinedAtMs = new HashMap<>();
+        public Map<String, String> memberSpecs = new HashMap<>();
         public List<CoopVote> activeVotes = new ArrayList<>();
         public Map<String, Long> kickVoteCooldowns = new HashMap<>(); // targetUuid -> expiresAtMs (24h)
 
@@ -147,8 +149,13 @@ public final class CoopManager {
                 for (CoopEntry c : loaded.coops) {
                     if (c.memberUuids == null) c.memberUuids = new ArrayList<>();
                     if (c.memberNames == null) c.memberNames = new LinkedHashMap<>();
+                    if (c.memberJoinedAtMs == null) c.memberJoinedAtMs = new HashMap<>();
+                    if (c.memberSpecs == null) c.memberSpecs = new HashMap<>();
                     if (c.activeVotes == null) c.activeVotes = new ArrayList<>();
                     if (c.kickVoteCooldowns == null) c.kickVoteCooldowns = new HashMap<>();
+                    for (String mu : c.memberUuids) {
+                        c.memberJoinedAtMs.putIfAbsent(mu, c.createdAtMs);
+                    }
                     if ((c.leaderUuid == null || !c.memberUuids.contains(c.leaderUuid)) && !c.memberUuids.isEmpty()) {
                         c.leaderUuid = c.memberUuids.get(0);
                     }
@@ -266,9 +273,28 @@ public final class CoopManager {
         coop.createdAtMs = nowMs;
         coop.memberUuids.add(creatorUuid.toString());
         coop.memberNames.put(creatorUuid.toString(), creatorName);
+        coop.memberJoinedAtMs.put(creatorUuid.toString(), nowMs);
         state.coops.add(coop);
         save();
         return ActionResult.ok("✦ Кооператив «" + coop.name + "» створено! Ти — організатор.", coop);
+    }
+
+    /** Updates a coop member's chosen specialization (or clears it when blank). */
+    public synchronized ActionResult setMemberSpec(UUID actorUuid, String spec) {
+        CoopEntry coop = findByMember(actorUuid);
+        if (coop == null) {
+            return ActionResult.fail("◇ Ти не перебуваєш у кооперативі.");
+        }
+        if (coop.memberSpecs == null) coop.memberSpecs = new HashMap<>();
+        String clean = (spec == null) ? "" : spec.trim();
+        if (clean.isEmpty()) {
+            coop.memberSpecs.remove(actorUuid.toString());
+            save();
+            return ActionResult.ok("◇ Спеціалізацію очищено.", coop);
+        }
+        coop.memberSpecs.put(actorUuid.toString(), clean.length() > 24 ? clean.substring(0, 24) : clean);
+        save();
+        return ActionResult.ok("✦ Твоя спеціалізація в коопі: " + clean, coop);
     }
 
     /**
@@ -599,6 +625,8 @@ public final class CoopManager {
             coop.memberUuids.add(tStr);
             coop.memberNames.put(inv.inviterUuid, inv.inviterName);
             coop.memberNames.put(tStr, targetName);
+            coop.memberJoinedAtMs.put(inv.inviterUuid, nowMs);
+            coop.memberJoinedAtMs.put(tStr, nowMs);
             state.coops.add(coop);
             pendingInvitesByTarget.remove(tStr);
             save();
@@ -616,6 +644,8 @@ public final class CoopManager {
         }
         coop.memberUuids.add(tStr);
         coop.memberNames.put(tStr, targetName);
+        if (coop.memberJoinedAtMs == null) coop.memberJoinedAtMs = new HashMap<>();
+        coop.memberJoinedAtMs.put(tStr, nowMs);
         pendingInvitesByTarget.remove(tStr);
         save();
         return ActionResult.ok("✦ Ти приєднався до кооперативу «" + coop.name + "» (" + coop.memberUuids.size() + "/" + maxMembers + ")!", coop);
