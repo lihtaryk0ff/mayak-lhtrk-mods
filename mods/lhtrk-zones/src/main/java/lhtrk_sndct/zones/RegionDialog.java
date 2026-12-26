@@ -157,7 +157,7 @@ public final class RegionDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 191, FONT_HEADER_BOOK
+            232, 198, FONT_HEADER_BOOK
     );
 
     private record ViewerStyle(ThemeSpec theme, int accentRgb, boolean boldHeaders) {}
@@ -1335,9 +1335,9 @@ public final class RegionDialog {
                 ? new LinkedHashSet<>(RegionGrid.getAdjacentExpansionCells(ownCells)) : Set.of();
 
         // Row 0: Anchor both 200px-tall cards side by side (Map at X=0..228, Legend at X=236..380)
-        int mapAdv = MAP_CARD_W + CARD_PAD + 1;       // 241
+        int mapAdv = "grimoire".equals(theme.id()) ? 247 : (MAP_CARD_W + CARD_PAD + 1);
         int legDrawX = LEGEND_CARD_X - CARD_PAD;      // 224
-        int legAdv = LEGEND_CARD_W + CARD_PAD + 1;    // 157
+        int legAdv = "grimoire".equals(theme.id()) ? 163 : (LEGEND_CARD_W + CARD_PAD + 1);
         MutableComponent anchor = Component.empty()
                 .append(Component.literal(
                         pxShift(-CARD_PAD) + theme.cardRegMap() + pxShift(-(mapAdv - CARD_PAD))
