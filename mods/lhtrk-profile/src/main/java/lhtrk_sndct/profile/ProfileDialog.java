@@ -329,7 +329,7 @@ public final class ProfileDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 180, 180, 242, 202, 202, FONT_HEADER_BOOK, FONT_TITLE_BOOK
+            232, 169, 169, 231, 191, 191, FONT_HEADER_BOOK, FONT_TITLE_BOOK
     );
 
     private static final DateTimeFormatter DATE_SHORT =
@@ -2160,29 +2160,18 @@ public final class ProfileDialog {
         }
 
         List<MutableComponent> lines = new ArrayList<>();
-        String guideCardBg = pxShift(-12) + theme.cardGuideL() + pxShift(-1) + theme.cardGuideR() + pxShift(-391);
-        MutableComponent guideHdr = Component.literal(guideCardBg).setStyle(Style.EMPTY.withColor(0xFFFFFF).withoutShadow())
-                .append(noShadowShift(10))
+        lines.add(subLeftLine(noShadowShift(10)
                 .append(iconPrefix(ICON_TROPHY))
-                .append(headerText(" Редактор вітрин (1–5)", theme, plaqueTextColor(theme, headerAccentOf(data, theme))));
-        lines.add(subLeftLine(guideHdr));
-        lines.add(Component.empty());
+                .append(headerText(" Редактор вітрин (1–5)", theme, plaqueTextColor(theme, headerAccentOf(data, theme))))));
         for (String ln : wrapByPixels("Обери позицію від 1 до 5 для ачівки або бейджа (пусті місця зберігаються):", 344, 2)) {
             lines.add(subLeftLine(noShadowShift(10).append(styledText(ln, theme, theme.secondaryText(), false, false))));
         }
-        lines.add(Component.empty());
         lines.add(subLeftLine(
                 noShadowShift(10)
                         .append(iconPrefix(ICON_TROPHY)).append(headerText(" Ачівки (" + filledAdvs + "/5)", theme, accSpec))
                         .append(noShadowShift(88))
                         .append(iconPrefix(ICON_MEDAL)).append(headerText(" Бейджі (" + filledBadges + "/5)", theme, accSpec))
         ));
-
-        MutableComponent unified = Component.empty();
-        for (int i = 0; i < lines.size(); i++) {
-            if (i > 0) unified.append(Component.literal("\n"));
-            unified.append(lines.get(i));
-        }
 
         List<ActionButton> actions = new ArrayList<>();
         for (int slot = 0; slot < MAX_SHOWCASE; slot++) {
@@ -2232,7 +2221,7 @@ public final class ProfileDialog {
 
         ActionButton backFooter = styledBtn189(theme, ICON_BACK, "Назад до профілю", theme.btnTextPrimary(), "open", targetTag(data.uuid));
         MutableComponent title = iconPrefix(ICON_HDR_TROPHY).append(headerText(" Редактор вітрин (1–5)", theme, accSpec));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(new PlainMessage(unified, UNIFIED_WIDGET_WIDTH)), List.of(), actions, 2, backFooter);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme, WindowKind.MAIN), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, backFooter);
     }
 
     private static void openBadgeSlotPicker(ServerPlayer viewer, ProfileStorage.ProfileData data, int slot) {

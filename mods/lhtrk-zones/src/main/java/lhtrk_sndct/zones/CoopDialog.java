@@ -119,7 +119,7 @@ public final class CoopDialog {
     private static final ThemeSpec THEME_GRIMOIRE = new ThemeSpec(
             "grimoire", '\uE200', false,
             0xF2E7D3, 0xC4A8E0, 0x8A72A8, 0x5EEAD4, 0xF5E6C8,
-            232, 202, FONT_HEADER_BOOK
+            232, 191, FONT_HEADER_BOOK
     );
 
     private record ViewerStyle(ThemeSpec theme, int accentRgb, boolean boldHeaders) {}
@@ -312,7 +312,6 @@ public final class CoopDialog {
         lines.add(fullWidthCardAnchorLine(theme.cardCoopL(), theme.cardCoopR(), theme.rpbioRW()));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS)
                 .append(plaqueHeaderText(" Кооператив «" + trimText(coop.name, 24) + "»  •  " + coop.memberUuids.size() + "/" + maxM, theme, vs.accentRgb(), vs.boldHeaders()))));
-        lines.add(blankGridLine()); // r=2 starts slot 0
 
         for (int k = 0; k < 6; k++) {
             if (k < coop.memberUuids.size()) {
@@ -338,15 +337,17 @@ public final class CoopDialog {
                 MutableComponent subPart = plain(regInfo, z != null ? theme.onlineColor() : theme.mutedText())
                         .append(plain("  •  у коопі з " + joinedStr, theme.mutedText()));
 
+                lines.add(withSubMiniAvatar(blankGridLine(), avLayers));
                 lines.add(subTextColLine(namePart));
-                lines.add(withSubMiniAvatar(subTextColLine(subPart), avLayers));
-                lines.add(blankGridLine());
+                lines.add(subTextColLine(subPart));
             } else {
-                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
                 lines.add(blankGridLine());
+                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
                 lines.add(blankGridLine());
             }
         }
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
 
         // Active vote status (if any) below card
         CoopManager.CoopVote activeVote = firstEligibleVote(coop, viewer.getUUID());
@@ -443,7 +444,6 @@ public final class CoopDialog {
         lines.add(fullWidthCardAnchorLine(theme.cardCoopL(), theme.cardCoopR(), theme.rpbioRW()));
         lines.add(cardLine(iconPrefix(ICON_FRIENDS)
                 .append(plaqueHeaderText(" Учасники «" + trimText(coop.name, 20) + "» (" + coop.memberUuids.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders()))));
-        lines.add(blankGridLine());
 
         for (int k = 0; k < 6; k++) {
             if (k < coop.memberUuids.size()) {
@@ -466,15 +466,17 @@ public final class CoopDialog {
                 }
                 MutableComponent l2 = plain(regInfo, z != null ? theme.onlineColor() : theme.mutedText())
                         .append(plain("  •  з " + joinedStr, theme.mutedText()));
+                lines.add(withSubMiniAvatar(blankGridLine(), avLayers));
                 lines.add(subTextColLine(l1));
-                lines.add(withSubMiniAvatar(subTextColLine(l2), avLayers));
-                lines.add(blankGridLine());
+                lines.add(subTextColLine(l2));
             } else {
-                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
                 lines.add(blankGridLine());
+                lines.add(subTextColLine(plain("Вільний слот #" + (k + 1), theme.mutedText())));
                 lines.add(blankGridLine());
             }
         }
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
         if (notice != null && !notice.isBlank()) {
             lines.add(statusBarLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor()), theme));
         } else {
@@ -770,9 +772,11 @@ public final class CoopDialog {
     private static MutableComponent withSubMiniAvatar(MutableComponent baseRow, List<Component> avatarLayers) {
         if (avatarLayers == null || avatarLayers.isEmpty()) return baseRow;
         MutableComponent prefix = Component.empty();
+        prefix.append(noShadowShift(SUB_AV_X));
         for (Component layer : avatarLayers) {
-            prefix.append(noShadowShift(SUB_AV_X)).append(layer).append(noShadowShift(-SUB_AV_X));
+            prefix.append(layer);
         }
+        prefix.append(noShadowShift(-SUB_AV_X));
         return prefix.append(baseRow);
     }
 
