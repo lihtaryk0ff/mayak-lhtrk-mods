@@ -1,5 +1,6 @@
 package lhtrk_sndct.zones.mixin;
 
+import lhtrk_sndct.zones.CoopDialog;
 import lhtrk_sndct.zones.RegionDialog;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.PacketUtils;
@@ -24,7 +25,8 @@ public abstract class ZonesDialogClickMixin {
     @Inject(method = "handleCustomClickAction", at = @At("HEAD"), cancellable = true)
     private void lhtrkZones$onCustomClickAction(ServerboundCustomClickActionPacket packet, CallbackInfo ci) {
         Identifier id = packet.id();
-        if (!"lhtrk_zones".equals(id.getNamespace())) {
+        String ns = id.getNamespace();
+        if (!"lhtrk_zones".equals(ns) && !"lhtrk_coop".equals(ns)) {
             return;
         }
         if ((Object) this instanceof ServerGamePacketListenerImpl gameListener) {
@@ -33,7 +35,11 @@ public abstract class ZonesDialogClickMixin {
             CompoundTag tag = packet.payload()
                     .flatMap(t -> t instanceof CompoundTag ct ? java.util.Optional.of(ct) : java.util.Optional.empty())
                     .orElseGet(CompoundTag::new);
-            RegionDialog.handleAction(player, id.getPath(), tag);
+            if ("lhtrk_coop".equals(ns)) {
+                CoopDialog.handleAction(player, id.getPath(), tag);
+            } else {
+                RegionDialog.handleAction(player, id.getPath(), tag);
+            }
             ci.cancel();
         }
     }

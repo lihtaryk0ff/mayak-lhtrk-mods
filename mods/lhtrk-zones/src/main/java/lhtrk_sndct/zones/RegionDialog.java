@@ -135,16 +135,6 @@ public final class RegionDialog {
         char cardRegDescR()  { return (char) (glyphBase + 27); }
     }
 
-    private static final ThemeSpec THEME_LIGHT = new ThemeSpec(
-            "light", '\uE180', true,
-            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x1F8A4C, 0x2B231D,
-            202, 191, FONT_HEADER_SANS
-    );
-    private static final ThemeSpec THEME_DARK = new ThemeSpec(
-            "dark", '\uE1A0', false,
-            0xE6E9EF, 0x9AA1AE, 0x6E7685, 0x4ADE80, 0xE6E9EF,
-            202, 191, FONT_HEADER_SANS
-    );
     private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
             "mayak_light", '\uE220', true,
             0x181A1F, 0x555B66, 0x7A8290, 0x15803D, 0x181A1F,
@@ -154,11 +144,6 @@ public final class RegionDialog {
             "mono_dark", '\uE260', false,
             0xEAECEF, 0xA0A6B2, 0x6E7582, 0x4ADE80, 0xEAECEF,
             202, 191, FONT_HEADER_SANS
-    );
-    private static final ThemeSpec THEME_MIDNIGHT = new ThemeSpec(
-            "midnight", '\uE1E0', false,
-            0xE2F1FA, 0x8AB4CC, 0x567B94, 0x00F5D4, 0xE2F1FA,
-            206, 190, FONT_HEADER_SANS
     );
     private static final ThemeSpec THEME_BOOK = new ThemeSpec(
             "book", '\uE1C0', true,
@@ -183,6 +168,7 @@ public final class RegionDialog {
 
     private static final Map<UUID, WizardDraft> DRAFTS = new ConcurrentHashMap<>();
     private static final Map<UUID, RegionGrid.GridCell> MAP_CURSORS = new ConcurrentHashMap<>();
+    private static final Map<UUID, Boolean> EXPAND_MODE = new ConcurrentHashMap<>();
 
     private RegionDialog() {
     }
@@ -190,6 +176,7 @@ public final class RegionDialog {
     // ==================== PUBLIC ENTRY POINTS ====================
 
     public static void openMain(ServerPlayer viewer) {
+        EXPAND_MODE.remove(viewer.getUUID());
         openMain(viewer, null, false);
     }
 
@@ -199,7 +186,18 @@ public final class RegionDialog {
     public static boolean openTourScreen(ServerPlayer viewer, String screen) {
         if (screen == null) return false;
         switch (screen.toLowerCase(Locale.ROOT)) {
-            case "main" -> openMain(viewer, null, false);
+            case "main" -> {
+                EXPAND_MODE.remove(viewer.getUUID());
+                openMain(viewer, null, false);
+            }
+            case "main_empty" -> {
+                EXPAND_MODE.remove(viewer.getUUID());
+                openNoRegionMain(viewer, null, false);
+            }
+            case "expand" -> {
+                EXPAND_MODE.put(viewer.getUUID(), true);
+                openMain(viewer, null, false);
+            }
             case "step1" -> openCreateStep1(viewer, null);
             case "step2" -> {
                 WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
@@ -209,10 +207,10 @@ public final class RegionDialog {
             case "step3" -> {
                 WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
                 if (d.name == null || d.name.isBlank()) d.name = "Тестовий Регіон";
-                openCreateStep3(viewer, null);
+                openCreateStep3(viewer, 0, null);
             }
-            case "cell_map" -> openCellMap(viewer, null, false);
             case "settings" -> openSettings(viewer, null, false);
+            case "purpose_picker" -> openPurposePicker(viewer, 0, null);
             case "members" -> openMembers(viewer, null, false);
             case "delete_confirm" -> openDeleteConfirm(viewer);
             default -> {
@@ -239,14 +237,28 @@ public final class RegionDialog {
         switch (path) {
             case "main" -> {
                 MAP_CURSORS.remove(viewer.getUUID());
+                EXPAND_MODE.remove(viewer.getUUID());
                 openMain(viewer, null, false);
             }
-            case "cell_map" -> openCellMap(viewer, null, false);
+            case "expand_toggle" -> {
+                boolean nowOn = !Boolean.TRUE.equals(EXPAND_MODE.get(viewer.getUUID()));
+                EXPAND_MODE.put(viewer.getUUID(), nowOn);
+                if (!nowOn) MAP_CURSORS.remove(viewer.getUUID());
+                openMain(viewer, null, false);
+            }
+            case "restore_expired" -> {
+                String err = LhtrkZonesMod.restoreExpiredZone(viewer);
+                openMain(viewer, err != null ? err : "✦ Регіон відновлено на попередньому місці!", err != null);
+            }
+            case "cell_map" -> {
+                EXPAND_MODE.put(viewer.getUUID(), true);
+                openMain(viewer, null, false);
+            }
             case "cursor_move" -> {
                 LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
                 List<RegionGrid.GridCell> slots = getValidClaimableSlots(zone);
                 if (slots.isEmpty()) {
-                    openCellMap(viewer, "Немає доступних вільних слотів для розширення.", true);
+                    openMain(viewer, "Немає доступних вільних слотів для розширення.", true);
                     return;
                 }
                 RegionGrid.GridCell cur = resolveCursor(viewer, zone);
@@ -255,34 +267,36 @@ public final class RegionDialog {
                 RegionGrid.GridCell next = findSlotInDirection(cur, slots, dx, dz);
                 if (next != null) {
                     MAP_CURSORS.put(viewer.getUUID(), next);
-                    openCellMap(viewer, null, false);
-                } else {
-                    openCellMap(viewer, null, false);
                 }
+                EXPAND_MODE.put(viewer.getUUID(), true);
+                openMain(viewer, null, false);
             }
-            case "preview" -> {
-                LhtrkZonesMod.startRegionPreview(viewer, 20);
-                openMain(viewer, "✦ Межі регіону та доступні сірі клітинки підсвічено на 20 сек!", false);
+            case "preview", "preview_15s" -> {
+                LhtrkZonesMod.startRegionPreview(viewer, 15);
+                openSettings(viewer, "✦ Межі регіону підсвічено на 15 сек!", false);
+            }
+            case "preview_perm_toggle" -> {
+                boolean on = LhtrkZonesMod.toggleOwnBorderPermanent(viewer);
+                openSettings(viewer, on ? "✦ Постійні променеві межі УВІМКНЕНО!" : "◇ Постійні межі вимкнено.", false);
             }
             case "preview_map" -> {
-                LhtrkZonesMod.startRegionPreview(viewer, 20);
-                openCellMap(viewer, "✦ 3D-межі та сірі клітинки розширення підсвічено на 20 сек!", false);
+                LhtrkZonesMod.startRegionPreview(viewer, 15);
+                openMain(viewer, "✦ Межі регіону підсвічено на 15 сек!", false);
             }
             case "claim_cell" -> {
                 LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
                 RegionGrid.GridCell target = resolveCursor(viewer, zone);
                 if (target == null) {
-                    openCellMap(viewer, "Немає доступних вільних слотів для захоплення.", true);
+                    openMain(viewer, "Немає доступних вільних слотів для захоплення.", true);
                     return;
                 }
                 String err = LhtrkZonesMod.claimCellAt(viewer, target);
                 if (err != null) {
-                    openCellMap(viewer, err, true);
+                    openMain(viewer, err, true);
                 } else {
                     LhtrkZonesMod.ZoneEntry updated = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
                     List<RegionGrid.GridCell> nextSlots = getValidClaimableSlots(updated);
                     if (!nextSlots.isEmpty()) {
-                        // Pick the nearest new valid slot to the just-claimed cell
                         RegionGrid.GridCell nearest = nextSlots.get(0);
                         int bestD = Integer.MAX_VALUE;
                         for (RegionGrid.GridCell s : nextSlots) {
@@ -293,16 +307,17 @@ public final class RegionDialog {
                     } else {
                         MAP_CURSORS.remove(viewer.getUUID());
                     }
-                    openCellMap(viewer, "✦ Клітинку [" + target.gx + ", " + target.gz + "] додано до регіону!", false);
+                    EXPAND_MODE.put(viewer.getUUID(), true);
+                    openMain(viewer, "✦ Клітинку [" + target.gx + ", " + target.gz + "] додано!", false);
                 }
             }
             case "unclaim_cell" -> {
                 String err = LhtrkZonesMod.unclaimCellAtPlayer(viewer);
                 if (err != null) {
-                    openCellMap(viewer, err, true);
+                    openMain(viewer, err, true);
                 } else {
                     MAP_CURSORS.remove(viewer.getUUID());
-                    openCellMap(viewer, "◇ Поточну клітинку прибрано з регіону.", false);
+                    openMain(viewer, "◇ Поточну клітинку прибрано з регіону.", false);
                 }
             }
             case "create_step1" -> {
@@ -332,8 +347,8 @@ public final class RegionDialog {
                 d.editingExisting = true;
                 d.name = z.name != null ? z.name : "";
                 if (z.styles != null && !z.styles.isEmpty()) {
-                    d.selectedStyles.addAll(z.styles);
-                } else if (z.style != null) {
+                    for (String s : z.styles) if (d.selectedStyles.size() < 2) d.selectedStyles.add(s);
+                } else if (z.style != null && !ZoneStyle.OTHER.id.equals(z.style)) {
                     d.selectedStyles.add(z.style);
                 }
                 d.customStyleName = z.customStyleName != null ? z.customStyleName : "";
@@ -348,10 +363,10 @@ public final class RegionDialog {
                 if (!sid.isBlank()) {
                     if (d.selectedStyles.contains(sid)) {
                         d.selectedStyles.remove(sid);
-                    } else if (d.selectedStyles.size() < 3) {
+                    } else if (d.selectedStyles.size() < 2) {
                         d.selectedStyles.add(sid);
                     } else {
-                        openStylePicker(viewer, "Можна скомбінувати максимум 3 стилі одночасно.");
+                        openStylePicker(viewer, "Можна обрати максимум 2 стилі зі списку.");
                         return;
                     }
                 }
@@ -360,22 +375,31 @@ public final class RegionDialog {
             case "create_step2_next" -> {
                 WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
                 captureCustomStyleInputs(d, tag);
-                if (d.selectedStyles.isEmpty() && d.customStyleName.isBlank()) {
-                    openStylePicker(viewer, "Обери хоча б 1 базовий стиль або впиши власний унікальний стиль.");
+                if (d.selectedStyles.isEmpty() && d.customStyleName.trim().length() < 2) {
+                    openStylePicker(viewer, "Обери 1–2 стилі або обов'язково впиши назву свого стилю (мін. 2 симв.).");
                     return;
                 }
-                openCreateStep3(viewer, null);
+                if (d.customStyleDesc.trim().length() < 4) {
+                    openStylePicker(viewer, "Коротко опиши, про що цей район (хоча б у кількох словах).");
+                    return;
+                }
+                openCreateStep3(viewer, 0, null);
             }
+            case "create_step3_page" -> openCreateStep3(viewer, tag.getIntOr("page", 0), null);
             case "save_style" -> {
                 WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
                 captureCustomStyleInputs(d, tag);
-                if (d.selectedStyles.isEmpty() && d.customStyleName.isBlank()) {
-                    openStylePicker(viewer, "Обери хоча б 1 базовий стиль або впиши власний унікальний стиль.");
+                if (d.selectedStyles.isEmpty() && d.customStyleName.trim().length() < 2) {
+                    openStylePicker(viewer, "Обери 1–2 стилі або обов'язково впиши назву свого стилю.");
+                    return;
+                }
+                if (d.customStyleDesc.trim().length() < 4) {
+                    openStylePicker(viewer, "Коротко опиши, про що цей район (хоча б у кількох словах).");
                     return;
                 }
                 String err = LhtrkZonesMod.updateRegionStyleAndDesc(viewer, d.selectedStyles, d.customStyleName, d.customStyleDesc);
                 DRAFTS.remove(viewer.getUUID());
-                openMain(viewer, err != null ? err : "✦ Стиль регіону оновлено!", err != null);
+                openSettings(viewer, err != null ? err : "✦ Стиль та опис регіону оновлено!", err != null);
             }
             case "create_finish" -> {
                 WizardDraft d = DRAFTS.get(viewer.getUUID());
@@ -383,14 +407,16 @@ public final class RegionDialog {
                     openCreateStep1(viewer, "Сесія створення скинулась — введи назву регіону ще раз.");
                     return;
                 }
-                String baseType = tag.getStringOr("base_type", "open");
+                String purpose = tag.getStringOr("purpose", "Власна база");
+                String baseType = "Власна база".equalsIgnoreCase(purpose) ? "private" : "open";
                 String err = LhtrkZonesMod.createGridRegion(
-                        viewer, d.name, d.selectedStyles, d.customStyleName, d.customStyleDesc, baseType);
+                        viewer, d.name, d.selectedStyles, d.customStyleName, d.customStyleDesc, baseType, purpose);
                 if (err != null) {
-                    openCreateStep3(viewer, err);
+                    openCreateStep3(viewer, 0, err);
                 } else {
                     DRAFTS.remove(viewer.getUUID());
-                    openMain(viewer, "✦ Регіон створено! Захоплюй сусідні клітинки 32×32 через «Карта і клітинки».", false);
+                    EXPAND_MODE.remove(viewer.getUUID());
+                    openMain(viewer, "✦ Регіон створено! Натисни «Розширити», щоб захопити сусідні клітинки.", false);
                 }
             }
             case "settings" -> openSettings(viewer, null, false);
@@ -404,24 +430,11 @@ public final class RegionDialog {
                 String err = LhtrkZonesMod.updateRegionSettings(viewer, null, bt, null);
                 openSettings(viewer, err != null ? err : "✦ Тип доступу оновлено!", err != null);
             }
-            case "settings_purpose_cycle" -> {
-                LhtrkZonesMod.ZoneEntry z = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
-                if (z == null) {
-                    openMain(viewer, "У тебе немає регіону.", true);
-                    return;
-                }
-                List<String> purposes = LhtrkZonesMod.getConfiguredPurposes();
-                String next = "";
-                if (!purposes.isEmpty()) {
-                    int idx = (z.purpose == null || z.purpose.isBlank()) ? -1 : purposes.indexOf(z.purpose);
-                    if (idx + 1 < purposes.size()) {
-                        next = purposes.get(idx + 1);
-                    } else {
-                        next = "clear";
-                    }
-                }
-                String err = LhtrkZonesMod.updateRegionSettings(viewer, null, null, next);
-                openSettings(viewer, err != null ? err : "✦ Призначення оновлено!", err != null);
+            case "purpose_picker" -> openPurposePicker(viewer, tag.getIntOr("page", 0), null);
+            case "settings_purpose_set" -> {
+                String p = tag.getStringOr("purpose", "");
+                String err = LhtrkZonesMod.updateRegionSettings(viewer, null, null, p);
+                openSettings(viewer, err != null ? err : "✦ Призначення оновлено: " + p, err != null);
             }
             case "members" -> openMembers(viewer, null, false);
             case "member_add" -> {
@@ -463,92 +476,109 @@ public final class RegionDialog {
     // ==================== SCREENS ====================
 
     private static void openMain(ServerPlayer viewer, String notice, boolean isError) {
-        ViewerStyle vs = loadViewerStyle(viewer);
-        ThemeSpec theme = vs.theme();
         LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
-
-        List<MutableComponent> lines = new ArrayList<>();
-        // Tiles 1 & 2: Top 2-column Map (228x146) + Legend (144x146)
-        addMapAndLegendTiles(lines, viewer, zone, theme, vs);
-        lines.add(blankGridLine());
-
-        // Tile 3: Status bar under the Map + Bottom full-width Description / Micro-Guide card (380x92)
-        List<MutableComponent> descLines = new ArrayList<>();
         if (zone == null) {
-            RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
-            String statusText;
-            boolean canCreateHere = false;
-            if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
-                statusText = "✖ Ти не у світі Маяк — створення регіону доступне лише на Маяку.";
-            } else if (LhtrkZonesMod.isCellSpawnProtected(cur)) {
-                statusText = "✖ Охоронна зона спавну Маяка — відійди далі від спавну.";
-            } else {
-                LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
-                LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, null) : null;
-                if (occ != null) {
-                    statusText = "✖ Клітинка зайнята регіоном «" + trimText(occ.name, 28) + "».";
-                } else if (nearBuf != null) {
-                    statusText = "✖ Буфер «" + trimText(nearBuf.name, 26) + "» (потрібен проміжок 1 клітинка).";
-                } else {
-                    statusText = "✔ Вільна клітинка [" + cur.gx + ", " + cur.gz + "] — можна створити регіон тут!";
-                    canCreateHere = true;
-                }
-            }
-            int statusCol;
-            if ("book".equals(theme.id())) {
-                statusCol = canCreateHere ? 0x6EE7B7 : 0xFCA5A5;
-            } else {
-                statusCol = canCreateHere ? theme.onlineColor() : errorCol(theme);
-            }
-            lines.add(statusBarLine(plain(statusText, statusCol), theme));
-            lines.add(blankGridLine());
-
-            descLines.add(cardLine(iconPrefix(ICON_REGION)
-                    .append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
-            descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
-            descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
-            descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.primaryText())));
-            descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку", theme.primaryText())));
-            descLines.add(cardLine(plain("  (по 1 чанку з кожного боку).", theme.primaryText())));
-            if (notice != null && !notice.isBlank()) {
-                descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
-            } else {
-                descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай регіони на онлайн-мапі.", theme.primaryText())));
-            }
-            appendDescCardLines(lines, theme, descLines);
-
-            List<ActionButton> actions = List.of(
-                    styledBtn189(theme, ICON_STAR, "Створити регіон", theme.onlineColor(), "create_step1", new CompoundTag()),
-                    styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
-                            LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"),
-                    styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag()),
-                    styledCloseBtn189(theme)
-            );
-            MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіони Маяка", theme, vs.accentRgb(), vs.boldHeaders()));
-            showDialog(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2);
+            openNoRegionMain(viewer, notice, isError);
             return;
         }
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        boolean expand = Boolean.TRUE.equals(EXPAND_MODE.get(viewer.getUUID()));
+        RegionGrid.GridCell cursor = expand ? resolveCursor(viewer, zone) : null;
+        RegionGrid.GridCell playerCell = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        RegionGrid.GridCell mapCenter = regionCentroid(zone, playerCell);
+        if (cursor != null && (Math.abs(cursor.gx - mapCenter.gx) > 6 || Math.abs(cursor.gz - mapCenter.gz) > 6)) {
+            mapCenter = cursor;
+        }
+
+        List<MutableComponent> lines = new ArrayList<>();
+        // Tiles 1 & 2: Top 2-column 15x15 Map + Legend (with cursor when in inline expand mode)
+        addMapAndLegendTiles(lines, viewer, zone, cursor, mapCenter, theme, vs);
+        lines.add(blankGridLine());
 
         int level = zone.resolvedLevel();
         int cellCount = zone.hasCells() ? zone.cells.size() : 1;
         int maxCells = LhtrkZonesMod.maxCellsForLevel(level);
+        int availCount = getValidClaimableSlots(zone).size();
         ZoneStyle primaryStyle = ZoneStyle.fromId(zone.style);
         int styleCol = theme.lightBg() ? clampForLightBg(primaryStyle.colorRgb) : primaryStyle.colorRgb;
         int memberCount = zone.members != null ? zone.members.size() : 0;
 
+        if (expand) {
+            boolean canClaim = false;
+            String cellInfo;
+            boolean okStatus = false;
+            if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+                cellInfo = "✖ Ти не у світі Маяк — розширення доступне лише на Маяку.";
+            } else if (cellCount >= maxCells) {
+                cellInfo = "✦ Ліміт клітинок (" + cellCount + "/" + maxCells + ") для Рівня " + level + ".";
+                okStatus = true;
+            } else if (cursor != null) {
+                cellInfo = "✔ Слот [" + cursor.gx + ", " + cursor.gz + "] (вільних: " + availCount + ") — натисни «Захопити»!";
+                canClaim = true;
+                okStatus = true;
+            } else {
+                cellInfo = "✖ Поруч немає вільних слотів (сусіди або спавн).";
+            }
+            int statusCol = "book".equals(theme.id())
+                    ? (okStatus ? 0x6EE7B7 : 0xFCA5A5)
+                    : (okStatus ? theme.onlineColor() : errorCol(theme));
+            lines.add(statusBarLine(plain(cellInfo, statusCol), theme));
+            lines.add(blankGridLine());
+
+            List<MutableComponent> descLines = new ArrayList<>();
+            descLines.add(cardLine(iconPrefix(ICON_REGION)
+                    .append(plaqueHeaderText(" Розширення «" + trimText(zone.name, 22) + "»", theme, vs.accentRgb(), vs.boldHeaders()))
+                    .append(plain("  (" + cellCount + "/" + maxCells + ")", plaqueColor(theme, theme.secondaryText())))));
+            descLines.add(cardLine(plain("Обирай сусідній вільний слот стрілками прямо на цій мапі.", theme.primaryText())));
+            if (notice != null && !notice.isBlank()) {
+                descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+            } else {
+                descLines.add(cardLine(plain("Натисни «Готово», щоб повернутись до компактного меню.", theme.mutedText())));
+            }
+            appendGuideCardLines(lines, theme, descLines);
+
+            CompoundTag mN = new CompoundTag(); mN.putInt("dx", 0);  mN.putInt("dz", -1);
+            CompoundTag mS = new CompoundTag(); mS.putInt("dx", 0);  mS.putInt("dz", 1);
+            CompoundTag mW = new CompoundTag(); mW.putInt("dx", -1); mW.putInt("dz", 0);
+            CompoundTag mE = new CompoundTag(); mE.putInt("dx", 1);  mE.putInt("dz", 0);
+
+            List<ActionButton> actions = new ArrayList<>();
+            if (availCount > 0) {
+                actions.add(styledBtn189(theme, null, "▲ Вверх (ПН)", theme.btnTextPrimary(), "cursor_move", mN));
+                actions.add(styledBtn189(theme, null, "▼ Вниз (ПД)", theme.btnTextPrimary(), "cursor_move", mS));
+                actions.add(styledBtn189(theme, null, "◀ Вліво (ЗХ)", theme.btnTextPrimary(), "cursor_move", mW));
+                actions.add(styledBtn189(theme, null, "▶ Вправо (СХ)", theme.btnTextPrimary(), "cursor_move", mE));
+            }
+            if (canClaim) {
+                actions.add(styledBtn189(theme, ICON_STAR, "Захопити [" + cursor.gx + ", " + cursor.gz + "]", theme.onlineColor(), "claim_cell", new CompoundTag()));
+            }
+            if (zone.cells != null && zone.cells.size() > 1) {
+                actions.add(styledBtn189(theme, ICON_TRASH, "Прибрати поточну клітинку", errorCol(theme), "unclaim_cell", new CompoundTag()));
+            }
+            actions.add(styledBtn189(theme, ICON_BACK, "Готово", theme.onlineColor(), "expand_toggle", new CompoundTag()));
+
+            MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіон • " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()));
+            showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2, styledCloseBtn189(theme));
+            return;
+        }
+
+        // Minimalist owned-region hub: clean status bar + info card + only essential buttons!
+        String purposePart = (zone.purpose != null && !zone.purpose.isBlank()) ? zone.purpose : "Не задано";
+        String expiryPart = (!zone.permanent && zone.expiresAtMs > 0)
+                ? ("  •  до " + DATE_SHORT.format(Instant.ofEpochMilli(zone.expiresAtMs))) : "  •  Постійний";
+        lines.add(statusBarLine(plain("★ Рівень " + level + "  •  " + cellCount + "/" + maxCells + " кліт. 32×32" + expiryPart, theme.onlineColor()), theme));
+        lines.add(blankGridLine());
+
+        List<MutableComponent> descLines = new ArrayList<>();
         descLines.add(cardLine(iconPrefix(ICON_REGION)
                 .append(plaqueHeaderText(" " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()))
-                .append(plain("  •  " + cellCount + "/" + maxCells + " кліт. 32×32", plaqueColor(theme, theme.secondaryText())))));
+                .append(plain("  •  " + accessLabel(zone.resolvedBaseType()), plaqueColor(theme, theme.secondaryText())))));
         descLines.add(cardLine(plain("Стиль: ", theme.mutedText())
                 .append(plain(trimText(zone.displayStyleLabel(), 48), styleCol))));
-
-        String accessLabel = accessLabel(zone.resolvedBaseType());
-        String purposeSuffix = (zone.purpose != null && !zone.purpose.isBlank()) ? (" • " + zone.purpose) : "";
-        String expiryPart = (!zone.permanent && zone.expiresAtMs > 0)
-                ? (" • до " + DATE_SHORT.format(Instant.ofEpochMilli(zone.expiresAtMs))) : "";
-        descLines.add(cardLine(plain("Статус: ", theme.mutedText())
-                .append(plain(accessLabel, theme.primaryText()))
-                .append(plain(purposeSuffix + "  •  Учасники: " + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + expiryPart, theme.secondaryText()))));
+        descLines.add(cardLine(plain("Призначення: ", theme.mutedText())
+                .append(plain(purposePart, theme.primaryText()))
+                .append(plain("  •  Учасники: " + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone(), theme.secondaryText()))));
 
         if (notice != null && !notice.isBlank()) {
             descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
@@ -556,25 +586,82 @@ public final class RegionDialog {
             descLines.add(cardLine(plain("Опис: ", theme.mutedText())
                     .append(plain(trimText(zone.customStyleDescription, 52), theme.secondaryText()))));
         } else {
-            descLines.add(cardLine(plain("Відкрий «Карта і клітинки», щоб захопити сусідній вільний слот 32×32.", theme.mutedText())));
+            descLines.add(cardLine(plain("Натисни «Розширити», щоб додати сусідній слот прямо на мапі.", theme.mutedText())));
         }
         appendGuideCardLines(lines, theme, descLines);
 
         List<ActionButton> actions = new ArrayList<>();
-        actions.add(styledBtn189(theme, ICON_REGION, "Карта і клітинки (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "cell_map", new CompoundTag()));
-        actions.add(styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
-                LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"));
-        actions.add(styledBtn189(theme, ICON_STAR, "Підсвітити межі (20с)", theme.btnTextPrimary(), "preview", new CompoundTag()));
-        actions.add(styledBtn189(theme, ICON_PEN, "Стиль та опис", theme.btnTextPrimary(), "edit_style", new CompoundTag()));
         actions.add(styledBtn189(theme, ICON_GEAR, "Налаштування", theme.btnTextPrimary(), "settings", new CompoundTag()));
         actions.add(styledBtn189(theme, ICON_FRIENDS, "Учасники (" + memberCount + "/" + LhtrkZonesMod.getMaxMembersPerZone() + ")", theme.btnTextPrimary(), "members", new CompoundTag()));
-        if (!zone.permanent) {
-            actions.add(styledBtn189(theme, ICON_REFRESH, "Продовжити термін", theme.btnTextPrimary(), "renew", new CompoundTag()));
-        }
-        actions.add(styledBtn189(theme, ICON_TRASH, "Видалити регіон", errorCol(theme), "delete_confirm", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_STAR, "Розширити (" + cellCount + "/" + maxCells + ")", theme.onlineColor(), "expand_toggle", new CompoundTag()));
+        actions.add(styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
+                LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"));
 
         MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіон • " + zone.name, theme, vs.accentRgb(), vs.boldHeaders()));
         showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2, styledCloseBtn189(theme));
+    }
+
+    private static void openNoRegionMain(ServerPlayer viewer, String notice, boolean isError) {
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        LhtrkZonesMod.ZoneEntry expired = LhtrkZonesMod.findExpiredByOwner(viewer.getUUID());
+
+        List<MutableComponent> lines = new ArrayList<>();
+        addMapAndLegendTiles(lines, viewer, null, theme, vs);
+        lines.add(blankGridLine());
+
+        RegionGrid.GridCell cur = RegionGrid.cellAtBlock(viewer.getBlockX(), viewer.getBlockZ());
+        String statusText;
+        boolean canCreateHere = false;
+        if (!viewer.level().dimension().equals(LhtrkAccessMod.MAYAK_DIM)) {
+            statusText = "✖ Ти не у світі Маяк — створення регіону доступне лише на Маяку.";
+        } else if (LhtrkZonesMod.isCellSpawnProtected(cur)) {
+            statusText = "✖ Охоронна зона спавну Маяка — відійди далі від спавну.";
+        } else {
+            LhtrkZonesMod.ZoneEntry occ = LhtrkZonesMod.findZoneAtCell(cur);
+            LhtrkZonesMod.ZoneEntry nearBuf = (occ == null) ? LhtrkZonesMod.findConflictingOtherRegion(cur, null) : null;
+            if (occ != null) {
+                statusText = "✖ Клітинка зайнята регіоном «" + trimText(occ.name, 28) + "».";
+            } else if (nearBuf != null) {
+                statusText = "✖ Буфер «" + trimText(nearBuf.name, 26) + "» (потрібен проміжок 1 клітинка).";
+            } else {
+                statusText = "✔ Вільна клітинка [" + cur.gx + ", " + cur.gz + "] — можна створити регіон тут!";
+                canCreateHere = true;
+            }
+        }
+        int statusCol = "book".equals(theme.id())
+                ? (canCreateHere ? 0x6EE7B7 : 0xFCA5A5)
+                : (canCreateHere ? theme.onlineColor() : errorCol(theme));
+        lines.add(statusBarLine(plain(statusText, statusCol), theme));
+        lines.add(blankGridLine());
+
+        List<MutableComponent> descLines = new ArrayList<>();
+        descLines.add(cardLine(iconPrefix(ICON_REGION)
+                .append(plaqueHeaderText(" Як створити регіон", theme, vs.accentRgb(), vs.boldHeaders()))));
+        descLines.add(cardLine(plain("• Стань на вільну клітинку 32×32 (2×2 чанки)", theme.primaryText())));
+        descLines.add(cardLine(plain("  і натисни «Створити регіон».", theme.primaryText())));
+        descLines.add(cardLine(plain("• Розширюй територію по сторонах у будь-якій формі.", theme.primaryText())));
+        descLines.add(cardLine(plain("• Між різними регіонами діє буфер в 1 клітинку", theme.primaryText())));
+        descLines.add(cardLine(plain("  (по 1 чанку з кожного боку).", theme.primaryText())));
+        if (notice != null && !notice.isBlank()) {
+            descLines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
+        } else {
+            descLines.add(cardLine(plain("• Додавай до 5 учасників і переглядай регіони на онлайн-мапі.", theme.primaryText())));
+        }
+        appendDescCardLines(lines, theme, descLines);
+
+        List<ActionButton> actions = new ArrayList<>();
+        actions.add(styledBtn189(theme, ICON_STAR, "Створити регіон", theme.onlineColor(), "create_step1", new CompoundTag()));
+        if (expired != null) {
+            actions.add(styledBtn189(theme, ICON_REFRESH, "Відновити: " + trimText(expired.name, 12), theme.onlineColor(), "restore_expired", new CompoundTag()));
+        }
+        actions.add(styledUrlBtn189(theme, ICON_NEXT, "Онлайн-мапа", theme.lightBg() ? 0x0E7490 : 0x38BDF8,
+                LhtrkZonesMod.getWebMapUrl(), "Відкрити інтерактивну онлайн-мапу Маяка (BlueMap) у браузері"));
+        actions.add(styledBtn189(theme, ICON_REFRESH, "Оновити карту", theme.btnTextPrimary(), "main", new CompoundTag()));
+        actions.add(styledCloseBtn189(theme));
+
+        MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Регіони Маяка", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialog(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 2);
     }
 
     private static void openCreateStep1(ServerPlayer viewer, String errorMsg) {
@@ -634,15 +721,16 @@ public final class RegionDialog {
 
         List<MutableComponent> lines = new ArrayList<>();
         String stepTitle = d.editingExisting
-                ? "Редагування стилю регіону"
-                : ("Крок 2 з 3  •  Архітектурний стиль («" + d.name + "»)");
+                ? "Редагування стилю та опису"
+                : ("Крок 2 з 3  •  Стиль району («" + d.name + "»)");
         lines.add(cardLine(headerText(stepTitle, theme, vs.accentRgb(), vs.boldHeaders())));
-        lines.add(cardLine(plain("Обери 1–3 стилі з 10 базових (комбінація) АБО впиши власний унікальний стиль.", theme.secondaryText())));
+        lines.add(cardLine(plain("Обери до 2 стилів нижче АБО впиши власний (якщо не обрано — власний обов'язковий).", theme.secondaryText())));
+        lines.add(cardLine(plain("Обов'язково коротко опиши, про що район (хоча б у кількох словах).", theme.secondaryText())));
 
         String selectedPreview = d.selectedStyles.isEmpty()
-                ? "нічого не обрано"
+                ? "власний стиль"
                 : String.join(" + ", d.selectedStyles.stream().map(id -> ZoneStyle.fromId(id).displayName).toList());
-        lines.add(cardLine(plain("Обрано (" + d.selectedStyles.size() + "/3): ", theme.mutedText())
+        lines.add(cardLine(plain("Обрано (" + d.selectedStyles.size() + "/2): ", theme.mutedText())
                 .append(plain(selectedPreview, theme.onlineColor()))));
         if (errorMsg != null && !errorMsg.isBlank()) {
             lines.add(cardLine(plain("✖ " + errorMsg, errorCol(theme))));
@@ -651,7 +739,7 @@ public final class RegionDialog {
         List<Input> inputs = List.of(
                 new Input("custom_style_name", new TextInput(
                         380,
-                        headerPlaque(plain("Свій унікальний стиль (необов'язково, до 40 симв.)", plaqueColor(theme, theme.primaryText())), theme),
+                        headerPlaque(plain("Власний стиль (обов'язково, якщо не обрано зі списку)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleName,
                         40,
@@ -659,7 +747,7 @@ public final class RegionDialog {
                 )),
                 new Input("custom_style_desc", new TextInput(
                         380,
-                        headerPlaque(plain("Опис стилю / концепції (необов'язково, до 200 симв.)", plaqueColor(theme, theme.primaryText())), theme),
+                        headerPlaque(plain("Про що район (обов'язково, коротко, до 200 симв.)", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         d.customStyleDesc,
                         200,
@@ -668,7 +756,7 @@ public final class RegionDialog {
         );
 
         List<ActionButton> actions = new ArrayList<>();
-        for (ZoneStyle st : ZoneStyle.CORE_10) {
+        for (ZoneStyle st : ZoneStyle.CORE_7) {
             boolean picked = d.selectedStyles.contains(st.id);
             CompoundTag p = new CompoundTag();
             p.putString("style_id", st.id);
@@ -680,64 +768,100 @@ public final class RegionDialog {
         if (d.editingExisting) {
             actions.add(styledBtn189(theme, ICON_SAVE, "Зберегти стиль", theme.onlineColor(), "save_style", new CompoundTag()));
         } else {
-            actions.add(styledBtn189(theme, ICON_NEXT, "Далі: тип доступу", theme.onlineColor(), "create_step2_next", new CompoundTag()));
+            actions.add(styledBtn189(theme, ICON_NEXT, "Далі: призначення", theme.onlineColor(), "create_step2_next", new CompoundTag()));
         }
 
         ActionButton back = styledBtn189(theme, ICON_BACK,
-                d.editingExisting ? "Назад до регіону" : "Назад до назви",
+                d.editingExisting ? "Назад до налаштувань" : "Назад до назви",
                 theme.btnTextPrimary(),
-                d.editingExisting ? "main" : "create_step1",
+                d.editingExisting ? "settings" : "create_step1",
                 new CompoundTag());
         String winTitle = d.editingExisting ? " Стиль регіону" : " Створення регіону (2/3)";
         MutableComponent title = iconPrefix(ICON_PEN).append(headerText(winTitle, theme, vs.accentRgb(), vs.boldHeaders()));
         showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
     }
 
-    private static void openCreateStep3(ServerPlayer viewer, String errorMsg) {
+    private static void openCreateStep3(ServerPlayer viewer, int page, String errorMsg) {
         ViewerStyle vs = loadViewerStyle(viewer);
         ThemeSpec theme = vs.theme();
         WizardDraft d = DRAFTS.computeIfAbsent(viewer.getUUID(), k -> new WizardDraft());
+        List<String> purposes = LhtrkZonesMod.getConfiguredPurposes();
+        int perPage = 10;
+        int totalPages = Math.max(1, (purposes.size() + perPage - 1) / perPage);
+        int safePage = Math.max(0, Math.min(totalPages - 1, page));
 
         List<MutableComponent> lines = new ArrayList<>();
-        lines.add(fullWidthCardAnchorLine(theme.cardRpBioL(), theme.cardRpBioR(), theme.rpbioRW()));
-        lines.add(cardLine(headerText("Крок 3 з 3  •  Тип доступу регіону", theme, vs.accentRgb(), vs.boldHeaders())));
-        lines.add(blankGridLine());
-        lines.add(cardLine(plain("Назва: ", theme.mutedText()).append(plain(d.name, theme.primaryText()))));
-
-        List<String> styleParts = new ArrayList<>();
-        for (String sid : d.selectedStyles) styleParts.add(ZoneStyle.fromId(sid).displayName);
-        if (!d.customStyleName.isBlank()) styleParts.add(d.customStyleName);
-        lines.add(cardLine(plain("Стиль: ", theme.mutedText()).append(plain(String.join(" + ", styleParts), theme.onlineColor()))));
-        if (!d.customStyleDesc.isBlank()) {
-            lines.add(cardLine(plain("Опис: ", theme.mutedText()).append(plain(trimText(d.customStyleDesc, 50), theme.secondaryText()))));
-        }
-
-        lines.add(blankGridLine());
-        lines.add(cardLine(plain("Обери формат свого регіону:", theme.primaryText())));
-        lines.add(cardLine(plain("• Відкритий регіон — інші гравці можуть селитися поруч.", theme.secondaryText())));
-        lines.add(cardLine(plain("• Закритий регіон — вхід і забудова за запрошенням.", theme.secondaryText())));
-        lines.add(cardLine(plain("• Особиста база — приватна територія для тебе/команди.", theme.secondaryText())));
+        lines.add(cardLine(headerText("Крок 3 з 3  •  Призначення («" + d.name + "»)", theme, vs.accentRgb(), vs.boldHeaders())));
+        lines.add(cardLine(plain("Обери призначення свого району (стор. " + (safePage + 1) + "/" + totalPages + "):", theme.secondaryText())));
         if (errorMsg != null && !errorMsg.isBlank()) {
-            lines.add(blankGridLine());
             lines.add(cardLine(plain("✖ " + trimText(errorMsg, 56), errorCol(theme))));
         }
-        padCardLines(lines, 18);
 
-        CompoundTag openTag = new CompoundTag();
-        openTag.putString("base_type", "open");
-        CompoundTag closedTag = new CompoundTag();
-        closedTag.putString("base_type", "closed");
-        CompoundTag privTag = new CompoundTag();
-        privTag.putString("base_type", "private");
+        List<ActionButton> actions = new ArrayList<>();
+        int start = safePage * perPage;
+        int end = Math.min(purposes.size(), start + perPage);
+        for (int i = start; i < end; i++) {
+            String p = purposes.get(i);
+            CompoundTag pt = new CompoundTag();
+            pt.putString("purpose", p);
+            actions.add(styledBtn189(theme, null, p, theme.btnTextPrimary(), "create_finish", pt));
+        }
+        if (safePage > 0) {
+            CompoundTag prev = new CompoundTag(); prev.putInt("page", safePage - 1);
+            actions.add(styledBtn189(theme, ICON_BACK, "Попередні (" + safePage + "/" + totalPages + ")", theme.onlineColor(), "create_step3_page", prev));
+        }
+        if (safePage + 1 < totalPages) {
+            CompoundTag next = new CompoundTag(); next.putInt("page", safePage + 1);
+            actions.add(styledBtn189(theme, ICON_NEXT, "Наступні (" + (safePage + 2) + "/" + totalPages + ")", theme.onlineColor(), "create_step3_page", next));
+        }
 
-        List<ActionButton> actions = List.of(
-                styledBtn189(theme, ICON_STAR, "Відкритий регіон", theme.onlineColor(), "create_finish", openTag),
-                styledBtn189(theme, ICON_REGION, "Закритий регіон", theme.lightBg() ? 0x0369A1 : 0x38BDF8, "create_finish", closedTag),
-                styledBtn189(theme, ICON_GEAR, "Особиста база", theme.btnTextPrimary(), "create_finish", privTag)
-        );
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до стилю", theme.btnTextPrimary(), "create_step2", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_REGION).append(headerText(" Створення регіону (3/3)", theme, vs.accentRgb(), vs.boldHeaders()));
-        showDialogWithFooter(viewer, withOuterWindow(title, theme), bodyFromLines(lines), List.of(), actions, 1, back);
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
+    }
+
+    private static void openPurposePicker(ServerPlayer viewer, int page, String errorMsg) {
+        ViewerStyle vs = loadViewerStyle(viewer);
+        ThemeSpec theme = vs.theme();
+        LhtrkZonesMod.ZoneEntry zone = LhtrkZonesMod.findPrimaryOwnZone(viewer.getUUID());
+        if (zone == null) {
+            openMain(viewer, "У тебе немає власного регіону.", true);
+            return;
+        }
+        List<String> purposes = LhtrkZonesMod.getConfiguredPurposes();
+        int perPage = 10;
+        int totalPages = Math.max(1, (purposes.size() + perPage - 1) / perPage);
+        int safePage = Math.max(0, Math.min(totalPages - 1, page));
+
+        List<MutableComponent> lines = new ArrayList<>();
+        lines.add(cardLine(headerText("Призначення регіону («" + zone.name + "»)", theme, vs.accentRgb(), vs.boldHeaders())));
+        lines.add(cardLine(plain("Поточне: " + (zone.purpose != null && !zone.purpose.isBlank() ? zone.purpose : "не задано") + "  •  Стор. " + (safePage + 1) + "/" + totalPages, theme.secondaryText())));
+        if (errorMsg != null && !errorMsg.isBlank()) {
+            lines.add(cardLine(plain("✖ " + errorMsg, errorCol(theme))));
+        }
+
+        List<ActionButton> actions = new ArrayList<>();
+        int start = safePage * perPage;
+        int end = Math.min(purposes.size(), start + perPage);
+        for (int i = start; i < end; i++) {
+            String p = purposes.get(i);
+            boolean active = p.equalsIgnoreCase(zone.purpose);
+            CompoundTag pt = new CompoundTag();
+            pt.putString("purpose", p);
+            actions.add(styledBtn189(theme, null, (active ? "✔ " : "") + p, active ? theme.onlineColor() : theme.btnTextPrimary(), "settings_purpose_set", pt));
+        }
+        if (safePage > 0) {
+            CompoundTag prev = new CompoundTag(); prev.putInt("page", safePage - 1);
+            actions.add(styledBtn189(theme, ICON_BACK, "Попередні (" + safePage + "/" + totalPages + ")", theme.onlineColor(), "purpose_picker", prev));
+        }
+        if (safePage + 1 < totalPages) {
+            CompoundTag next = new CompoundTag(); next.putInt("page", safePage + 1);
+            actions.add(styledBtn189(theme, ICON_NEXT, "Наступні (" + (safePage + 2) + "/" + totalPages + ")", theme.onlineColor(), "purpose_picker", next));
+        }
+
+        ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до налаштувань", theme.btnTextPrimary(), "settings", new CompoundTag());
+        MutableComponent title = iconPrefix(ICON_GEAR).append(headerText(" Призначення регіону", theme, vs.accentRgb(), vs.boldHeaders()));
+        showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), List.of(), actions, 2, back);
     }
 
     private static RegionGrid.GridCell resolveCursor(ServerPlayer viewer, LhtrkZonesMod.ZoneEntry zone) {
@@ -906,8 +1030,10 @@ public final class RegionDialog {
         lines.add(cardLine(plain("Тип доступу: ", theme.mutedText()).append(plain(accessLabel(zone.resolvedBaseType()), theme.primaryText()))));
         String curPurpose = (zone.purpose != null && !zone.purpose.isBlank()) ? zone.purpose : "не задано";
         lines.add(cardLine(plain("Призначення: ", theme.mutedText()).append(plain(curPurpose, theme.secondaryText()))));
+        boolean permOn = LhtrkZonesMod.isBorderPermanentActive(viewer.getUUID());
+        lines.add(cardLine(plain("Променеві межі: ", theme.mutedText()).append(plain(permOn ? "Постійно УВІМК" : "Вимкнено", permOn ? theme.onlineColor() : theme.secondaryText()))));
         if (notice != null && !notice.isBlank()) {
-            lines.add(cardLine(plain(notice, isError ? errorCol(theme) : theme.onlineColor())));
+            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
 
         List<Input> inputs = List.of(
@@ -926,13 +1052,20 @@ public final class RegionDialog {
         CompoundTag tPriv = new CompoundTag(); tPriv.putString("base_type", "private");
 
         String bt = zone.resolvedBaseType();
-        List<ActionButton> actions = List.of(
-                styledBtn189(theme, ICON_SAVE, "Зберегти назву", theme.onlineColor(), "settings_save_name", new CompoundTag()),
-                styledBtn189(theme, ICON_REFRESH, "Призначення: " + curPurpose, theme.btnTextPrimary(), "settings_purpose_cycle", new CompoundTag()),
-                styledBtn189(theme, null, ("open".equals(bt) ? "✔ " : "") + "Відкритий регіон", "open".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tOpen),
-                styledBtn189(theme, null, ("closed".equals(bt) ? "✔ " : "") + "Закритий регіон", "closed".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tClosed),
-                styledBtn189(theme, null, ("private".equals(bt) ? "✔ " : "") + "Особиста база", "private".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tPriv)
-        );
+        List<ActionButton> actions = new ArrayList<>();
+        actions.add(styledBtn189(theme, ICON_SAVE, "Зберегти назву", theme.onlineColor(), "settings_save_name", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_PEN, "Стиль та опис", theme.btnTextPrimary(), "edit_style", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_REFRESH, "Призначення: " + trimText(curPurpose, 12), theme.btnTextPrimary(), "purpose_picker", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_REGION, "Межі: 15 сек", theme.btnTextPrimary(), "preview_15s", new CompoundTag()));
+        actions.add(styledBtn189(theme, ICON_STAR, permOn ? "✔ Межі: Постійно" : "Межі: Постійно", permOn ? theme.onlineColor() : theme.btnTextPrimary(), "preview_perm_toggle", new CompoundTag()));
+        actions.add(styledBtn189(theme, null, ("open".equals(bt) ? "✔ " : "") + "Відкритий регіон", "open".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tOpen));
+        actions.add(styledBtn189(theme, null, ("closed".equals(bt) ? "✔ " : "") + "Закритий регіон", "closed".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tClosed));
+        actions.add(styledBtn189(theme, null, ("private".equals(bt) ? "✔ " : "") + "Особиста база", "private".equals(bt) ? theme.onlineColor() : theme.btnTextPrimary(), "settings_type", tPriv));
+        if (!zone.permanent) {
+            actions.add(styledBtn189(theme, ICON_REFRESH, "Продовжити термін", theme.onlineColor(), "renew", new CompoundTag()));
+        }
+        actions.add(styledBtn189(theme, ICON_TRASH, "Видалити регіон", errorCol(theme), "delete_confirm", new CompoundTag()));
+
         ActionButton back = styledBtn189(theme, ICON_BACK, "Назад до регіону", theme.btnTextPrimary(), "main", new CompoundTag());
         MutableComponent title = iconPrefix(ICON_GEAR).append(headerText(" Налаштування регіону", theme, vs.accentRgb(), vs.boldHeaders()));
         showDialogWithFooter(viewer, withOuterWindow(title, theme), List.of(guideCardBody(theme, lines)), inputs, actions, 2, back);
@@ -951,20 +1084,33 @@ public final class RegionDialog {
 
         List<MutableComponent> lines = new ArrayList<>();
         lines.add(cardLine(headerText("Учасники регіону (" + members.size() + "/" + maxM + ")", theme, vs.accentRgb(), vs.boldHeaders())));
-        lines.add(cardLine(plain("Учасники регіону отримують рівень регіону після затвердження.", theme.secondaryText())));
+
+        // Owner row with their cooperative
+        String ownerName = zone.ownerName != null ? zone.ownerName : viewer.getName().getString();
+        CoopManager.CoopEntry ownerCoop = LhtrkZonesMod.findCoopByPlayerName(ownerName);
+        lines.add(cardLine(plain("★ " + ownerName, 0xFEE440)
+                .append(plain("  •  " + (ownerCoop != null ? ("Кооп: «" + trimText(ownerCoop.name, 16) + "»") : "Без коопу"), ownerCoop != null ? theme.onlineColor() : theme.mutedText()))));
+
         if (members.isEmpty()) {
-            lines.add(cardLine(plain("Поки що нікого не додано.", theme.mutedText())));
+            lines.add(cardLine(plain("Поки що нікого не запрошено.", theme.mutedText())));
         } else {
-            lines.add(cardLine(plain("Список: ", theme.mutedText()).append(plain(String.join(", ", members), theme.primaryText()))));
+            for (String m : members) {
+                CoopManager.CoopEntry mc = LhtrkZonesMod.findCoopByPlayerName(m);
+                lines.add(cardLine(plain("• " + m, theme.primaryText())
+                        .append(plain("  •  " + (mc != null ? ("Кооп: «" + trimText(mc.name, 16) + "»") : "Без коопу"), mc != null ? theme.onlineColor() : theme.mutedText()))));
+            }
         }
+        // Reserved empty space for future additional info
+        lines.add(blankGridLine());
+        lines.add(blankGridLine());
         if (notice != null && !notice.isBlank()) {
-            lines.add(cardLine(plain(notice, isError ? errorCol(theme) : theme.onlineColor())));
+            lines.add(cardLine(plain(trimText(notice, 58), isError ? errorCol(theme) : theme.onlineColor())));
         }
 
         List<Input> inputs = List.of(
                 new Input("member_name", new TextInput(
                         380,
-                        headerPlaque(plain("Нік гравця для додавання", plaqueColor(theme, theme.primaryText())), theme),
+                        headerPlaque(plain("Нік гравця для запрошення (до " + maxM + ")", plaqueColor(theme, theme.primaryText())), theme),
                         true,
                         "",
                         20,
@@ -973,7 +1119,9 @@ public final class RegionDialog {
         );
 
         List<ActionButton> actions = new ArrayList<>();
-        actions.add(styledBtn189(theme, ICON_ADD_FRIEND, "Додати учасника", theme.onlineColor(), "member_add", new CompoundTag()));
+        if (members.size() < maxM) {
+            actions.add(styledBtn189(theme, ICON_ADD_FRIEND, "Додати учасника", theme.onlineColor(), "member_add", new CompoundTag()));
+        }
         for (String m : members) {
             CompoundTag kickTag = new CompoundTag();
             kickTag.putString("name", m);
@@ -1226,13 +1374,10 @@ public final class RegionDialog {
         } catch (Exception ignored) {
         }
         ThemeSpec spec = switch (themeId) {
-            case "light" -> THEME_LIGHT;
-            case "mayak_light" -> THEME_MAYAK_LIGHT;
-            case "mono_dark" -> THEME_MONO_DARK;
-            case "midnight" -> THEME_MIDNIGHT;
+            case "mayak_light", "light" -> THEME_MAYAK_LIGHT;
             case "book" -> THEME_BOOK;
             case "grimoire" -> THEME_GRIMOIRE;
-            default -> THEME_DARK;
+            default -> THEME_MONO_DARK;
         };
         if (spec.lightBg()) {
             accent = clampForLightBg(accent);

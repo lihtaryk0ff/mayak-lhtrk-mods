@@ -264,13 +264,13 @@ public class LhtrkProfileMod implements ModInitializer {
                     .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("style", StringArgumentType.word())
                             .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
-                                    List.of("dark", "light", "midnight", "book", "grimoire", "темна", "світла", "маяк", "сувій", "гримуар"), builder))
+                                    List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
                             .executes(ctx -> {
                                 ServerPlayer player = ctx.getSource().getPlayerOrException();
                                 String raw = StringArgumentType.getString(ctx, "style").trim().toLowerCase(Locale.ROOT);
                                 String st = normalizeThemeAlias(raw);
                                 if (st == null) {
-                                    ctx.getSource().sendFailure(Component.literal("◇ Доступні теми: темна (dark), світла (light), маяк (midnight), сувій (book), гримуар (grimoire)."));
+                                    ctx.getSource().sendFailure(Component.literal("◇ Доступні теми: темна (mono_dark), світла (mayak_light), сувій (book), аметист (grimoire)."));
                                     return 0;
                                 }
                                 ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
@@ -587,9 +587,8 @@ public class LhtrkProfileMod implements ModInitializer {
 
     private static String normalizeThemeAlias(String raw) {
         return switch (raw) {
-            case "dark", "темна", "графіт" -> "dark";
-            case "light", "світла", "шовк" -> "light";
-            case "midnight", "маяк", "океан", "нічний" -> "midnight";
+            case "mono_dark", "dark", "темна", "графіт" -> "mono_dark";
+            case "mayak_light", "light", "світла", "шовк" -> "mayak_light";
             case "book", "сувій", "книга" -> "book";
             case "grimoire", "гримуар", "аметист" -> "grimoire";
             default -> null;

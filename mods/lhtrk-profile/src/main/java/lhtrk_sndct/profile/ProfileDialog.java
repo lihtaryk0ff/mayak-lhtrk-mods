@@ -308,18 +308,6 @@ public final class ProfileDialog {
         }
     }
 
-    private static final ThemeSpec THEME_LIGHT = new ThemeSpec(
-            "light", '\uE180', true,
-            0x2B231D, 0x6B5D50, 0x8A7A6B, 0x1F8A4C, 0x2B231D,
-            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
-    );
-
-    private static final ThemeSpec THEME_DARK = new ThemeSpec(
-            "dark", '\uE1A0', false,
-            0xE6E9EF, 0x9AA1AE, 0x6E7685, 0x4ADE80, 0xE6E9EF,
-            202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
-    );
-
     private static final ThemeSpec THEME_MAYAK_LIGHT = new ThemeSpec(
             "mayak_light", '\uE220', true,
             0x181A1F, 0x555B66, 0x7A8290, 0x15803D, 0x181A1F,
@@ -330,12 +318,6 @@ public final class ProfileDialog {
             "mono_dark", '\uE260', false,
             0xEAECEF, 0xA0A6B2, 0x6E7582, 0x4ADE80, 0xEAECEF,
             202, 169, 169, 231, 191, 191, FONT_HEADER_SANS, FONT_TITLE_SANS
-    );
-
-    private static final ThemeSpec THEME_MIDNIGHT = new ThemeSpec(
-            "midnight", '\uE1E0', false,
-            0xE2F1FA, 0x8AB4CC, 0x567B94, 0x00F5D4, 0xE2F1FA,
-            206, 168, 168, 230, 190, 190, FONT_HEADER_SANS, FONT_TITLE_SANS
     );
 
     private static final ThemeSpec THEME_BOOK = new ThemeSpec(
@@ -356,11 +338,8 @@ public final class ProfileDialog {
             DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.of("Europe/Kyiv"));
 
     private static final String[][] THEME_OPTIONS = {
-            {"dark",        "Маяк Неон",  ICON_THEME_MAYAK_NIGHT},
             {"mono_dark",   "Темна",      ICON_THEME_MONO_DARK},
             {"mayak_light", "Світла",     ICON_THEME_MAYAK_SILK},
-            {"light",       "Шовк",       ICON_THEME_SILK},
-            {"midnight",    "Ніч",        ICON_THEME_NIGHT},
             {"book",        "РП сувій",   ICON_THEME_SCROLL},
             {"grimoire",    "РП аметист", ICON_THEME_AMETHYST}
     };
@@ -555,15 +534,12 @@ public final class ProfileDialog {
      */
     private static ThemeSpec themeOf(ProfileStorage.ProfileData data) {
         USE_REGULAR_FONT.set(data != null && !data.boldHeaders);
-        if (data == null || data.theme == null) return THEME_DARK;
+        if (data == null || data.theme == null) return THEME_MONO_DARK;
         return switch (data.theme) {
-            case "light" -> THEME_LIGHT;
-            case "mayak_light" -> THEME_MAYAK_LIGHT;
-            case "mono_dark" -> THEME_MONO_DARK;
-            case "midnight" -> THEME_MIDNIGHT;
+            case "mayak_light", "light" -> THEME_MAYAK_LIGHT;
             case "book" -> THEME_BOOK;
             case "grimoire" -> THEME_GRIMOIRE;
-            default -> THEME_DARK;
+            default -> THEME_MONO_DARK;
         };
     }
 
@@ -2505,6 +2481,7 @@ public final class ProfileDialog {
 
     private static String themeDisplayName(String id) {
         if (id != null) {
+            if (id.equalsIgnoreCase("light")) return "Світла";
             for (String[] pair : THEME_OPTIONS) {
                 if (pair[0].equalsIgnoreCase(id)) return pair[1];
             }
@@ -3579,7 +3556,7 @@ public final class ProfileDialog {
                 safeActions.add(footerButton);
                 safeExit = Optional.empty();
             } else {
-                safeActions.add(styledCloseBtn(THEME_DARK));
+                safeActions.add(styledCloseBtn(THEME_MONO_DARK));
             }
         }
         safeActions = safeActions.stream().map(ProfileDialog::withProfileBaseFont).toList();
