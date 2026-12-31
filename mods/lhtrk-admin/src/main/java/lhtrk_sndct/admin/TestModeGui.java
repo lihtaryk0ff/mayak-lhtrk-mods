@@ -345,7 +345,7 @@ public final class TestModeGui {
 
                 gui.setSlot(44, new GuiElementBuilder(Items.BARRIER)
                         .setName(Component.literal("Закрити меню").withColor(0xFF5555))
-                        .setCallback(gui::close));
+                        .setCallback(() -> gui.close()));
 
                 // ==================== ROW 5: Активні гравці у тест-моді ====================
                 if (isOp) {
@@ -439,7 +439,7 @@ public final class TestModeGui {
 
                 gui.setSlot(53, new GuiElementBuilder(Items.BARRIER)
                         .setName(Component.literal("Закрити").withColor(0xFF5555))
-                        .setCallback(gui::close));
+                        .setCallback(() -> gui.close()));
             }
         };
 
