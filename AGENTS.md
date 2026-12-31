@@ -15,7 +15,7 @@
   - **Java:** `25` (`options.release = 25`)
   - **Gradle:** `9.9.0` with `fabric-loom 1.20.2` (versions centralized in `gradle/libs.versions.toml`)
   - **Optional/External Mods:** `placeholder-api 3.2.0+26.3`, `sgui 2.2.1+26.3`, `bluemap-api 2.8.4`
-  - **Current Version:** `gradle.properties` (`version=1.6.9`)
+  - **Current Version:** `gradle.properties` (`version=1.13.0`)
 
 ---
 
@@ -72,7 +72,7 @@ mayak-lhtrk-mods/
 
 - **Shared JiJ library:** `lhtrk-core` is **not** shipped as a standalone JAR; every other module embeds it via `include project(':lhtrk-core')`.
 - **Soft/callback integrations (no circular Gradle dependencies):**
-  - `lhtrk-admin` injects `TestModeManager::isInTestMode` into `LhtrkAccessMod.setTestModeCheck(...)`.
+  - `lhtrk-admin` depends on `libs.sgui` for `TestModeGui` (pure-vanilla 9×6 chest GUI) and injects 4 hooks into `LhtrkAccessMod`: `setTestModeCheck(...)`, `setTestModePortalCheckHook(...)`, `setTestModeAdvancementsOverride(...)`, and `setTestModeRoleOverride(...)`.
   - `lhtrk-zones` injects its zone/coop membership predicate into `LhtrkAccessMod.setCreativeAccessZoneCheck(...)`.
   - `lhtrk-profile` checks `FabricLoader.getInstance().isModLoaded("lhtrk_zones")` inside `ZonesBridge` before calling `MayakZonesAPI`.
   - `lhtrk-milestones` and `lhtrk-placeholders` optionally reflect `lhtrk_sndct.admin.TestModeManager.isInTestMode(ServerPlayer)`.

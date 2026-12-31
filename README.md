@@ -46,7 +46,7 @@
 > [!TIP]
 > **Додаткові залежності модулів:**
 > - `lhtrk-placeholders` потребує **Text Placeholder API** (`3.2.0+26.3`).
-> - `lhtrk-profile` та `lhtrk-zones` використовують **SGUI** (`2.2.1+26.3`).
+> - `lhtrk-profile`, `lhtrk-zones` та `lhtrk-admin` використовують **SGUI** (`2.2.1+26.3`).
 > - `lhtrk-zones` підтримує інтеграцію з **BlueMap** (`2.8.4`, опційно).
 
 ---
@@ -55,16 +55,16 @@
 
 | Модуль | Призначення | Специфікація |
 | :--- | :--- | :--- |
-| **`lhtrk-core`** | Спільна бібліотека (JiJ): атомарний JSON, перевірки прав OP/консолі, очистка PUA та українські відмінки. | [docs/mods/lhtrk-core.md](docs/mods/lhtrk-core.md) |
-| **`lhtrk-access`** | Ролі (Гість / Гравець / Медіа / Модер), пісочниця Гостя, поріг 100 досягнень для Маяка, `ProxyBridge`, `ActionBarBus`, трекер стрімів Twitch/YouTube. | [docs/mods/lhtrk-access.md](docs/mods/lhtrk-access.md) |
-| **`lhtrk-admin`** | Адмін-телепорти, плановий і безшовний `/techrestart`, `/testmode` із бекапом і відкатом скринь, `ChatLogger`, заборона Візера на Маяку, ремонт heightmap. | [docs/mods/lhtrk-admin.md](docs/mods/lhtrk-admin.md) |
+| **`lhtrk-core`** | Спільна бібліотека (JiJ): атомарний JSON, перевірки прав OP/консолі (вкл. `COMMANDS_GAMEMASTER`), очистка PUA та українські відмінки. | [docs/mods/lhtrk-core.md](docs/mods/lhtrk-core.md) |
+| **`lhtrk-access`** | Ролі (OP / Гість / Гравець / Медіа / Модер), пісочниця Гостя, поріг 100 досягнень для Маяка, хуки тест-моду, `ProxyBridge`, `ActionBarBus`, трекер стрімів Twitch/YouTube. | [docs/mods/lhtrk-access.md](docs/mods/lhtrk-access.md) |
+| **`lhtrk-admin`** | Адмін-телепорти, плановий і безшовний `/techrestart`, тест-мод **v2** (`/tm` із vanilla chest GUI, видачею іншим гравцям, симуляцією ролей, вимкненою за замовчуванням перевіркою рівня порталів), `ChatLogger`, заборона Візера на Маяку, ремонт heightmap. | [docs/mods/lhtrk-admin.md](docs/mods/lhtrk-admin.md) |
 | **`lhtrk-afk`** | Авто-AFK (анти-поштовх через `getLastClientInput`), пауза часу гри та досягнень, частинки й індикатор у табі. | [docs/mods/lhtrk-afk.md](docs/mods/lhtrk-afk.md) |
 | **`lhtrk-milestones`** | Урочисті оголошення та градація фанфар за кожні 50 виконаних досягнень. | [docs/mods/lhtrk-milestones.md](docs/mods/lhtrk-milestones.md) |
 | **`lhtrk-night-skipper`** | Плавна перемотка ночі в Overworld + Маяку з адаптивним порогом сну (20%–90%) і disconnect grace. | [docs/mods/lhtrk-night-skipper.md](docs/mods/lhtrk-night-skipper.md) |
 | **`lhtrk-placeholders`** | 13 плейсхолдерів `lhtrk:*`, сортування табу за вимірами й кроссерверна синхронізація табу з Креативом. | [docs/mods/lhtrk-placeholders.md](docs/mods/lhtrk-placeholders.md) |
 | **`lhtrk-portals`** | Координатні портали з анімованою поверхнею `ItemDisplay`, захистом від гріфу/вибухів/поршнів/рідин/роздавачів, переносом мобів і кроссерверними порталами. | [docs/mods/lhtrk-portals.md](docs/mods/lhtrk-portals.md) |
-| **`lhtrk-profile`** | Профіль гравця **v3** на нативному Dialog UI: 6 тем, 24 акценти, HD-аватарки 256×256, вітрини, РП-біографія, 4-рядкова стіна, друзі, ПП та інтеграція `/msg`. | [docs/mods/lhtrk-profile.md](docs/mods/lhtrk-profile.md) |
-| **`lhtrk-zones`** | Районування v2 на Маяку (рівні `0..3`, суб-слоти `32×32`, самопродовження, гранти, неконфліктні сірі буфери), безлідерні `/coop` і 5 шарів BlueMap. | [docs/mods/lhtrk-zones.md](docs/mods/lhtrk-zones.md) |
+| **`lhtrk-profile`** | Профіль гравця **v3** на нативному Dialog UI: 4 основні теми (РП аметист тимчасово на опрацюванні), 24 акценти, HD-аватарки 256×256, вітрини, біографія до 3000 символів, 4-рядкова стіна, друзі, ПП та інтеграція `/msg`. | [docs/mods/lhtrk-profile.md](docs/mods/lhtrk-profile.md) |
+| **`lhtrk-zones`** | Районування на Маяку (сітка `2×2` чанки, `/region`, `/регіон`, `/рег`, 7 стилів, спеціалізації, скелетон 5 учасників), `/coop` (`/кооп`, 6 учасників, спеціалізації, голосування за кік) і шари BlueMap. | [docs/mods/lhtrk-zones.md](docs/mods/lhtrk-zones.md) |
 
 ---
 

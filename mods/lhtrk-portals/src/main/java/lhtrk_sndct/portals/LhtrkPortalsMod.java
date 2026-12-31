@@ -498,8 +498,10 @@ public class LhtrkPortalsMod implements ModInitializer {
                     continue;
                 }
 
-                if (portal.requiredAdvancements > 0) {
-                    int done = getCachedAdvancements(server, player, now);
+                if (portal.requiredAdvancements > 0 && LhtrkAccessMod.shouldCheckPortalLevel(player)) {
+                    int done = LhtrkAccessMod.isInTestMode(player)
+                            ? LhtrkAccessMod.getEffectiveAdvancementsCount(server, player)
+                            : getCachedAdvancements(server, player, now);
                     if (done < portal.requiredAdvancements) {
                         handleAdvancementsDeny(player, portal.requiredAdvancements, done, now);
                         continue;
@@ -1167,6 +1169,17 @@ public class LhtrkPortalsMod implements ModInitializer {
                     player.level().getRandom().nextLong()
             ));
         }
+    }
+
+    /**
+     * Clears portal teleport, guest-deny, charging, and advancement-cache cooldowns for a player.
+     */
+    public static void clearCooldown(UUID uuid) {
+        if (uuid == null) return;
+        TELEPORT_COOLDOWNS.remove(uuid);
+        GUEST_DENY_COOLDOWNS.remove(uuid);
+        CHARGING_PLAYERS.remove(uuid);
+        ADV_COUNT_CACHE.remove(uuid);
     }
 
     private static int getCachedAdvancements(MinecraftServer server, ServerPlayer player, long now) {

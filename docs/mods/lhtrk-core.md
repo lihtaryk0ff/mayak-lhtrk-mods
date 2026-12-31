@@ -19,7 +19,7 @@ Thread-safe Gson helpers and crash-safe atomic file persistence used by all modu
 ### `LhtrkPerms`
 Centralized OP and console permission checks (prevents command-block / datapack spoofing where `entity == null`).
 - `isOp(MinecraftServer, ServerPlayer)` — Checks `server.getPlayerList().isOp(player.nameAndId())`.
-- `isConsoleOrOp(CommandSourceStack)` — Returns `true` for OP players or real server console (`entity == null` with `Permissions.COMMANDS_OWNER`).
+- `isConsoleOrOp(CommandSourceStack)` — Returns `true` for OP players (`isOp(server, sp)` OR `Permissions.COMMANDS_GAMEMASTER`) or real server console (`entity == null` with `Permissions.COMMANDS_OWNER`).
 
 ### `LhtrkText`
 Text sanitization and Ukrainian localization helpers.

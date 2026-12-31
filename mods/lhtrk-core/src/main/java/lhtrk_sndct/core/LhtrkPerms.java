@@ -33,13 +33,14 @@ public final class LhtrkPerms {
     }
 
     /**
-     * Returns {@code true} if {@code source} is either an opped {@link ServerPlayer} or a non-entity
-     * owner-level source (dedicated server console / RCON).
+     * Returns {@code true} if {@code source} is either an opped {@link ServerPlayer} (or holds
+     * gamemaster-level permissions) or a non-entity owner-level source (dedicated server console / RCON).
      */
     public static boolean isConsoleOrOp(CommandSourceStack source) {
         if (source == null) return false;
         if (source.getEntity() instanceof ServerPlayer sp) {
-            return isOp(source.getServer(), sp);
+            return isOp(source.getServer(), sp)
+                    || source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
         }
         return source.getEntity() == null
                 && source.permissions().hasPermission(Permissions.COMMANDS_OWNER);
