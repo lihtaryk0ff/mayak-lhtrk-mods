@@ -2,7 +2,7 @@
 
 - **Mod ID:** `lhtrk_admin`
 - **Source:** `mods/lhtrk-admin/src/main/java/lhtrk_sndct/admin/`
-- **Dependencies:** `lhtrk-core` (JiJ), `lhtrk-access`, `fabric-api`.
+- **Dependencies:** `lhtrk-core` (JiJ), `lhtrk-access`, `lhtrk-portals`, `sgui` (`2.2.1+26.3`), `fabric-api`.
 - **Deployed on:** `MayakFabric` only (NOT `MayakCreative`).
 
 ---
@@ -12,7 +12,8 @@
 | File | Responsibility |
 | :--- | :--- |
 | `LhtrkAdminMod.java` | Staff teleport commands (`/mayak`, `/overworld`, `/setmayakspawn`), global `/lhtrkreload`, queued Mayak heightmap repair (`16` chunks/tick + automatic on `CHUNK_LOAD`), Wither entity discard in `mayak:mayak`, PUA/blocked-glyph chat & command filter, post-testmode damage immunity hook. |
-| `TestModeManager.java` | Isolated Creative `/testmode` (`/tm`) with full survival backup, persistent test inventory, advancements backup, container sandbox rollback, and 8s post-exit invulnerability. Injects `LhtrkAccessMod.setTestModeCheck(...)`. |
+| `TestModeManager.java` | Isolated Creative `/testmode` (`/tm`) with full survival backup, persistent test inventory, advancements backup, container sandbox rollback, 8s post-exit invulnerability, OP grant/revoke for other players, default-OFF portal level check, fake advancement/XP overrides, role simulation, and flight speed toggle. Injects 4 hooks into `LhtrkAccessMod` (`setTestModeCheck`, `setTestModePortalCheckHook`, `setTestModeAdvancementsOverride`, `setTestModeRoleOverride`). |
+| `TestModeGui.java` | Pure-vanilla 9×6 SGUI chest GUI (NO custom textures or resource-pack glyphs) grouping session controls, portal level check toggle + advancement presets, role simulation + XP + cooldown clear, quick dimension/proxy teleports + GameMode switcher, testing utilities (Night Vision, flight speed 1x–3x, heal/feed, invisibility, clear hostile mobs 24b, OP `/lhtrkreload`), and OP-only online player picker (`openPlayerPicker`). |
 | `RestartScheduler.java` | Daily scheduled restart (`04:00 Europe/Kyiv`) and `/techrestart` countdowns with `ActionBarBus` (`CH_RESTART`, prio `100`) and Pelican/Pterodactyl Client API restart trigger. |
 | `ChatLogger.java` | Append-only daily chat/whisper/join/leave logger writing to `logs/chat/YYYY-MM-DD.log` (`Europe/Kyiv`). |
 
@@ -47,7 +48,7 @@
 | `/techrestart [seconds:1..3600 \| cancel]` (`/trestart`, `/tr`) | Staff | Starts tech restart countdown (default `15s`) or cancels active/scheduled restart. |
 | `/lhtrkreload` (`/lr`) | Staff | Reloads configs across all LHTRK modules without restarting the server. |
 | `/fixmayakmap [radiusChunks:1..64]` (`/fmm`) | Staff | Queues `Heightmap.primeHeightmaps` around Mayak spawn (default radius `32`, `16` chunks/tick). |
-| `/testmode <on \| off [stay] \| stay \| keep \| sandbox <on\|off> \| clear>` (`/tm`) | OP / Console | Manages Creative test mode, container sandbox, and saved test inventory. |
+| `/testmode [gui \| menu \| list \| players \| on [player] \| off [stay \| player [stay]] \| stay \| keep \| sandbox <on\|off> \| clear \| reset \| portalcheck <on\|off> \| level <0..2000\|reset> \| xp <0..1000> \| role <none\|guest\|sub\|media\|moder>]` (`/tm`) | OP / Console (or player currently in Test Mode for self-controls) | Opens vanilla chest GUI (`/tm`) and manages isolated Creative test mode, default-OFF portal level check, virtual advancements/XP, role simulation, container sandbox, and OP granting to other players. |
 
 ---
 

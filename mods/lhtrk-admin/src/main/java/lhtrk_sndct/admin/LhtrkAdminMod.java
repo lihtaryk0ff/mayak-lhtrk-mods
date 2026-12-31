@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.core.LhtrkJson;
@@ -21,7 +22,9 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -130,6 +133,9 @@ public class LhtrkAdminMod implements ModInitializer {
             ChatLogger.init(server, LOGGER);
             TestModeManager.init(server);
             LhtrkAccessMod.setTestModeCheck(TestModeManager::isInTestMode);
+            LhtrkAccessMod.setTestModePortalCheckHook(TestModeManager::isPortalLevelCheckEnabled);
+            LhtrkAccessMod.setTestModeAdvancementsOverride(TestModeManager::getFakeAdvancementsOrMinusOne);
+            LhtrkAccessMod.setTestModeRoleOverride(TestModeManager::getSimulatedRole);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             RestartScheduler.onServerTick(server);
@@ -264,16 +270,7 @@ public class LhtrkAdminMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(LhtrkAccessMod::hasStaffAccess)
                         .executes(ctx -> {
-                            LhtrkAccessMod.reloadConfig();
-                            LhtrkAfkMod.reloadConfig();
-                            LhtrkNightSkipperMod.reloadConfig();
-                            LhtrkPlaceholdersMod.reloadConfig();
-                            LhtrkPortalsMod.reloadConfig();
-                            LhtrkMilestonesMod.reloadConfig();
-                            LhtrkRoflMod.reloadConfig();
-                            reloadAdminConfig();
-                            RestartScheduler.reloadConfig(LOGGER);
-                            ctx.getSource().sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);
+                            reloadAllConfigs(ctx.getSource());
                             return 1;
                         }));
             }
@@ -291,17 +288,47 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"testmode", "tm"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
+                                || (src.getEntity() instanceof ServerPlayer sp && TestModeManager.isInTestMode(sp)))
                         .executes(ctx -> {
-                            ctx.getSource().sendFailure(Component.literal("◇ Використання: /" + cmd + " on | off [stay] | stay | keep | sandbox <on|off> | clear"));
-                            return 0;
+                            if (ctx.getSource().getEntity() instanceof ServerPlayer sp) {
+                                TestModeGui.open(sp);
+                                return 1;
+                            }
+                            return sendTestModeList(ctx.getSource());
                         })
+                        .then(Commands.literal("gui")
+                                .executes(ctx -> {
+                                    TestModeGui.open(ctx.getSource().getPlayerOrException());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("menu")
+                                .executes(ctx -> {
+                                    TestModeGui.open(ctx.getSource().getPlayerOrException());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("players")
+                                .requires(LhtrkAccessMod::isConsoleOrOp)
+                                .executes(ctx -> {
+                                    TestModeGui.openPlayerPicker(ctx.getSource().getPlayerOrException());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("list")
+                                .executes(ctx -> sendTestModeList(ctx.getSource())))
                         .then(Commands.literal("on")
-                                .executes(ctx -> TestModeManager.enable(ctx.getSource().getPlayerOrException(), LOGGER)))
+                                .executes(ctx -> TestModeManager.enable(ctx.getSource().getPlayerOrException(), LOGGER))
+                                .then(Commands.argument("target", EntityArgument.player())
+                                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                                        .executes(ctx -> TestModeManager.enableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER))))
                         .then(Commands.literal("off")
                                 .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, false))
                                 .then(Commands.literal("stay")
-                                        .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true))))
+                                        .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true)))
+                                .then(Commands.argument("target", EntityArgument.player())
+                                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                                        .executes(ctx -> TestModeManager.disableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER, false))
+                                        .then(Commands.literal("stay")
+                                                .executes(ctx -> TestModeManager.disableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER, true)))))
                         .then(Commands.literal("stay")
                                 .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true)))
                         .then(Commands.literal("keep")
@@ -312,7 +339,70 @@ public class LhtrkAdminMod implements ModInitializer {
                                 .then(Commands.literal("off")
                                         .executes(ctx -> TestModeManager.setSandbox(ctx.getSource().getPlayerOrException(), false))))
                         .then(Commands.literal("clear")
-                                .executes(ctx -> TestModeManager.clearTestInventory(ctx.getSource().getPlayerOrException(), LOGGER))));
+                                .executes(ctx -> TestModeManager.clearTestInventory(ctx.getSource().getPlayerOrException(), LOGGER)))
+                        .then(Commands.literal("reset")
+                                .executes(ctx -> {
+                                    TestModeManager.resetTestSettings(ctx.getSource().getPlayerOrException());
+                                    return 1;
+                                }))
+                        .then(Commands.literal("portalcheck")
+                                .then(Commands.literal("on")
+                                        .executes(ctx -> {
+                                            TestModeManager.setPortalLevelCheck(ctx.getSource().getPlayerOrException(), true);
+                                            return 1;
+                                        }))
+                                .then(Commands.literal("off")
+                                        .executes(ctx -> {
+                                            TestModeManager.setPortalLevelCheck(ctx.getSource().getPlayerOrException(), false);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("portal")
+                                .then(Commands.literal("on")
+                                        .executes(ctx -> {
+                                            TestModeManager.setPortalLevelCheck(ctx.getSource().getPlayerOrException(), true);
+                                            return 1;
+                                        }))
+                                .then(Commands.literal("off")
+                                        .executes(ctx -> {
+                                            TestModeManager.setPortalLevelCheck(ctx.getSource().getPlayerOrException(), false);
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("level")
+                                .then(Commands.literal("reset")
+                                        .executes(ctx -> {
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), null);
+                                            return 1;
+                                        }))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(0, 2000))
+                                        .executes(ctx -> {
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "count"));
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("adv")
+                                .then(Commands.literal("reset")
+                                        .executes(ctx -> {
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), null);
+                                            return 1;
+                                        }))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(0, 2000))
+                                        .executes(ctx -> {
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "count"));
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("xp")
+                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 1000))
+                                        .executes(ctx -> {
+                                            TestModeManager.setXpLevel(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "level"));
+                                            return 1;
+                                        })))
+                        .then(Commands.literal("role")
+                                .then(Commands.argument("role", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                                java.util.List.of("none", "guest", "sub", "media", "moder"), builder))
+                                        .executes(ctx -> {
+                                            TestModeManager.setSimulatedRole(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "role"));
+                                            return 1;
+                                        }))));
             }
         });
 
@@ -401,7 +491,31 @@ public class LhtrkAdminMod implements ModInitializer {
         }
     }
 
-    private static void teleportToDimensionSpawn(ServerPlayer player, ResourceKey<Level> targetDim, String worldNameUa, int color) {
+    static void reloadAllConfigs(CommandSourceStack source) {
+        LhtrkAccessMod.reloadConfig();
+        LhtrkAfkMod.reloadConfig();
+        LhtrkNightSkipperMod.reloadConfig();
+        LhtrkPlaceholdersMod.reloadConfig();
+        LhtrkPortalsMod.reloadConfig();
+        LhtrkMilestonesMod.reloadConfig();
+        LhtrkRoflMod.reloadConfig();
+        reloadAdminConfig();
+        RestartScheduler.reloadConfig(LOGGER);
+        source.sendSuccess(() -> Component.literal(adminConfig.reloadSuccess).withColor(0x00F5D4), true);
+    }
+
+    private static int sendTestModeList(CommandSourceStack source) {
+        var list = TestModeManager.getOnlineTestModePlayers(source.getServer());
+        if (list.isEmpty()) {
+            source.sendSuccess(() -> Component.literal("◇ Зараз ніхто не перебуває у тест-моді.").withColor(0xAAAAAA), false);
+            return 1;
+        }
+        String names = String.join(", ", list.stream().map(p -> p.getName().getString()).toList());
+        source.sendSuccess(() -> Component.literal("✦ У тест-моді онлайн (" + list.size() + "): " + names).withColor(0xFEE440), false);
+        return 1;
+    }
+
+    static void teleportToDimensionSpawn(ServerPlayer player, ResourceKey<Level> targetDim, String worldNameUa, int color) {
         MinecraftServer server = player.level().getServer();
         if (server == null) return;
         ServerLevel destination = server.getLevel(targetDim);

@@ -229,6 +229,9 @@ public class LhtrkAccessMod implements ModInitializer {
     // Cross-module hooks registered at startup by zone/coop and admin (test-mode) modules.
     private static volatile java.util.function.Predicate<ServerPlayer> creativeZoneCheck = null;
     private static volatile java.util.function.Predicate<ServerPlayer> testModeCheck = null;
+    private static volatile java.util.function.Predicate<ServerPlayer> testModePortalCheck = null;
+    private static volatile java.util.function.ToIntFunction<ServerPlayer> testModeAdvancementsOverride = null;
+    private static volatile java.util.function.Function<ServerPlayer, String> testModeRoleOverride = null;
 
     /** Registers the predicate verifying whether a player owns a zone or belongs to a coop. */
     public static void setCreativeAccessZoneCheck(java.util.function.Predicate<ServerPlayer> check) {
@@ -240,9 +243,69 @@ public class LhtrkAccessMod implements ModInitializer {
         testModeCheck = check;
     }
 
+    /** Registers the predicate deciding whether portal/advancement level checks are enforced in test mode. */
+    public static void setTestModePortalCheckHook(java.util.function.Predicate<ServerPlayer> check) {
+        testModePortalCheck = check;
+    }
+
+    /** Registers a hook returning a virtual advancement count while in test mode, or {@code -1} for no override. */
+    public static void setTestModeAdvancementsOverride(java.util.function.ToIntFunction<ServerPlayer> fn) {
+        testModeAdvancementsOverride = fn;
+    }
+
+    /** Registers a hook returning a simulated role ({@code none}, {@code guest}, {@code sub}, {@code media}, {@code moder}) in test mode. */
+    public static void setTestModeRoleOverride(java.util.function.Function<ServerPlayer, String> fn) {
+        testModeRoleOverride = fn;
+    }
+
     /** Returns {@code true} if the player is currently in admin test mode (disables staff bypasses). */
     public static boolean isInTestMode(ServerPlayer player) {
         return player != null && testModeCheck != null && testModeCheck.test(player);
+    }
+
+    /**
+     * Returns {@code true} if advancement/level requirements for portals and Mayak/Creative entry
+     * should be enforced for {@code player}. In test mode this defaults to {@code false} until
+     * toggled on in {@code /tm}; outside test mode OPs are never blocked.
+     */
+    public static boolean shouldCheckPortalLevel(ServerPlayer player) {
+        if (player == null) return true;
+        if (isInTestMode(player)) {
+            return testModePortalCheck != null && testModePortalCheck.test(player);
+        }
+        if (isOp(player.level().getServer(), player)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Returns the player's effective display-advancement count, honoring any active test-mode
+     * override ({@code >= 0}) before falling back to the cached real count.
+     */
+    public static int getEffectiveAdvancementsCount(MinecraftServer server, ServerPlayer player) {
+        if (isInTestMode(player) && testModeAdvancementsOverride != null) {
+            int override = testModeAdvancementsOverride.applyAsInt(player);
+            if (override >= 0) return override;
+        }
+        return getDoneAdvancementsCount(server, player);
+    }
+
+    /**
+     * Returns the normalized simulated role ({@code none}, {@code guest}, {@code sub},
+     * {@code media}, {@code moder}) while in test mode, or {@code "none"} otherwise.
+     */
+    public static String getSimulatedRole(ServerPlayer player) {
+        if (!isInTestMode(player) || testModeRoleOverride == null) return "none";
+        String role = testModeRoleOverride.apply(player);
+        return (role == null || role.isBlank()) ? "none" : role.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Clears combat damage and {@code /stuck} cooldowns for {@code uuid}. */
+    public static void clearCombatCooldown(UUID uuid) {
+        if (uuid == null) return;
+        LAST_DAMAGE_MS.remove(uuid);
+        STUCK_COOLDOWNS.remove(uuid);
     }
 
     /**
@@ -272,9 +335,10 @@ public class LhtrkAccessMod implements ModInitializer {
             return false;
         }
         if (!staffBypass) {
+            boolean checkLevel = shouldCheckPortalLevel(player);
             int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
-            int doneAdv = (int) getDoneAdvancementsCount(server, player);
-            boolean hasAdv = doneAdv >= minAdv;
+            int doneAdv = getEffectiveAdvancementsCount(server, player);
+            boolean hasAdv = !checkLevel || doneAdv >= minAdv;
             boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
                     || creativeZoneCheck == null
                     || creativeZoneCheck.test(player);
@@ -593,6 +657,10 @@ public class LhtrkAccessMod implements ModInitializer {
                     OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
                     continue;
                 }
+                if (isInTestMode(player) && (player.isCreative() || player.isSpectator())) {
+                    OUTSIDE_MAYAK_TICKS.remove(player.getUUID());
+                    continue;
+                }
 
                 FoodData foodData = player.getFoodData();
                 if (foodData.getFoodLevel() < 20) {
@@ -646,10 +714,12 @@ public class LhtrkAccessMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String crCmd : new String[]{"creative", "креатив", "cr"}) {
                 dispatcher.register(Commands.literal(crCmd)
-                        .requires(src -> src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp))
+                        .requires(src -> src.getEntity() instanceof ServerPlayer sp
+                                && (isConsoleOrOp(src) || isInTestMode(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            if (!isInTestMode(player)) {
+                            boolean opDirect = isConsoleOrOp(ctx.getSource()) && !isInTestMode(player);
+                            if (!opDirect && !isInTestMode(player)) {
                                 player.sendSystemMessage(Component.literal("◇ Телепортація на Креатив доступна лише у тест-моді.").withColor(0xFF5555));
                                 return 0;
                             }
@@ -659,47 +729,49 @@ public class LhtrkAccessMod implements ModInitializer {
                                         .append(Component.literal("/основа").withColor(0x00F5D4)));
                                 return 1;
                             }
-                            if (!isFullPlayer(player)) {
-                                Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
-                                        .setStyle(Style.EMPTY
-                                                .withColor(0x00F5D4)
-                                                .withUnderlined(true)
-                                                .withClickEvent(new ClickEvent.OpenUrl(URI.create(accessConfig.discordUrl)))
-                                                .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))
-                                        );
-                                player.sendSystemMessage(Component.literal(accessConfig.msgCreativeNoAccess)
-                                        .withColor(0xFF2A85)
-                                        .append(discordLink));
-                                return 0;
-                            }
-                            if (!hasStaffAccess(ctx.getSource())) {
-                                int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
-                                int doneAdv = (int) getDoneAdvancementsCount(ctx.getSource().getServer(), player);
-                                boolean hasAdv = doneAdv >= minAdv;
-                                boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
-                                        || creativeZoneCheck == null
-                                        || creativeZoneCheck.test(player);
-                                if (!hasAdv || !hasZone) {
-                                    StringBuilder reason = new StringBuilder("◇ Для входу на Креатив потрібно:");
-                                    if (!hasAdv) {
-                                        reason.append("\n • щонайменше ").append(minAdv).append(" досягнень (у тебе: ").append(doneAdv).append("/").append(minAdv).append(")");
-                                    }
-                                    if (!hasZone) {
-                                        reason.append("\n • мати зону на карті (/zone create) або бути в кооперативі (/coop)");
-                                    }
-                                    player.sendSystemMessage(Component.literal(reason.toString()).withColor(0xFF5555));
+                            if (!opDirect) {
+                                if (!isFullPlayer(player)) {
+                                    Component discordLink = Component.literal(accessConfig.msgDiscordLabel)
+                                            .setStyle(Style.EMPTY
+                                                    .withColor(0x00F5D4)
+                                                    .withUnderlined(true)
+                                                    .withClickEvent(new ClickEvent.OpenUrl(URI.create(accessConfig.discordUrl)))
+                                                    .withHoverEvent(new HoverEvent.ShowText(Component.literal(accessConfig.msgDiscordHover)))
+                                            );
+                                    player.sendSystemMessage(Component.literal(accessConfig.msgCreativeNoAccess)
+                                            .withColor(0xFF2A85)
+                                            .append(discordLink));
                                     return 0;
                                 }
-                            }
-                            long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
-                            if (cooldownMs > 0) {
-                                long lastDmg = LAST_DAMAGE_MS.getOrDefault(player.getUUID(), 0L);
-                                long elapsed = System.currentTimeMillis() - lastDmg;
-                                if (lastDmg > 0L && elapsed < cooldownMs) {
-                                    long remainSec = (cooldownMs - elapsed + 999L) / 1000L;
-                                    String msg = accessConfig.msgCreativeCombatWait.replace("{sec}", String.valueOf(remainSec));
-                                    player.sendSystemMessage(Component.literal(msg).withColor(0xFF5555));
-                                    return 0;
+                                if (shouldCheckPortalLevel(player)) {
+                                    int minAdv = Math.max(0, accessConfig.creativeMinAdvancements);
+                                    int doneAdv = getEffectiveAdvancementsCount(ctx.getSource().getServer(), player);
+                                    boolean hasAdv = doneAdv >= minAdv;
+                                    boolean hasZone = !accessConfig.creativeRequireZoneOrCoop
+                                            || creativeZoneCheck == null
+                                            || creativeZoneCheck.test(player);
+                                    if (!hasAdv || !hasZone) {
+                                        StringBuilder reason = new StringBuilder("◇ Для входу на Креатив потрібно:");
+                                        if (!hasAdv) {
+                                            reason.append("\n • щонайменше ").append(minAdv).append(" досягнень (у тебе: ").append(doneAdv).append("/").append(minAdv).append(")");
+                                        }
+                                        if (!hasZone) {
+                                            reason.append("\n • мати зону на карті (/zone create) або бути в кооперативі (/coop)");
+                                        }
+                                        player.sendSystemMessage(Component.literal(reason.toString()).withColor(0xFF5555));
+                                        return 0;
+                                    }
+                                }
+                                long cooldownMs = Math.max(0, accessConfig.creativeDamageCooldownSeconds) * 1000L;
+                                if (cooldownMs > 0) {
+                                    long lastDmg = LAST_DAMAGE_MS.getOrDefault(player.getUUID(), 0L);
+                                    long elapsed = System.currentTimeMillis() - lastDmg;
+                                    if (lastDmg > 0L && elapsed < cooldownMs) {
+                                        long remainSec = (cooldownMs - elapsed + 999L) / 1000L;
+                                        String msg = accessConfig.msgCreativeCombatWait.replace("{sec}", String.valueOf(remainSec));
+                                        player.sendSystemMessage(Component.literal(msg).withColor(0xFF5555));
+                                        return 0;
+                                    }
                                 }
                             }
                             // Flush player's latest survival stats & advancements to Creative before switching
@@ -715,6 +787,7 @@ public class LhtrkAccessMod implements ModInitializer {
             for (String svCmd : new String[]{"survival", "основа", "маяк", "hub", "виживання", "назад"}) {
                 dispatcher.register(Commands.literal(svCmd)
                         .requires(src -> accessConfig.creativeServerMode
+                                || isConsoleOrOp(src)
                                 || (src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -909,7 +982,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             dispatcher.register(Commands.literal("stream")
-                    .requires(source -> source.getEntity() instanceof ServerPlayer sp && isMedia(sp))
+                    .requires(source -> source.getEntity() instanceof ServerPlayer sp && (isMedia(sp) || isConsoleOrOp(source)))
                     .then(Commands.literal("off")
                             .then(Commands.argument("platform", StringArgumentType.word())
                                     .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
@@ -984,22 +1057,25 @@ public class LhtrkAccessMod implements ModInitializer {
             dispatcher.register(Commands.literal("stuck")
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
-                        if (isFullPlayer(player)) {
+                        boolean isOpCaller = isConsoleOrOp(ctx.getSource());
+                        if (isFullPlayer(player) && !isOpCaller) {
                             ctx.getSource().sendFailure(Component.literal("◇ Команда /stuck доступна лише Гостям."));
                             return 0;
                         }
 
-                        long now = System.currentTimeMillis();
-                        long lastUsed = STUCK_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
-                        long cooldownMs = Math.max(0, accessConfig.stuckCooldownSeconds) * 1000L;
-                        if (now - lastUsed < cooldownMs) {
-                            long totalSecLeft = (cooldownMs - (now - lastUsed)) / 1000L + 1;
-                            long minLeft = totalSecLeft / 60;
-                            long secLeft = totalSecLeft % 60;
-                            ctx.getSource().sendFailure(Component.literal("◇ Зачекай ще " + minLeft + " хв " + secLeft + " сек перед повторним використанням /stuck."));
-                            return 0;
+                        if (!isOpCaller) {
+                            long now = System.currentTimeMillis();
+                            long lastUsed = STUCK_COOLDOWNS.getOrDefault(player.getUUID(), 0L);
+                            long cooldownMs = Math.max(0, accessConfig.stuckCooldownSeconds) * 1000L;
+                            if (now - lastUsed < cooldownMs) {
+                                long totalSecLeft = (cooldownMs - (now - lastUsed)) / 1000L + 1;
+                                long minLeft = totalSecLeft / 60;
+                                long secLeft = totalSecLeft % 60;
+                                ctx.getSource().sendFailure(Component.literal("◇ Зачекай ще " + minLeft + " хв " + secLeft + " сек перед повторним використанням /stuck."));
+                                return 0;
+                            }
+                            STUCK_COOLDOWNS.put(player.getUUID(), now);
                         }
-                        STUCK_COOLDOWNS.put(player.getUUID(), now);
 
                         MinecraftServer server = player.level().getServer();
                         if (server != null) {
@@ -1163,18 +1239,35 @@ public class LhtrkAccessMod implements ModInitializer {
     }
 
     public static boolean isFullPlayer(ServerPlayer player) {
-        return isSubscriber(player) || isMedia(player) || isModer(player);
+        if (player == null) return false;
+        String sim = getSimulatedRole(player);
+        if (!"none".equals(sim)) {
+            return !"guest".equals(sim);
+        }
+        return isOp(player.level().getServer(), player)
+                || isSubscriber(player)
+                || isMedia(player)
+                || isModer(player);
     }
 
     public static boolean isSubscriber(ServerPlayer player) {
+        if (player == null) return false;
+        String sim = getSimulatedRole(player);
+        if (!"none".equals(sim)) return "sub".equals(sim);
         return matchesFast(SUB_UUIDS, SUB_UNBOUND_NAMES, player);
     }
 
     public static boolean isMedia(ServerPlayer player) {
+        if (player == null) return false;
+        String sim = getSimulatedRole(player);
+        if (!"none".equals(sim)) return "media".equals(sim);
         return matchesFast(MEDIA_UUIDS, MEDIA_UNBOUND_NAMES, player);
     }
 
     public static boolean isModer(ServerPlayer player) {
+        if (player == null) return false;
+        String sim = getSimulatedRole(player);
+        if (!"none".equals(sim)) return "moder".equals(sim);
         return matchesFast(MODER_UUIDS, MODER_UNBOUND_NAMES, player);
     }
 
@@ -1428,6 +1521,15 @@ public class LhtrkAccessMod implements ModInitializer {
                 break;
             }
         }
+        if (target == null && onlinePlayer != null && isOp(server, onlinePlayer)) {
+            addMediaEntry(onlinePlayer.getUUID().toString(), onlinePlayer.getName().getString(), "op-stream");
+            for (SubscriberEntry entry : MEDIA_WHITELIST) {
+                if (entry.name.equalsIgnoreCase(targetName) || (!uuid.isEmpty() && uuid.equalsIgnoreCase(entry.uuid))) {
+                    target = entry;
+                    break;
+                }
+            }
+        }
         if (target == null) {
             err.accept(Component.literal("◇ Гравця '" + targetName + "' не знайдено у списку Медіа."));
             return 0;
@@ -1585,16 +1687,17 @@ public class LhtrkAccessMod implements ModInitializer {
      */
     private static boolean enforceMayakMinAdvancements(ServerPlayer player, MinecraftServer server) {
         if (player == null || server == null || accessConfig.creativeServerMode) return false;
+        if (!shouldCheckPortalLevel(player)) return false;
         int minAdv = Math.max(0, accessConfig.mayakMinAdvancements);
         if (minAdv <= 0) return false;
         if (!player.level().dimension().equals(MAYAK_DIM)) return false;
         if (!isFullPlayer(player)) return false;
-        if (isOp(server, player) || isModer(player) || player.isCreative() || player.isSpectator()) return false;
-        int done = getDoneAdvancementsCount(server, player);
-        if (done < minAdv) {
+        if (isModer(player) || player.isCreative() || player.isSpectator()) return false;
+        int done = getEffectiveAdvancementsCount(server, player);
+        if (done < minAdv && !isInTestMode(player)) {
             // Invalidate stale cache before kicking so freshly earned advancements are respected.
             ADVANCEMENT_COUNT_CACHE.remove(player.getUUID());
-            done = getDoneAdvancementsCount(server, player);
+            done = getEffectiveAdvancementsCount(server, player);
         }
         if (done >= minAdv) return false;
         teleportToOverworldSpawn(player, server);

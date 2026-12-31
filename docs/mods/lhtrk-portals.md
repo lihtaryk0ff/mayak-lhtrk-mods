@@ -28,7 +28,7 @@
 ## 2. Key Mechanics
 
 - **Charge-Up & Cooldown:** Checked every 2 ticks; `PORTAL_COOLDOWN_MS = 3000ms` (+`2000ms` join grace cooldown). Shows 10-segment progress on `ActionBarBus` (`CH_PORTAL`, prio `80`), plays `PORTAL_TRIGGER`, applies hidden Nausea (local portals only).
-- **Access Requirements:** Supports `requirePlayer` (blocks Guests) and `requiredAdvancements` (e.g. `mayak` portal set to `100`, cached 5s per player).
+- **Access Requirements:** Supports `requirePlayer` (blocks Guests) and `requiredAdvancements` (e.g. `mayak` portal set to `100`, cached 5s per player). Respects `LhtrkAccessMod.shouldCheckPortalLevel(player)` (OPs outside test mode and test-mode sessions with default-OFF portal check bypass advancement gates) and reads `LhtrkAccessMod.getEffectiveAdvancementsCount` while in test mode. Exposes `clearCooldown(UUID)` for test-mode GUI resets.
 - **Entity & Companion Transfers (`allowEntities = true`, local portals only):**
   - Mounted players bring their vehicle/mount (if no boss passengers).
   - Leashed non-boss mobs (re-leashed on arrival) and non-sitting owned `TamableAnimal`s within 12 blocks follow the player.

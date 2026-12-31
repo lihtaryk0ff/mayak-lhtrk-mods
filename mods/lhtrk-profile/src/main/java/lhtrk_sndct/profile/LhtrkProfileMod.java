@@ -182,6 +182,7 @@ public class LhtrkProfileMod implements ModInitializer {
      * (toggled inside the Profile Settings dialog; console/non-player sources always pass).
      */
     private static boolean hasExtendedCommands(CommandSourceStack src) {
+        if (LhtrkAccessMod.isConsoleOrOp(src)) return true;
         ServerPlayer sp = src.getPlayer();
         if (sp == null) return true;
         ProfileStorage.ProfileData d = ProfileStorage.getOrCreate(sp.getUUID(), sp.getName().getString());

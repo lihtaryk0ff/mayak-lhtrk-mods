@@ -27,13 +27,11 @@
 
 ## 2. Themes, Fonts & Customization
 
-- **6 Themes:**
-  1. `dark` — **Маяк Ніч** (`\uE16A`, `glyphBase = \uE1A0`)
-  2. `mayak_light` — **Маяк Шовк** (`\uE16B`, `glyphBase = \uE220`)
-  3. `light` — **Шовк** (`\uE16C`, `glyphBase = \uE180`)
-  4. `midnight` — **Ніч** (`\uE16D`, `glyphBase = \uE1E0`)
-  5. `book` — **РП сувій** (`\uE16E`, `glyphBase = \uE1C0`)
-  6. `grimoire` — **РП аметист** (`\uE16F`, `glyphBase = \uE200`)
+- **Active Themes (4 main, plus Grimoire temporarily WIP):**
+  1. `light` — **Світла**
+  2. `mono_dark` — **Темна**
+  3. `book` — **РП сувій** (`\uE16E`, `glyphBase = \uE1C0`)
+  4. `grimoire` — **РП аметист (на опрацюванні)** — temporarily routed to `mono_dark` while artwork is being reworked.
 - **Header Weight Toggle:** `boldHeaders` (default `true`, switchable in Edit Profile between `Жирний` and `Звичайний`).
 - **24 Accents:** 18 solid hex colors (default `#EF7FAA`) + 6 multi-stop gradients (`grad:#...-#...`).
 - **Bio & RP Bio:** Short bio on main card + up to 800-char RP biography; saving non-empty RP bio notifies `ProxyBridge.setCustomBio(uuid, true)` to switch the player's TAB badge to the green `✶` icon.
@@ -43,7 +41,7 @@
 ## 3. Commands & Extended Commands Toggle
 
 - **Always enabled (all players):** `/профіль [target]`, `/п [target]`, `/profile [target]`, `/p [target]`.
-- **Extended Commands (`ProfileData.extendedCommands`, default `false`):**
+- **Extended Commands (`ProfileData.extendedCommands`, default `false`; always enabled for OP):**
   - Toggled inside **Редагувати профіль** (immediately calls `server.getCommands().sendCommands(viewer)`).
   - When enabled, exposes `/p avatar|theme|bio|wall|showcases|friends|dm` (and Ukrainian aliases) plus standalone `/друзі` (`/friends`), `/вітрини`, `/пп` (`/повідомлення`).
 - **Staff (`hasStaffAccess`):** `/p title|титул <target> <text>`, `/p clearbio|очиститибіо <target>`, `/badge` (`/бейдж`) `list|reload|give|take`.

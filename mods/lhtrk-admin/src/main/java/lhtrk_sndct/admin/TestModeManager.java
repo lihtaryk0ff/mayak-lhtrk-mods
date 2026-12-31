@@ -1,7 +1,10 @@
 package lhtrk_sndct.admin;
 
+import lhtrk_sndct.access.LhtrkAccessMod;
+import lhtrk_sndct.portals.LhtrkPortalsMod;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -46,7 +49,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -108,6 +113,13 @@ public final class TestModeManager {
     private static final Set<UUID> ACTIVE_TEST_MODE = ConcurrentHashMap.newKeySet();
     // Deduplication index of "dim:x,y,z" container keys already snapshotted this session.
     private static final Map<UUID, Set<String>> SNAPSHOTTED_CONTAINERS = new ConcurrentHashMap<>();
+    // Per-player test-session settings (cleared on enter/exit & server restart).
+    // Portal/advancement level check is OFF by default in test mode!
+    private static final Map<UUID, Boolean> PORTAL_LEVEL_CHECK = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> FAKE_ADVANCEMENTS = new ConcurrentHashMap<>();
+    private static final Map<UUID, String> SIMULATED_ROLE = new ConcurrentHashMap<>();
+    private static final Map<UUID, Integer> FLIGHT_SPEED_LEVEL = new ConcurrentHashMap<>();
+    private static final Set<String> VALID_ROLES = Set.of("none", "guest", "sub", "media", "moder");
     private static final List<EquipmentSlot> EXTRA_SLOTS = List.of(
             EquipmentSlot.HEAD,
             EquipmentSlot.CHEST,
@@ -131,6 +143,10 @@ public final class TestModeManager {
         ACTIVE_TEST_MODE.clear();
         KEEP_CONTAINERS.clear();
         SNAPSHOTTED_CONTAINERS.clear();
+        PORTAL_LEVEL_CHECK.clear();
+        FAKE_ADVANCEMENTS.clear();
+        SIMULATED_ROLE.clear();
+        FLIGHT_SPEED_LEVEL.clear();
         if (Files.isDirectory(storeDir)) {
             try (var stream = Files.list(storeDir)) {
                 for (Path p : stream.toList()) {
@@ -176,6 +192,201 @@ public final class TestModeManager {
 
     public static boolean isInTestMode(ServerPlayer player) {
         return player != null && ACTIVE_TEST_MODE.contains(player.getUUID());
+    }
+
+    public static boolean isSandboxRollbackEnabled(ServerPlayer player) {
+        return player != null && !KEEP_CONTAINERS.contains(player.getUUID());
+    }
+
+    public static int getSnapshottedContainerCount(ServerPlayer player) {
+        if (player == null) return 0;
+        Set<String> seen = SNAPSHOTTED_CONTAINERS.get(player.getUUID());
+        return seen != null ? seen.size() : 0;
+    }
+
+    /** Returns whether portal/advancement level checks are enforced for {@code player} in test mode (default {@code false}). */
+    public static boolean isPortalLevelCheckEnabled(ServerPlayer player) {
+        return player != null && PORTAL_LEVEL_CHECK.getOrDefault(player.getUUID(), false);
+    }
+
+    public static void setPortalLevelCheck(ServerPlayer player, boolean enabled) {
+        if (player == null) return;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return;
+        }
+        PORTAL_LEVEL_CHECK.put(player.getUUID(), enabled);
+        LhtrkPortalsMod.clearCooldown(player.getUUID());
+        if (enabled) {
+            player.sendSystemMessage(Component.literal("✦ Перевірка рівня для порталів УВІМКНЕНА (тестування порогів досягнень).").withColor(0xFEE440));
+        } else {
+            player.sendSystemMessage(Component.literal("✦ Перевірка рівня для порталів ВИМКНЕНА (пропускає без обмежень).").withColor(0x00F5D4));
+        }
+    }
+
+    /** Returns the virtual advancement count in test mode, or {@code -1} when no override is set. */
+    public static int getFakeAdvancementsOrMinusOne(ServerPlayer player) {
+        if (player == null) return -1;
+        return FAKE_ADVANCEMENTS.getOrDefault(player.getUUID(), -1);
+    }
+
+    public static Integer getFakeAdvancements(ServerPlayer player) {
+        return player != null ? FAKE_ADVANCEMENTS.get(player.getUUID()) : null;
+    }
+
+    public static void setFakeAdvancements(ServerPlayer player, Integer count) {
+        if (player == null) return;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return;
+        }
+        MinecraftServer server = player.level().getServer();
+        if (count == null) {
+            FAKE_ADVANCEMENTS.remove(player.getUUID());
+            if (server != null) setBacScore(server, player, 0);
+            LhtrkPortalsMod.clearCooldown(player.getUUID());
+            player.sendSystemMessage(Component.literal("✦ Віртуальні досягнення скинуто (реальний стан тест-сесії).").withColor(0x00F5D4));
+            return;
+        }
+        int clamped = Math.max(0, Math.min(2000, count));
+        FAKE_ADVANCEMENTS.put(player.getUUID(), clamped);
+        if (server != null) setBacScore(server, player, clamped);
+        LhtrkPortalsMod.clearCooldown(player.getUUID());
+        player.sendSystemMessage(Component.literal("✦ Рівень досягнень (тест-мод) встановлено: " + clamped).withColor(0x00F5D4));
+    }
+
+    public static void adjustFakeAdvancements(ServerPlayer player, int delta) {
+        if (player == null) return;
+        Integer cur = FAKE_ADVANCEMENTS.get(player.getUUID());
+        int base = cur != null ? cur : 0;
+        setFakeAdvancements(player, Math.max(0, Math.min(2000, base + delta)));
+    }
+
+    public static String getSimulatedRole(ServerPlayer player) {
+        if (player == null) return "none";
+        return SIMULATED_ROLE.getOrDefault(player.getUUID(), "none");
+    }
+
+    public static String normalizeRole(String raw) {
+        if (raw == null) return null;
+        String r = raw.trim().toLowerCase(Locale.ROOT);
+        return VALID_ROLES.contains(r) ? r : null;
+    }
+
+    public static String roleLabelUa(String role) {
+        if (role == null) return "Звичайна";
+        return switch (role.toLowerCase(Locale.ROOT)) {
+            case "guest" -> "Гість";
+            case "sub" -> "Гравець";
+            case "media" -> "Медіа";
+            case "moder" -> "Модер";
+            default -> "Звичайна (без симуляції)";
+        };
+    }
+
+    public static void setSimulatedRole(ServerPlayer player, String role) {
+        if (player == null) return;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return;
+        }
+        String normalized = normalizeRole(role);
+        if (normalized == null) {
+            player.sendSystemMessage(Component.literal("◇ Невідома роль. Доступні: none, guest, sub, media, moder.").withColor(0xFF2A85));
+            return;
+        }
+        if ("none".equals(normalized)) {
+            SIMULATED_ROLE.remove(player.getUUID());
+        } else {
+            SIMULATED_ROLE.put(player.getUUID(), normalized);
+        }
+        MinecraftServer server = player.level().getServer();
+        if (server != null) {
+            server.getCommands().sendCommands(player);
+        }
+        LhtrkPortalsMod.clearCooldown(player.getUUID());
+        player.sendSystemMessage(Component.literal("✦ Симуляція ролі: " + roleLabelUa(normalized)).withColor(0x00F5D4));
+    }
+
+    public static int getFlightSpeedLevel(ServerPlayer player) {
+        return player != null ? FLIGHT_SPEED_LEVEL.getOrDefault(player.getUUID(), 1) : 1;
+    }
+
+    public static int cycleFlightSpeed(ServerPlayer player) {
+        if (player == null) return 1;
+        int cur = getFlightSpeedLevel(player);
+        int next = (cur % 3) + 1;
+        FLIGHT_SPEED_LEVEL.put(player.getUUID(), next);
+        player.getAbilities().setFlyingSpeed(0.05F * next);
+        player.onUpdateAbilities();
+        player.sendSystemMessage(Component.literal("✦ Швидкість польоту: " + next + "x").withColor(0x00F5D4));
+        return next;
+    }
+
+    public static void setXpLevel(ServerPlayer player, int level) {
+        if (player == null) return;
+        int clamped = Math.max(0, Math.min(1000, level));
+        player.experienceLevel = clamped;
+        player.experienceProgress = 0.0F;
+        player.totalExperience = 0;
+        player.connection.send(new ClientboundSetExperiencePacket(0.0F, 0, clamped));
+        player.sendSystemMessage(Component.literal("✦ Рівень XP встановлено: " + clamped).withColor(0x00F5D4));
+    }
+
+    public static void resetTestSettings(ServerPlayer player) {
+        if (player == null) return;
+        UUID id = player.getUUID();
+        PORTAL_LEVEL_CHECK.remove(id);
+        FAKE_ADVANCEMENTS.remove(id);
+        SIMULATED_ROLE.remove(id);
+        FLIGHT_SPEED_LEVEL.remove(id);
+        player.getAbilities().setFlyingSpeed(0.05F);
+        player.onUpdateAbilities();
+        MinecraftServer server = player.level().getServer();
+        if (server != null) {
+            if (isInTestMode(player)) {
+                setBacScore(server, player, 0);
+            }
+            server.getCommands().sendCommands(player);
+        }
+        LhtrkPortalsMod.clearCooldown(id);
+        LhtrkAccessMod.clearCombatCooldown(id);
+        player.sendSystemMessage(Component.literal("✦ Налаштування тест-моду скинуто (перевірка порталів ВИМК, роль звичайна, політ 1x, кулдауни очищено).").withColor(0x00F5D4));
+    }
+
+    public static int enableFor(CommandSourceStack actor, ServerPlayer target, Logger logger) {
+        if (target == null) return 0;
+        int res = enable(target, logger);
+        if (res > 0 && actor != null && actor.getEntity() != target) {
+            String actorName = actor.getTextName();
+            target.sendSystemMessage(Component.literal("✦ " + actorName + " увімкнув для тебе тест-мод. Меню: /tm").withColor(0xFEE440));
+            actor.sendSuccess(() -> Component.literal("✦ Тест-мод увімкнено для " + target.getName().getString()).withColor(0x00F5D4), true);
+        }
+        return res;
+    }
+
+    public static int disableFor(CommandSourceStack actor, ServerPlayer target, Logger logger, boolean stayHere) {
+        if (target == null) return 0;
+        int res = disable(target, logger, stayHere);
+        if (res > 0 && actor != null && actor.getEntity() != target) {
+            String actorName = actor.getTextName();
+            target.sendSystemMessage(Component.literal("✦ " + actorName + " вимкнув твій тест-мод.").withColor(0xFEE440));
+            actor.sendSuccess(() -> Component.literal("✦ Тест-мод вимкнено для " + target.getName().getString()).withColor(0x00F5D4), true);
+        }
+        return res;
+    }
+
+    public static List<ServerPlayer> getOnlineTestModePlayers(MinecraftServer server) {
+        List<ServerPlayer> list = new ArrayList<>();
+        if (server == null) return list;
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            if (isInTestMode(sp)) list.add(sp);
+        }
+        return list;
+    }
+
+    public static int getActiveTestModeCount() {
+        return ACTIVE_TEST_MODE.size();
     }
 
     public static int enable(ServerPlayer player, Logger logger) {
@@ -271,6 +482,10 @@ public final class TestModeManager {
             MinecraftServer server = player.level().getServer();
             KEEP_CONTAINERS.remove(player.getUUID());
             SNAPSHOTTED_CONTAINERS.remove(player.getUUID());
+            PORTAL_LEVEL_CHECK.remove(player.getUUID());
+            FAKE_ADVANCEMENTS.remove(player.getUUID());
+            SIMULATED_ROLE.remove(player.getUUID());
+            FLIGHT_SPEED_LEVEL.remove(player.getUUID());
             Files.deleteIfExists(containersPath(player));
             Files.deleteIfExists(keepFlagPath(player.getUUID()));
 
@@ -332,14 +547,17 @@ public final class TestModeManager {
             player.getAdvancements().reload(server.getAdvancements());
             player.getAdvancements().flushDirty(player, false);
             setBacScore(server, player, 0);
+            player.getAbilities().setFlyingSpeed(0.05F);
+            player.onUpdateAbilities();
             player.setGameMode(GameType.CREATIVE);
 
             updateRedName(server, player, true);
 
             NbtIo.writeCompressed(savedTag, nbtPath(player));
             ACTIVE_TEST_MODE.add(player.getUUID());
+            server.getCommands().sendCommands(player);
 
-            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар виживання збережено, завантажено тестовий інвентар. Відкат скринь активний (/tm keep щоб вимкнути).")
+            player.sendSystemMessage(Component.literal("✦ Тестовий режим УВІМКНЕНО! Інвентар виживання збережено, завантажено тестовий інвентар. Відкат скринь активний (/tm keep щоб вимкнути).\nВідкрити меню тест-моду: /tm · Перевірка рівня порталів за замовчуванням ВИМКНЕНА.")
                     .withColor(0xFEE440));
             return 1;
         } catch (Exception e) {
@@ -375,6 +593,12 @@ public final class TestModeManager {
             }
             KEEP_CONTAINERS.remove(player.getUUID());
             SNAPSHOTTED_CONTAINERS.remove(player.getUUID());
+            PORTAL_LEVEL_CHECK.remove(player.getUUID());
+            FAKE_ADVANCEMENTS.remove(player.getUUID());
+            SIMULATED_ROLE.remove(player.getUUID());
+            FLIGHT_SPEED_LEVEL.remove(player.getUUID());
+            player.getAbilities().setFlyingSpeed(0.05F);
+            player.onUpdateAbilities();
             Files.deleteIfExists(containersPath(player));
             Files.deleteIfExists(keepFlagPath(player.getUUID()));
 

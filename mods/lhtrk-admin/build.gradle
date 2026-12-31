@@ -8,4 +8,5 @@ dependencies {
     implementation project(':lhtrk-portals')
     implementation project(':lhtrk-milestones')
     implementation project(':lhtrk-rofl')
+    implementation libs.sgui
 }

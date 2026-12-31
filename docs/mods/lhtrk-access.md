@@ -31,7 +31,7 @@
 
 ## 2. Core Mechanics & Invariants
 
-- **Role Hierarchy:** `Moder` (`moder.json`) > `Media` (`media.json`) > `Player` (`subscribers.json`) > `Guest` (default). `isFullPlayer(p)` is `isSubscriber || isMedia || isModer`.
+- **Role Hierarchy:** `Moder` (`moder.json`) > `Media` (`media.json`) > `Player` (`subscribers.json`) > `Guest` (default). `isFullPlayer(p)` returns `true` for OPs (when not simulating `guest` in test mode) as well as `isSubscriber || isMedia || isModer`. During test mode, `setTestModeRoleOverride` allows simulating `guest`, `sub`, `media`, or `moder`.
 - **UUID-Bound Security:** Once an entry has a bound UUID, `syncListOnJoin` matches strictly by UUID (never hijacks another player's role on name change). Only Console/OP can demote a Moder via `/unsub` or `/unmoder`.
 - **Guest Sandbox (`mayak:mayak`):**
   - Enforced Adventure mode + hidden `MINING_FATIGUE` V, full hunger/saturation/air, damage immunity (except `GENERIC_KILL` and `/k`), mob pacification (`24` blocks) and creeper defuse (`7` blocks) every 10 ticks.
@@ -58,12 +58,12 @@
 | `/sublist` (`/sl`), `/subreload` (`/sr`) | Staff | Lists `subscribers.json` / reloads all 3 whitelists & updates online players. |
 | `/media <p>` (`/md`), `/unmedia <p>` (`/unmd`), `/medialist` (`/ml`) | Staff | Manages `media.json`. |
 | `/media link <p> <twitch\|youtube> <ch>`, `/media unlink <p> <platform>` | Staff | Links/unlinks validated Twitch/YouTube channel for live tracking. |
-| `/stream <twitch\|youtube> <ch>`, `/stream off <platform>` | Media | Self-service stream channel linking. |
+| `/stream <twitch\|youtube> <ch>`, `/stream off <platform>` | Media or OP | Self-service stream channel linking (auto-adds OP to `media.json` on first link). |
 | `/moder <p>` (`/mod`), `/unmoder <p>` (`/unmod`), `/moderlist` (`/modlist`) | OP / Console | Manages `moder.json`. |
 | `/k <target>` | Staff | Force-kills target bypassing Guest invulnerability. |
-| `/stuck` | Guests only | Teleports Guest back to Mayak spawn (`stuckCooldownSeconds = 600`). |
-| `/creative` (`/креатив`, `/cr`) | Test Mode only | Transfers to `creativeTargetServer` (normal players use the Creative portal). |
-| `/survival` (`/основа`, `/маяк`, `/hub`, `/виживання`, `/назад`) | Creative server or Test Mode | Returns player to `survivalTargetServer`. |
+| `/stuck` | Guests or OP | Teleports back to Mayak spawn (`stuckCooldownSeconds = 600`, bypassed for OP). |
+| `/creative` (`/креатив`, `/cr`) | OP or Test Mode | Transfers to `creativeTargetServer` (OP outside test mode bypasses checks; normal players use the Creative portal). |
+| `/survival` (`/основа`, `/маяк`, `/hub`, `/виживання`, `/назад`) | Creative server, OP, or Test Mode | Returns player to `survivalTargetServer`. |
 
 ---
 
