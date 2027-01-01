@@ -9,13 +9,13 @@
 
 - **What this is:** Server-side Fabric mod suite (10 custom modules + shared JiJ library `lhtrk-core`) and bundled server resource pack (`resourcepack/`) for the **Mayak (`LHTRK sndct`)** Minecraft server network.
 - **Target stack:**
-  - **Minecraft:** `26.3` (official **Mojang mappings** — NOT Yarn!)
+  - **Minecraft:** `26.4.1` (official **Mojang mappings** — NOT Yarn!)
   - **Fabric Loader:** `0.20.1` (`>=0.16.0`)
-  - **Fabric API:** `0.169.4+26.3`
+  - **Fabric API:** `0.170.1+26.4.1`
   - **Java:** `25` (`options.release = 25`)
   - **Gradle:** `9.9.0` with `fabric-loom 1.20.2` (versions centralized in `gradle/libs.versions.toml`)
-  - **Optional/External Mods:** `placeholder-api 3.2.0+26.3`, `sgui 2.2.1+26.3`, `bluemap-api 2.8.4`
-  - **Current Version:** `gradle.properties` (`version=1.13.0`)
+  - **Optional/External Mods:** `placeholder-api 3.3.0+26.4`, `sgui 2.3.0+26.4`, `bluemap-api 2.8.4`
+  - **Current Version:** `gradle.properties` (`version=1.14.0`)
 
 ---
 

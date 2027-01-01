@@ -1,12 +1,12 @@
 # LHTRK-Mods 🗼
 
 [![Latest Release](https://img.shields.io/github/v/release/lihtaryk0ff/mayak-lhtrk-mods?style=for-the-badge&color=blue)](https://github.com/lihtaryk0ff/mayak-lhtrk-mods/releases/latest)
-[![Minecraft](https://img.shields.io/badge/Minecraft-26.3-62B47A?style=for-the-badge)](#встановлення-)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.4.1-62B47A?style=for-the-badge)](#встановлення-)
 [![Fabric](https://img.shields.io/badge/Fabric-Loader%200.20.1-DBB69C?style=for-the-badge)](#встановлення-)
 [![Java](https://img.shields.io/badge/Java-25-ED8B00?style=for-the-badge)](#збірка-з-вихідного-коду-%EF%B8%8F)
 [![License](https://img.shields.io/badge/License-CC0--1.0-00F5D4?style=for-the-badge)](LICENSE)
 
-**Набір серверних модів на Fabric та оптимізований серверний ресурс-пак для Minecraft-сервера «Маяк» (`LHTRK sndct`) — під Minecraft `26.3` і Java `25`.**
+**Набір серверних модів на Fabric та оптимізований серверний ресурс-пак для Minecraft-сервера «Маяк» (`LHTRK sndct`) — під Minecraft `26.4.1` і Java `25`.**
 
 Усі власні модулі працюють зі сторони сервера та використовують спільну внутрішню бібліотеку `lhtrk-core`, яка автоматично вшивається в кожен `.jar` через **Jar-in-Jar** (`META-INF/jars/`).
 
@@ -31,9 +31,9 @@
 
 ### Серверні моди
 1. Завантажте **`LHTRK-Mods-all.zip`** або потрібні **`lhtrk-*.jar`** з останнього релізу.
-2. Покладіть `.jar` файли в папку `mods/` вашого Fabric-сервера (Minecraft `26.3`, Fabric Loader `0.20.1+`).
+2. Покладіть `.jar` файли в папку `mods/` вашого Fabric-сервера (Minecraft `26.4.1`, Fabric Loader `0.20.1+`).
    > Окремого `lhtrk-core.jar` качати не потрібно — він уже вшитий у кожен мод.
-3. Переконайтеся, що встановлено **Fabric API** (`0.169.4+26.3`).
+3. Переконайтеся, що встановлено **Fabric API** (`0.170.1+26.4.1`).
 
 ### Серверний ресурс-пак
 1. Завантажте **`mayak-resourcepack.zip`** та **`mayak-resourcepack.zip.sha1`** з того ж релізу.
@@ -45,8 +45,8 @@
 
 > [!TIP]
 > **Додаткові залежності модулів:**
-> - `lhtrk-placeholders` потребує **Text Placeholder API** (`3.2.0+26.3`).
-> - `lhtrk-profile`, `lhtrk-zones` та `lhtrk-admin` використовують **SGUI** (`2.2.1+26.3`).
+> - `lhtrk-placeholders` потребує **Text Placeholder API** (`3.3.0+26.4`).
+> - `lhtrk-profile`, `lhtrk-zones` та `lhtrk-admin` використовують **SGUI** (`2.3.0+26.4`).
 > - `lhtrk-zones` підтримує інтеграцію з **BlueMap** (`2.8.4`, опційно).
 
 ---
