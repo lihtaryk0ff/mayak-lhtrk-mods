@@ -24,7 +24,7 @@ import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import lhtrk_sndct.core.LhtrkSuggest;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -397,7 +397,7 @@ public class LhtrkAdminMod implements ModInitializer {
                                         })))
                         .then(Commands.literal("role")
                                 .then(Commands.argument("role", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 java.util.List.of("none", "guest", "sub", "media", "moder"), builder))
                                         .executes(ctx -> {
                                             TestModeManager.setSimulatedRole(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "role"));

@@ -24,7 +24,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import lhtrk_sndct.core.LhtrkSuggest;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.core.BlockPos;
@@ -808,7 +808,7 @@ public class LhtrkAccessMod implements ModInitializer {
             dispatcher.register(Commands.literal("sub")
                     .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("player", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     ctx.getSource().getServer().getPlayerNames(), builder))
                             .executes(ctx -> {
                                 String targetName = StringArgumentType.getString(ctx, "player");
@@ -850,7 +850,7 @@ public class LhtrkAccessMod implements ModInitializer {
                                 PLAYERS_WHITELIST.forEach(s -> names.add(s.name));
                                 MEDIA_WHITELIST.forEach(s -> names.add(s.name));
                                 MODER_WHITELIST.forEach(s -> names.add(s.name));
-                                return SharedSuggestionProvider.suggest(names, builder);
+                                return LhtrkSuggest.suggest(names, builder);
                             })
                             .executes(ctx -> {
                                 String targetName = StringArgumentType.getString(ctx, "player");
@@ -930,10 +930,10 @@ public class LhtrkAccessMod implements ModInitializer {
                         .requires(LhtrkAccessMod::hasStaffAccess)
                         .then(Commands.literal("link")
                                 .then(Commands.argument("player", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
                                         .then(Commands.argument("platform", StringArgumentType.word())
-                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("twitch", "youtube"), builder))
                                                 .then(Commands.argument("channel", StringArgumentType.greedyString())
                                                         .executes(ctx -> {
                                                             String targetName = StringArgumentType.getString(ctx, "player");
@@ -943,17 +943,17 @@ public class LhtrkAccessMod implements ModInitializer {
                                                         })))))
                         .then(Commands.literal("unlink")
                                 .then(Commands.argument("player", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
                                         .then(Commands.argument("platform", StringArgumentType.word())
-                                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("twitch", "youtube"), builder))
                                                 .executes(ctx -> {
                                                     String targetName = StringArgumentType.getString(ctx, "player");
                                                     String platform = StringArgumentType.getString(ctx, "platform");
                                                     return handleMediaLink(ctx.getSource().getServer(), targetName, platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
                                                 }))))
                         .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
                                 .executes(ctx -> {
                                     String targetName = StringArgumentType.getString(ctx, "player");
@@ -985,14 +985,14 @@ public class LhtrkAccessMod implements ModInitializer {
                     .requires(source -> source.getEntity() instanceof ServerPlayer sp && (isMedia(sp) || isConsoleOrOp(source)))
                     .then(Commands.literal("off")
                             .then(Commands.argument("platform", StringArgumentType.word())
-                                    .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                                    .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("twitch", "youtube"), builder))
                                     .executes(ctx -> {
                                         ServerPlayer self = ctx.getSource().getPlayerOrException();
                                         String platform = StringArgumentType.getString(ctx, "platform");
                                         return handleMediaLink(ctx.getSource().getServer(), self.getName().getString(), platform, "", ctx.getSource()::sendSuccess, ctx.getSource()::sendFailure);
                                     })))
                     .then(Commands.argument("platform", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(List.of("twitch", "youtube"), builder))
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("twitch", "youtube"), builder))
                             .then(Commands.argument("channel", StringArgumentType.greedyString())
                                     .executes(ctx -> {
                                         ServerPlayer self = ctx.getSource().getPlayerOrException();
@@ -1005,7 +1005,7 @@ public class LhtrkAccessMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(LhtrkAccessMod::hasStaffAccess)
                         .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
                                 .executes(ctx -> {
                                     String targetName = StringArgumentType.getString(ctx, "player");
@@ -1102,7 +1102,7 @@ public class LhtrkAccessMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(LhtrkAccessMod::isConsoleOrOp)
                         .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
                                 .executes(ctx -> {
                                     String targetName = StringArgumentType.getString(ctx, "player");
@@ -1134,7 +1134,7 @@ public class LhtrkAccessMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(LhtrkAccessMod::isConsoleOrOp)
                         .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         MODER_WHITELIST.stream().map(s -> s.name).toList(), builder))
                                 .executes(ctx -> {
                                     String targetName = StringArgumentType.getString(ctx, "player");

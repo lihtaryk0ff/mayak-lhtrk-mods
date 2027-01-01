@@ -3330,10 +3330,7 @@ public final class ProfileDialog {
                 out.append(fmt);
             }
         } else {
-            contents.visit(str -> {
-                out.append(str);
-                return Optional.empty();
-            });
+            out.append(MutableComponent.create(contents).getString());
         }
         for (Component sib : comp.getSiblings()) {
             appendUkrainian(sib, out);
@@ -3381,7 +3378,7 @@ public final class ProfileDialog {
 
     private static int exactPixelWidth(Component comp) {
         final int[] total = {0};
-        comp.visit((style, text) -> {
+        LhtrkText.walkStyled(comp, Style.EMPTY, (style, text) -> {
             boolean bold = style.isBold();
             FontDescription font = style.getFont();
             Map<Integer, Integer> customFontMap = null;
@@ -3430,8 +3427,7 @@ public final class ProfileDialog {
                 }
                 total[0] += w + (bold && !isIcon ? 1 : 0);
             }
-            return Optional.empty();
-        }, Style.EMPTY);
+        });
         return total[0];
     }
 
