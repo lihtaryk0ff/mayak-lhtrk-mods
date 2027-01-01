@@ -1,5 +1,11 @@
 package lhtrk_sndct.core;
 
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+
+import java.util.function.BiConsumer;
+
 /**
  * Shared text sanitization and Ukrainian localization helpers for LHTRK modules.
  *
@@ -61,5 +67,21 @@ public final class LhtrkText {
             return few;
         }
         return many;
+    }
+
+    /**
+     * Walks a {@link Component} tree depth-first, supplying each non-empty node's effective
+     * {@link Style} and plain text without depending on Mojang's changing {@code FormattedText.visit} signature.
+     */
+    public static void walkStyled(Component comp, Style inherited, BiConsumer<Style, String> consumer) {
+        if (comp == null) return;
+        Style effective = comp.getStyle().applyTo(inherited);
+        String selfText = MutableComponent.create(comp.getContents()).getString();
+        if (!selfText.isEmpty()) {
+            consumer.accept(effective, selfText);
+        }
+        for (Component sib : comp.getSiblings()) {
+            walkStyled(sib, effective, consumer);
+        }
     }
 }

@@ -1026,7 +1026,7 @@ public final class CoopDialog {
 
     private static int estimatePixelWidth(Component comp) {
         int[] total = {0};
-        comp.visit((style, text) -> {
+        LhtrkText.walkStyled(comp, Style.EMPTY, (style, text) -> {
             boolean isHeader = FONT_HEADER_SANS.equals(style.getFont()) || FONT_HEADER_BOOK.equals(style.getFont());
             for (int i = 0; i < text.length(); i++) {
                 int cp = text.charAt(i);
@@ -1050,8 +1050,7 @@ public final class CoopDialog {
                 int w = charPxWidth(cp);
                 total[0] += w + (isHeader ? 1 : 0);
             }
-            return Optional.empty();
-        }, Style.EMPTY);
+        });
         return total[0];
     }
 
