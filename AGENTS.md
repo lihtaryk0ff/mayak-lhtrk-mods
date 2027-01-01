@@ -15,7 +15,7 @@
   - **Java:** `25` (`options.release = 25`)
   - **Gradle:** `9.9.0` with `fabric-loom 1.20.2` (versions centralized in `gradle/libs.versions.toml`)
   - **Optional/External Mods:** `placeholder-api 3.3.0+26.4`, `sgui 2.3.0+26.4`, `bluemap-api 2.8.4`
-  - **Current Version:** `gradle.properties` (`version=1.14.1`)
+  - **Current Version:** `gradle.properties` (`version=1.14.2`)
 
 ---
 

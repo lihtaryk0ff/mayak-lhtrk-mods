@@ -3,9 +3,9 @@ package lhtrk_sndct.zones;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import lhtrk_sndct.access.ActionBarBus;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.core.LhtrkJson;
@@ -620,11 +620,11 @@ public class LhtrkZonesMod implements ModInitializer {
             // OP-only UI Tour command for automated live screenshot QA: /regtour <player> <screen>
             dispatcher.register(Commands.literal("regtour")
                     .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
-                    .then(Commands.argument("player", StringArgumentType.word())
-                            .then(Commands.argument("screen", StringArgumentType.word())
+                    .then(Commands.argument("player", StringArgument.word())
+                            .then(Commands.argument("screen", StringArgument.word())
                                     .executes(ctx -> {
-                                        String pName = StringArgumentType.getString(ctx, "player");
-                                        String screen = StringArgumentType.getString(ctx, "screen");
+                                        String pName = StringArgument.getString(ctx, "player");
+                                        String screen = StringArgument.getString(ctx, "screen");
                                         ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
                                         if (target == null) {
                                             ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
@@ -649,48 +649,48 @@ public class LhtrkZonesMod implements ModInitializer {
                             return 1;
                         })
                         .then(Commands.literal("create")
-                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                .then(Commands.argument("name", StringArgument.greedyString())
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                            String name = StringArgumentType.getString(ctx, "name").trim();
+                                            String name = StringArgument.getString(ctx, "name").trim();
                                             RegionDialog.openCreateWithPrefilledName(player, name);
                                             return 1;
                                         })))
                         .then(Commands.literal("move")
                                 .executes(ctx -> moveOwnZone(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("rename")
-                                .then(Commands.argument("name", StringArgumentType.greedyString())
-                                        .executes(ctx -> renameOwnZone(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name").trim()))))
+                                .then(Commands.argument("name", StringArgument.greedyString())
+                                        .executes(ctx -> renameOwnZone(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "name").trim()))))
                         .then(Commands.literal("style")
-                                .then(Commands.argument("style", StringArgumentType.word())
+                                .then(Commands.argument("style", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(ZoneStyle.ids(), builder))
-                                        .executes(ctx -> changeOwnStyle(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "style")))))
+                                        .executes(ctx -> changeOwnStyle(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "style")))))
                         .then(Commands.literal("purpose")
-                                .then(Commands.argument("purpose", StringArgumentType.greedyString())
+                                .then(Commands.argument("purpose", StringArgument.greedyString())
                                         .suggests((ctx, builder) -> {
                                             List<String> opts = new ArrayList<>(getConfiguredPurposes());
                                             opts.add("clear");
                                             return LhtrkSuggest.suggest(opts, builder);
                                         })
-                                        .executes(ctx -> changeOwnPurpose(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "purpose")))))
+                                        .executes(ctx -> changeOwnPurpose(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "purpose")))))
                         .then(Commands.literal("renew")
                                 .executes(ctx -> renewOwnZoneOrSub(ctx.getSource().getPlayerOrException(), null))
-                                .then(Commands.argument("name", StringArgumentType.greedyString())
-                                        .executes(ctx -> renewOwnZoneOrSub(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "name").trim()))))
+                                .then(Commands.argument("name", StringArgument.greedyString())
+                                        .executes(ctx -> renewOwnZoneOrSub(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "name").trim()))))
                         .then(Commands.literal("open")
-                                .then(Commands.argument("allowed", BoolArgumentType.bool())
-                                        .executes(ctx -> changeOwnOpen(ctx.getSource().getPlayerOrException(), BoolArgumentType.getBool(ctx, "allowed")))))
+                                .then(Commands.argument("allowed", BooleanArgument.bool())
+                                        .executes(ctx -> changeOwnOpen(ctx.getSource().getPlayerOrException(), BooleanArgument.getBool(ctx, "allowed")))))
                         .then(Commands.literal("status")
-                                .then(Commands.argument("type", StringArgumentType.word())
+                                .then(Commands.argument("type", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("private", "open", "proposals"), builder))
-                                        .executes(ctx -> changeOwnBaseType(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "type")))))
+                                        .executes(ctx -> changeOwnBaseType(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "type")))))
                         .then(Commands.literal("add")
-                                .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("player", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
-                                        .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), true))))
+                                        .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "player"), true))))
                         .then(Commands.literal("remove")
-                                .then(Commands.argument("player", StringArgumentType.word())
-                                        .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), false))))
+                                .then(Commands.argument("player", StringArgument.word())
+                                        .executes(ctx -> modifyMember(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "player"), false))))
                         .then(Commands.literal("leave")
                                 .executes(ctx -> leaveZone(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("show")
@@ -703,69 +703,69 @@ public class LhtrkZonesMod implements ModInitializer {
                                 .executes(ctx -> listZones(ctx.getSource())))
                         .then(Commands.literal("permanent")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                                .then(Commands.argument("target", StringArgumentType.word())
+                                .then(Commands.argument("target", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                        .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), true, null))
-                                        .then(Commands.argument("sizeChunks", IntegerArgumentType.integer(3, 15))
-                                                .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), true, IntegerArgumentType.getInteger(ctx, "sizeChunks"))))))
+                                        .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgument.getString(ctx, "target"), true, null))
+                                        .then(Commands.argument("sizeChunks", IntegerArgument.integer(3, 15))
+                                                .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgument.getString(ctx, "target"), true, IntegerArgument.getInteger(ctx, "sizeChunks"))))))
                         .then(Commands.literal("unpermanent")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                                .then(Commands.argument("target", StringArgumentType.word())
+                                .then(Commands.argument("target", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                        .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), false, null))))
+                                        .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgument.getString(ctx, "target"), false, null))))
                         .then(Commands.literal("adminremove")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                                .then(Commands.argument("target", StringArgumentType.word())
+                                .then(Commands.argument("target", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                        .executes(ctx -> adminRemoveZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                        .executes(ctx -> adminRemoveZone(ctx.getSource(), StringArgument.getString(ctx, "target")))))
                         .then(Commands.literal("adminkick")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                                .then(Commands.argument("target", StringArgumentType.word())
+                                .then(Commands.argument("target", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                        .then(Commands.argument("member", StringArgumentType.word())
-                                                .executes(ctx -> adminKickMember(ctx.getSource(), StringArgumentType.getString(ctx, "target"), StringArgumentType.getString(ctx, "member"))))))
+                                        .then(Commands.argument("member", StringArgument.word())
+                                                .executes(ctx -> adminKickMember(ctx.getSource(), StringArgument.getString(ctx, "target"), StringArgument.getString(ctx, "member"))))))
                         .then(Commands.literal("poi")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.literal("add")
-                                        .then(Commands.argument("type", StringArgumentType.word())
+                                        .then(Commands.argument("type", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("bridge", "metro", "port"), builder))
-                                                .then(Commands.argument("name", StringArgumentType.greedyString())
-                                                        .executes(ctx -> addInfraPoi(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "type"), StringArgumentType.getString(ctx, "name").trim())))))
+                                                .then(Commands.argument("name", StringArgument.greedyString())
+                                                        .executes(ctx -> addInfraPoi(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "type"), StringArgument.getString(ctx, "name").trim())))))
                                 .then(Commands.literal("remove")
-                                        .then(Commands.argument("name", StringArgumentType.greedyString())
-                                                .executes(ctx -> removeInfraPoi(ctx.getSource(), StringArgumentType.getString(ctx, "name").trim())))))
+                                        .then(Commands.argument("name", StringArgument.greedyString())
+                                                .executes(ctx -> removeInfraPoi(ctx.getSource(), StringArgument.getString(ctx, "name").trim())))))
                         .then(Commands.literal("admin")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.literal("promote")
-                                        .then(Commands.argument("target", StringArgumentType.word())
+                                        .then(Commands.argument("target", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                                .executes(ctx -> adminPromoteZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                                .executes(ctx -> adminPromoteZone(ctx.getSource(), StringArgument.getString(ctx, "target")))))
                                 .then(Commands.literal("setlevel")
-                                        .then(Commands.argument("target", StringArgumentType.word())
+                                        .then(Commands.argument("target", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 3))
-                                                        .executes(ctx -> adminSetZoneLevel(ctx.getSource(), StringArgumentType.getString(ctx, "target"), IntegerArgumentType.getInteger(ctx, "level"))))))
+                                                .then(Commands.argument("level", IntegerArgument.integer(0, 3))
+                                                        .executes(ctx -> adminSetZoneLevel(ctx.getSource(), StringArgument.getString(ctx, "target"), IntegerArgument.getInteger(ctx, "level"))))))
                                 .then(Commands.literal("approve-subs")
-                                        .then(Commands.argument("target", StringArgumentType.word())
+                                        .then(Commands.argument("target", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                                .executes(ctx -> adminApproveSubs(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
+                                                .executes(ctx -> adminApproveSubs(ctx.getSource(), StringArgument.getString(ctx, "target")))))
                                 .then(Commands.literal("grant")
-                                        .then(Commands.argument("player", StringArgumentType.word())
+                                        .then(Commands.argument("player", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
-                                                .then(Commands.argument("level", IntegerArgumentType.integer(2, 3))
-                                                        .then(Commands.argument("days", IntegerArgumentType.integer(1, 180))
-                                                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                                .then(Commands.argument("level", IntegerArgument.integer(2, 3))
+                                                        .then(Commands.argument("days", IntegerArgument.integer(1, 180))
+                                                                .then(Commands.argument("name", StringArgument.greedyString())
                                                                         .executes(ctx -> adminGrantZone(
                                                                                 ctx.getSource(),
-                                                                                StringArgumentType.getString(ctx, "player"),
-                                                                                IntegerArgumentType.getInteger(ctx, "level"),
-                                                                                IntegerArgumentType.getInteger(ctx, "days"),
-                                                                                StringArgumentType.getString(ctx, "name").trim())))))))
+                                                                                StringArgument.getString(ctx, "player"),
+                                                                                IntegerArgument.getInteger(ctx, "level"),
+                                                                                IntegerArgument.getInteger(ctx, "days"),
+                                                                                StringArgument.getString(ctx, "name").trim())))))))
                                 .then(Commands.literal("extend")
-                                        .then(Commands.argument("target", StringArgumentType.word())
+                                        .then(Commands.argument("target", StringArgument.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
-                                                .then(Commands.argument("days", IntegerArgumentType.integer(1, 180))
-                                                        .executes(ctx -> adminExtendZone(ctx.getSource(), StringArgumentType.getString(ctx, "target"), IntegerArgumentType.getInteger(ctx, "days")))))))
+                                                .then(Commands.argument("days", IntegerArgument.integer(1, 180))
+                                                        .executes(ctx -> adminExtendZone(ctx.getSource(), StringArgument.getString(ctx, "target"), IntegerArgument.getInteger(ctx, "days")))))))
                         .then(Commands.literal("reload")
                                 .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .executes(ctx -> {
@@ -791,48 +791,48 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("info")
                                 .executes(ctx -> showCoopInfo(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("create")
-                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                .then(Commands.argument("name", StringArgument.greedyString())
                                         .executes(ctx -> {
                                             ServerPlayer p = ctx.getSource().getPlayerOrException();
-                                            String n = StringArgumentType.getString(ctx, "name").trim();
+                                            String n = StringArgument.getString(ctx, "name").trim();
                                             CoopManager.ActionResult res = COOP_MANAGER.createCoop(p.getUUID(), p.getName().getString(), n, System.currentTimeMillis());
                                             p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
                                             if (res.ok()) CoopDialog.openMain(p);
                                             return res.ok() ? 1 : 0;
                                         })))
                         .then(Commands.literal("rename")
-                                .then(Commands.argument("name", StringArgumentType.greedyString())
+                                .then(Commands.argument("name", StringArgument.greedyString())
                                         .executes(ctx -> {
                                             ServerPlayer p = ctx.getSource().getPlayerOrException();
-                                            String n = StringArgumentType.getString(ctx, "name").trim();
+                                            String n = StringArgument.getString(ctx, "name").trim();
                                             CoopManager.ActionResult res = COOP_MANAGER.renameCoop(p.getUUID(), n, System.currentTimeMillis());
                                             p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
                                             return res.ok() ? 1 : 0;
                                         })))
                         .then(Commands.literal("transfer")
-                                .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("player", StringArgument.word())
                                         .executes(ctx -> {
                                             ServerPlayer p = ctx.getSource().getPlayerOrException();
-                                            String t = StringArgumentType.getString(ctx, "player");
+                                            String t = StringArgument.getString(ctx, "player");
                                             CoopManager.ActionResult res = COOP_MANAGER.transferLeadership(p.getUUID(), t);
                                             p.sendSystemMessage(Component.literal(res.message()).withColor(res.ok() ? 0x00F5D4 : 0xFF5555));
                                             return res.ok() ? 1 : 0;
                                         })))
                         .then(Commands.literal("invite")
-                                .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("player", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
-                                        .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), null))
-                                        .then(Commands.argument("name", StringArgumentType.greedyString())
-                                                .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player"), StringArgumentType.getString(ctx, "name").trim())))))
+                                        .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "player"), null))
+                                        .then(Commands.argument("name", StringArgument.greedyString())
+                                                .executes(ctx -> coopInvite(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "player"), StringArgument.getString(ctx, "name").trim())))))
                         .then(Commands.literal("accept")
                                 .executes(ctx -> coopAccept(ctx.getSource().getPlayerOrException())))
                         .then(Commands.literal("kick")
-                                .then(Commands.argument("player", StringArgumentType.word())
-                                        .executes(ctx -> coopKick(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "player")))))
+                                .then(Commands.argument("player", StringArgument.word())
+                                        .executes(ctx -> coopKick(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "player")))))
                         .then(Commands.literal("vote")
-                                .then(Commands.argument("decision", StringArgumentType.word())
+                                .then(Commands.argument("decision", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("yes", "no", "так", "ні"), builder))
-                                        .executes(ctx -> coopVote(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "decision")))))
+                                        .executes(ctx -> coopVote(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "decision")))))
                         .then(Commands.literal("leave")
                                 .executes(ctx -> coopLeave(ctx.getSource().getPlayerOrException()))));
             }
@@ -840,11 +840,11 @@ public class LhtrkZonesMod implements ModInitializer {
             // OP-only UI Tour command for CoopDialog QA: /cooptour <player> <screen>
             dispatcher.register(Commands.literal("cooptour")
                     .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
-                    .then(Commands.argument("player", StringArgumentType.word())
-                            .then(Commands.argument("screen", StringArgumentType.word())
+                    .then(Commands.argument("player", StringArgument.word())
+                            .then(Commands.argument("screen", StringArgument.word())
                                     .executes(ctx -> {
-                                        String pName = StringArgumentType.getString(ctx, "player");
-                                        String screen = StringArgumentType.getString(ctx, "screen");
+                                        String pName = StringArgument.getString(ctx, "player");
+                                        String screen = StringArgument.getString(ctx, "screen");
                                         ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
                                         if (target == null) {
                                             ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));

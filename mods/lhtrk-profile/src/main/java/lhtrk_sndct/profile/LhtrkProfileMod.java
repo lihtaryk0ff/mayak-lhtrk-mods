@@ -1,7 +1,7 @@
 package lhtrk_sndct.profile;
 
 import lhtrk_sndct.core.LhtrkPerms;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
@@ -153,13 +153,13 @@ public class LhtrkProfileMod implements ModInitializer {
             // OP-only UI Tour command for automated live screenshot QA: /uitour <player> <theme> <screen>
             dispatcher.register(Commands.literal("uitour")
                     .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
-                    .then(Commands.argument("player", StringArgumentType.word())
-                            .then(Commands.argument("theme", StringArgumentType.word())
-                                    .then(Commands.argument("screen", StringArgumentType.word())
+                    .then(Commands.argument("player", StringArgument.word())
+                            .then(Commands.argument("theme", StringArgument.word())
+                                    .then(Commands.argument("screen", StringArgument.word())
                                             .executes(ctx -> {
-                                                String pName = StringArgumentType.getString(ctx, "player");
-                                                String themeId = StringArgumentType.getString(ctx, "theme");
-                                                String screen = StringArgumentType.getString(ctx, "screen");
+                                                String pName = StringArgument.getString(ctx, "player");
+                                                String themeId = StringArgument.getString(ctx, "theme");
+                                                String screen = StringArgument.getString(ctx, "screen");
                                                 ServerPlayer target = ctx.getSource().getServer().getPlayerList().getPlayerByName(pName);
                                                 if (target == null) {
                                                     ctx.getSource().sendFailure(Component.literal("Player not online: " + pName));
@@ -226,7 +226,7 @@ public class LhtrkProfileMod implements ModInitializer {
                             return 1;
                         }));
             }
-            avNode.then(Commands.argument("url", StringArgumentType.greedyString())
+            avNode.then(Commands.argument("url", StringArgument.greedyString())
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         MinecraftServer server = ctx.getSource().getServer();
@@ -243,7 +243,7 @@ public class LhtrkProfileMod implements ModInitializer {
                         }
                         AVATAR_COOLDOWNS.put(player.getUUID(), now);
 
-                        String url = StringArgumentType.getString(ctx, "url").trim();
+                        String url = StringArgument.getString(ctx, "url").trim();
                         ProfileStorage.ProfileData data = ProfileStorage.getOrCreate(player.getUUID(), player.getName().getString());
                         player.sendSystemMessage(Component.literal("⏳ Завантажую картинку аватарки...").withColor(0x94A3B8));
                         AvatarManager.setCustomAvatarFromUrlAsync(data, url,
@@ -264,12 +264,12 @@ public class LhtrkProfileMod implements ModInitializer {
         for (String thLit : new String[]{"theme", "тема"}) {
             root.then(Commands.literal(thLit)
                     .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
-                    .then(Commands.argument("style", StringArgumentType.word())
+                    .then(Commands.argument("style", StringArgument.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
                             .executes(ctx -> {
                                 ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                String raw = StringArgumentType.getString(ctx, "style").trim().toLowerCase(Locale.ROOT);
+                                String raw = StringArgument.getString(ctx, "style").trim().toLowerCase(Locale.ROOT);
                                 String st = normalizeThemeAlias(raw);
                                 if (st == null) {
                                     ctx.getSource().sendFailure(Component.literal("◇ Доступні теми: темна (mono_dark), світла (mayak_light), сувій (book), аметист (grimoire)."));
@@ -299,7 +299,7 @@ public class LhtrkProfileMod implements ModInitializer {
                             return 1;
                         }));
             }
-            bioNode.then(Commands.argument("text", StringArgumentType.greedyString())
+            bioNode.then(Commands.argument("text", StringArgument.greedyString())
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         if (!LhtrkAccessMod.isFullPlayer(player)) {
@@ -313,7 +313,7 @@ public class LhtrkProfileMod implements ModInitializer {
                             return 0;
                         }
                         BIO_COOLDOWNS.put(player.getUUID(), now);
-                        String text = ProfileDialog.sanitizePua(StringArgumentType.getString(ctx, "text")).trim();
+                        String text = ProfileDialog.sanitizePua(StringArgument.getString(ctx, "text")).trim();
                         if (text.length() > 300) {
                             text = text.substring(0, 300);
                         }
@@ -331,18 +331,18 @@ public class LhtrkProfileMod implements ModInitializer {
         for (String wallLit : new String[]{"wall", "стіна"}) {
             root.then(Commands.literal(wallLit)
                     .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
-                    .then(Commands.argument("target", StringArgumentType.word())
+                    .then(Commands.argument("target", StringArgument.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
-                            .then(Commands.argument("text", StringArgumentType.greedyString())
+                            .then(Commands.argument("text", StringArgument.greedyString())
                                     .executes(ctx -> {
                                         ServerPlayer author = ctx.getSource().getPlayerOrException();
                                         if (!LhtrkAccessMod.isFullPlayer(author)) {
                                             ctx.getSource().sendFailure(Component.literal("◇ Залишати записи на стіні можуть лише гравці з доступом Гравця."));
                                             return 0;
                                         }
-                                        String targetName = StringArgumentType.getString(ctx, "target");
-                                        String text = ProfileDialog.sanitizePua(StringArgumentType.getString(ctx, "text")).trim();
+                                        String targetName = StringArgument.getString(ctx, "target");
+                                        String text = ProfileDialog.sanitizePua(StringArgument.getString(ctx, "text")).trim();
                                         if (text.length() > 160) {
                                             text = text.substring(0, 160);
                                         }
@@ -399,13 +399,13 @@ public class LhtrkProfileMod implements ModInitializer {
         for (String titLit : new String[]{"title", "титул"}) {
             root.then(Commands.literal(titLit)
                     .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                    .then(Commands.argument("target", StringArgumentType.word())
+                    .then(Commands.argument("target", StringArgument.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
-                            .then(Commands.argument("text", StringArgumentType.greedyString())
+                            .then(Commands.argument("text", StringArgument.greedyString())
                                     .executes(ctx -> {
-                                        String targetName = StringArgumentType.getString(ctx, "target");
-                                        String text = ProfileDialog.sanitizePua(StringArgumentType.getString(ctx, "text")).trim();
+                                        String targetName = StringArgument.getString(ctx, "target");
+                                        String text = ProfileDialog.sanitizePua(StringArgument.getString(ctx, "text")).trim();
                                         ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                         if (target == null) {
                                             ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
@@ -428,11 +428,11 @@ public class LhtrkProfileMod implements ModInitializer {
         for (String cbLit : new String[]{"clearbio", "очиститибіо"}) {
             root.then(Commands.literal(cbLit)
                     .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
-                    .then(Commands.argument("target", StringArgumentType.word())
+                    .then(Commands.argument("target", StringArgument.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                             .executes(ctx -> {
-                                String targetName = StringArgumentType.getString(ctx, "target");
+                                String targetName = StringArgument.getString(ctx, "target");
                                 ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                 if (target == null) {
                                     ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
@@ -446,12 +446,12 @@ public class LhtrkProfileMod implements ModInitializer {
         }
 
         // Target player profile: /профіль <нік>
-        root.then(Commands.argument("target", StringArgumentType.word())
+        root.then(Commands.argument("target", StringArgument.word())
                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                 .executes(ctx -> {
                     ServerPlayer viewer = ctx.getSource().getPlayerOrException();
-                    String targetName = StringArgumentType.getString(ctx, "target");
+                    String targetName = StringArgument.getString(ctx, "target");
                     ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                     if (target == null) {
                         ctx.getSource().sendFailure(Component.literal("◇ Профіль гравця '" + targetName + "' не знайдено."));
@@ -476,12 +476,12 @@ public class LhtrkProfileMod implements ModInitializer {
                     ProfileDialog.openDmInboxDialog(player, me, 0);
                     return 1;
                 })
-                .then(Commands.argument("target", StringArgumentType.word())
+                .then(Commands.argument("target", StringArgument.word())
                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                 getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            String targetName = StringArgumentType.getString(ctx, "target");
+                            String targetName = StringArgument.getString(ctx, "target");
                             ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                             if (target == null) {
                                 ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
@@ -494,11 +494,11 @@ public class LhtrkProfileMod implements ModInitializer {
                             ProfileDialog.openDmChatDialog(player, target, 0);
                             return 1;
                         })
-                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                        .then(Commands.argument("text", StringArgument.greedyString())
                                 .executes(ctx -> {
                                     ServerPlayer sender = ctx.getSource().getPlayerOrException();
-                                    String targetName = StringArgumentType.getString(ctx, "target");
-                                    String text = StringArgumentType.getString(ctx, "text").trim();
+                                    String targetName = StringArgument.getString(ctx, "target");
+                                    String text = StringArgument.getString(ctx, "text").trim();
                                     ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                     if (target == null) {
                                         ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
@@ -534,15 +534,15 @@ public class LhtrkProfileMod implements ModInitializer {
                             return 1;
                         }))
                 .then(Commands.literal("give")
-                        .then(Commands.argument("target", StringArgumentType.word())
+                        .then(Commands.argument("target", StringArgument.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
-                                .then(Commands.argument("badgeId", StringArgumentType.word())
+                                .then(Commands.argument("badgeId", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ProfileStorage.getBadges().keySet(), builder))
                                         .executes(ctx -> {
-                                            String targetName = StringArgumentType.getString(ctx, "target");
-                                            String badgeId = StringArgumentType.getString(ctx, "badgeId");
+                                            String targetName = StringArgument.getString(ctx, "target");
+                                            String badgeId = StringArgument.getString(ctx, "badgeId");
                                             ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                             if (target == null) {
                                                 ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
@@ -562,15 +562,15 @@ public class LhtrkProfileMod implements ModInitializer {
                                             return 1;
                                         }))))
                 .then(Commands.literal("take")
-                        .then(Commands.argument("target", StringArgumentType.word())
+                        .then(Commands.argument("target", StringArgument.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
-                                .then(Commands.argument("badgeId", StringArgumentType.word())
+                                .then(Commands.argument("badgeId", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ProfileStorage.getBadges().keySet(), builder))
                                         .executes(ctx -> {
-                                            String targetName = StringArgumentType.getString(ctx, "target");
-                                            String badgeId = StringArgumentType.getString(ctx, "badgeId");
+                                            String targetName = StringArgument.getString(ctx, "target");
+                                            String badgeId = StringArgument.getString(ctx, "badgeId");
                                             ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
                                             if (target == null) {
                                                 ctx.getSource().sendFailure(Component.literal("◇ Гравця '" + targetName + "' не знайдено."));
