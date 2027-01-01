@@ -103,7 +103,7 @@ public class LhtrkRoflMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"peacemode", "pismod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkPerms::isConsoleOrOp)
+                        .requires(LhtrkPerms.req(LhtrkPerms::isConsoleOrOp))
                         .then(Commands.literal("list")
                                 .executes(ctx -> {
                                     String list = config.peacemodeTargets.isEmpty()

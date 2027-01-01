@@ -1,5 +1,6 @@
 package lhtrk_sndct.profile;
 
+import lhtrk_sndct.core.LhtrkPerms;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import lhtrk_sndct.access.LhtrkAccessMod;
@@ -118,7 +119,7 @@ public class LhtrkProfileMod implements ModInitializer {
             // Standalone Ukrainian & English Friends commands: /друзі, /friends (extended commands only)
             for (String fCmd : new String[]{"друзі", "friends"}) {
                 dispatcher.register(Commands.literal(fCmd)
-                        .requires(LhtrkProfileMod::hasExtendedCommands)
+                        .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             ProfileStorage.updateSnapshot(player);
@@ -130,7 +131,7 @@ public class LhtrkProfileMod implements ModInitializer {
 
             // Standalone Ukrainian Showcases command: /вітрини (extended commands only)
             dispatcher.register(Commands.literal("вітрини")
-                    .requires(LhtrkProfileMod::hasExtendedCommands)
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -141,7 +142,7 @@ public class LhtrkProfileMod implements ModInitializer {
 
             // Standalone Ukrainian Private Message commands: /пп, /повідомлення (extended commands only)
             for (String dmCmd : new String[]{"пп", "повідомлення"}) {
-                dispatcher.register(buildDmCommand(dmCmd).requires(LhtrkProfileMod::hasExtendedCommands));
+                dispatcher.register(buildDmCommand(dmCmd).requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands)));
             }
 
             // Staff Badge commands: /badge, /бейдж
@@ -151,7 +152,7 @@ public class LhtrkProfileMod implements ModInitializer {
 
             // OP-only UI Tour command for automated live screenshot QA: /uitour <player> <theme> <screen>
             dispatcher.register(Commands.literal("uitour")
-                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                     .then(Commands.argument("player", StringArgumentType.word())
                             .then(Commands.argument("theme", StringArgumentType.word())
                                     .then(Commands.argument("screen", StringArgumentType.word())
@@ -205,7 +206,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // avatar / аватар (extended commands only)
         for (String avLit : new String[]{"avatar", "аватар"}) {
             LiteralArgumentBuilder<CommandSourceStack> avNode = Commands.literal(avLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands);
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands));
             for (String clrLit : new String[]{"clear", "очистити", "скинути"}) {
                 avNode.then(Commands.literal(clrLit)
                         .executes(ctx -> {
@@ -262,7 +263,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // theme / тема (extended commands only)
         for (String thLit : new String[]{"theme", "тема"}) {
             root.then(Commands.literal(thLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands)
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .then(Commands.argument("style", StringArgumentType.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
@@ -286,7 +287,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // bio / біо (extended commands only)
         for (String bioLit : new String[]{"bio", "біо"}) {
             LiteralArgumentBuilder<CommandSourceStack> bioNode = Commands.literal(bioLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands);
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands));
             for (String clrLit : new String[]{"clear", "очистити"}) {
                 bioNode.then(Commands.literal(clrLit)
                         .executes(ctx -> {
@@ -329,7 +330,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // wall / стіна (extended commands only)
         for (String wallLit : new String[]{"wall", "стіна"}) {
             root.then(Commands.literal(wallLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands)
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .then(Commands.argument("target", StringArgumentType.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
@@ -368,7 +369,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // showcases / вітрини (extended commands only)
         for (String shLit : new String[]{"showcases", "вітрини"}) {
             root.then(Commands.literal(shLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands)
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -380,7 +381,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // friends / друзі (extended commands only)
         for (String frLit : new String[]{"friends", "друзі"}) {
             root.then(Commands.literal(frLit)
-                    .requires(LhtrkProfileMod::hasExtendedCommands)
+                    .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .executes(ctx -> {
                         ServerPlayer player = ctx.getSource().getPlayerOrException();
                         ProfileStorage.updateSnapshot(player);
@@ -391,13 +392,13 @@ public class LhtrkProfileMod implements ModInitializer {
 
         // dm / пп (extended commands only)
         for (String dmLit : new String[]{"dm", "пп"}) {
-            root.then(buildDmCommand(dmLit).requires(LhtrkProfileMod::hasExtendedCommands));
+            root.then(buildDmCommand(dmLit).requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands)));
         }
 
         // Staff: title / титул
         for (String titLit : new String[]{"title", "титул"}) {
             root.then(Commands.literal(titLit)
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("target", StringArgumentType.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
@@ -426,7 +427,7 @@ public class LhtrkProfileMod implements ModInitializer {
         // Staff: clearbio / очиститибіо
         for (String cbLit : new String[]{"clearbio", "очиститибіо"}) {
             root.then(Commands.literal(cbLit)
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("target", StringArgumentType.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
@@ -518,7 +519,7 @@ public class LhtrkProfileMod implements ModInitializer {
      */
     private static LiteralArgumentBuilder<CommandSourceStack> buildBadgeCommand(String literal) {
         return Commands.literal(literal)
-                .requires(LhtrkAccessMod::hasStaffAccess)
+                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                 .then(Commands.literal("list")
                         .executes(ctx -> {
                             var badges = ProfileStorage.getBadges();
