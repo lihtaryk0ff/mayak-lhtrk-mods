@@ -3,7 +3,7 @@ package lhtrk_sndct.rofl;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import lhtrk_sndct.core.LhtrkJson;
 import lhtrk_sndct.core.LhtrkPerms;
 import net.fabricmc.api.ModInitializer;
@@ -113,20 +113,20 @@ public class LhtrkRoflMod implements ModInitializer {
                                     return 1;
                                 }))
                         .then(Commands.literal("on")
-                                .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("player", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ctx.getSource().getServer().getPlayerNames(), builder))
-                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), true))))
+                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgument.getString(ctx, "player"), true))))
                         .then(Commands.literal("off")
-                                .then(Commands.argument("player", StringArgumentType.word())
+                                .then(Commands.argument("player", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 config.peacemodeTargets, builder))
-                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), false))))
-                        .then(Commands.argument("player", StringArgumentType.word())
+                                        .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgument.getString(ctx, "player"), false))))
+                        .then(Commands.argument("player", StringArgument.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
                                 .executes(ctx -> {
-                                    String name = StringArgumentType.getString(ctx, "player");
+                                    String name = StringArgument.getString(ctx, "player");
                                     boolean enable = !isPeaceModeTarget(name);
                                     return setPeaceMode(ctx.getSource(), name, enable);
                                 })));

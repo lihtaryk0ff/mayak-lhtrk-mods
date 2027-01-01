@@ -4,8 +4,8 @@ import lhtrk_sndct.core.LhtrkPerms;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import lhtrk_sndct.access.LhtrkAccessMod;
 import lhtrk_sndct.afk.LhtrkAfkMod;
 import lhtrk_sndct.core.LhtrkJson;
@@ -251,9 +251,9 @@ public class LhtrkAdminMod implements ModInitializer {
                             RestartScheduler.startTechRestart(ctx.getSource().getServer(), RestartScheduler.getDefaultTechSeconds());
                             return 1;
                         })
-                        .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 3600))
+                        .then(Commands.argument("seconds", IntegerArgument.integer(1, 3600))
                                 .executes(ctx -> {
-                                    int seconds = IntegerArgumentType.getInteger(ctx, "seconds");
+                                    int seconds = IntegerArgument.getInteger(ctx, "seconds");
                                     RestartScheduler.startTechRestart(ctx.getSource().getServer(), seconds);
                                     return 1;
                                 }))
@@ -280,9 +280,9 @@ public class LhtrkAdminMod implements ModInitializer {
                 dispatcher.register(Commands.literal(cmd)
                         .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .executes(ctx -> fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, 32))
-                        .then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 64))
+                        .then(Commands.argument("radiusChunks", IntegerArgument.integer(1, 64))
                                 .executes(ctx -> {
-                                    int radius = IntegerArgumentType.getInteger(ctx, "radiusChunks");
+                                    int radius = IntegerArgument.getInteger(ctx, "radiusChunks");
                                     return fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, radius);
                                 })));
             }
@@ -374,9 +374,9 @@ public class LhtrkAdminMod implements ModInitializer {
                                             TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), null);
                                             return 1;
                                         }))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(0, 2000))
+                                .then(Commands.argument("count", IntegerArgument.integer(0, 2000))
                                         .executes(ctx -> {
-                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "count"));
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgument.getInteger(ctx, "count"));
                                             return 1;
                                         })))
                         .then(Commands.literal("adv")
@@ -385,23 +385,23 @@ public class LhtrkAdminMod implements ModInitializer {
                                             TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), null);
                                             return 1;
                                         }))
-                                .then(Commands.argument("count", IntegerArgumentType.integer(0, 2000))
+                                .then(Commands.argument("count", IntegerArgument.integer(0, 2000))
                                         .executes(ctx -> {
-                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "count"));
+                                            TestModeManager.setFakeAdvancements(ctx.getSource().getPlayerOrException(), IntegerArgument.getInteger(ctx, "count"));
                                             return 1;
                                         })))
                         .then(Commands.literal("xp")
-                                .then(Commands.argument("level", IntegerArgumentType.integer(0, 1000))
+                                .then(Commands.argument("level", IntegerArgument.integer(0, 1000))
                                         .executes(ctx -> {
-                                            TestModeManager.setXpLevel(ctx.getSource().getPlayerOrException(), IntegerArgumentType.getInteger(ctx, "level"));
+                                            TestModeManager.setXpLevel(ctx.getSource().getPlayerOrException(), IntegerArgument.getInteger(ctx, "level"));
                                             return 1;
                                         })))
                         .then(Commands.literal("role")
-                                .then(Commands.argument("role", StringArgumentType.word())
+                                .then(Commands.argument("role", StringArgument.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 java.util.List.of("none", "guest", "sub", "media", "moder"), builder))
                                         .executes(ctx -> {
-                                            TestModeManager.setSimulatedRole(ctx.getSource().getPlayerOrException(), StringArgumentType.getString(ctx, "role"));
+                                            TestModeManager.setSimulatedRole(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "role"));
                                             return 1;
                                         }))));
             }
