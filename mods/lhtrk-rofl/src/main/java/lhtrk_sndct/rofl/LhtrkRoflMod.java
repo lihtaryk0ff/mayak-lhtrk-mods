@@ -114,17 +114,14 @@ public class LhtrkRoflMod implements ModInitializer {
                                 }))
                         .then(Commands.literal("on")
                                 .then(Commands.argument("player", StringArgument.word())
-                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                                ctx.getSource().getServer().getPlayerNames(), builder))
+                                        .suggests(LhtrkSuggest.players())
                                         .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgument.getString(ctx, "player"), true))))
                         .then(Commands.literal("off")
                                 .then(Commands.argument("player", StringArgument.word())
-                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                                config.peacemodeTargets, builder))
+                                        .suggests(LhtrkSuggest.of(() -> config.peacemodeTargets))
                                         .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgument.getString(ctx, "player"), false))))
                         .then(Commands.argument("player", StringArgument.word())
-                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                        ctx.getSource().getServer().getPlayerNames(), builder))
+                                .suggests(LhtrkSuggest.players())
                                 .executes(ctx -> {
                                     String name = StringArgument.getString(ctx, "player");
                                     boolean enable = !isPeaceModeTarget(name);

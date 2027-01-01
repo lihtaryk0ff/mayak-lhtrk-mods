@@ -265,8 +265,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(thLit)
                     .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .then(Commands.argument("style", StringArgument.word())
-                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                    List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
+                            .suggests(LhtrkSuggest.of(List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист")))
                             .executes(ctx -> {
                                 ServerPlayer player = ctx.getSource().getPlayerOrException();
                                 String raw = StringArgument.getString(ctx, "style").trim().toLowerCase(Locale.ROOT);
@@ -332,8 +331,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(wallLit)
                     .requires(LhtrkPerms.req(LhtrkProfileMod::hasExtendedCommands))
                     .then(Commands.argument("target", StringArgument.word())
-                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                    getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                            .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                             .then(Commands.argument("text", StringArgument.greedyString())
                                     .executes(ctx -> {
                                         ServerPlayer author = ctx.getSource().getPlayerOrException();
@@ -400,8 +398,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(titLit)
                     .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("target", StringArgument.word())
-                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                    getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                            .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                             .then(Commands.argument("text", StringArgument.greedyString())
                                     .executes(ctx -> {
                                         String targetName = StringArgument.getString(ctx, "target");
@@ -429,8 +426,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(cbLit)
                     .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("target", StringArgument.word())
-                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                    getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                            .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                             .executes(ctx -> {
                                 String targetName = StringArgument.getString(ctx, "target");
                                 ProfileStorage.ProfileData target = resolveTarget(ctx.getSource().getServer(), targetName);
@@ -447,8 +443,7 @@ public class LhtrkProfileMod implements ModInitializer {
 
         // Target player profile: /профіль <нік>
         root.then(Commands.argument("target", StringArgument.word())
-                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                        getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                 .executes(ctx -> {
                     ServerPlayer viewer = ctx.getSource().getPlayerOrException();
                     String targetName = StringArgument.getString(ctx, "target");
@@ -477,8 +472,7 @@ public class LhtrkProfileMod implements ModInitializer {
                     return 1;
                 })
                 .then(Commands.argument("target", StringArgument.word())
-                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                        .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             String targetName = StringArgument.getString(ctx, "target");
@@ -535,11 +529,9 @@ public class LhtrkProfileMod implements ModInitializer {
                         }))
                 .then(Commands.literal("give")
                         .then(Commands.argument("target", StringArgument.word())
-                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                        getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                                .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                                 .then(Commands.argument("badgeId", StringArgument.word())
-                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                                ProfileStorage.getBadges().keySet(), builder))
+                                        .suggests(LhtrkSuggest.of(() -> ProfileStorage.getBadges().keySet()))
                                         .executes(ctx -> {
                                             String targetName = StringArgument.getString(ctx, "target");
                                             String badgeId = StringArgument.getString(ctx, "badgeId");
@@ -563,11 +555,9 @@ public class LhtrkProfileMod implements ModInitializer {
                                         }))))
                 .then(Commands.literal("take")
                         .then(Commands.argument("target", StringArgument.word())
-                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                        getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
+                                .suggests(LhtrkSuggest.of(server -> getSuggestedPlayerNames(server)))
                                 .then(Commands.argument("badgeId", StringArgument.word())
-                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                                ProfileStorage.getBadges().keySet(), builder))
+                                        .suggests(LhtrkSuggest.of(() -> ProfileStorage.getBadges().keySet()))
                                         .executes(ctx -> {
                                             String targetName = StringArgument.getString(ctx, "target");
                                             String badgeId = StringArgument.getString(ctx, "badgeId");

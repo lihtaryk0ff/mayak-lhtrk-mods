@@ -398,8 +398,7 @@ public class LhtrkAdminMod implements ModInitializer {
                                         })))
                         .then(Commands.literal("role")
                                 .then(Commands.argument("role", StringArgument.word())
-                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
-                                                java.util.List.of("none", "guest", "sub", "media", "moder"), builder))
+                                        .suggests(LhtrkSuggest.of(java.util.List.of("none", "guest", "sub", "media", "moder")))
                                         .executes(ctx -> {
                                             TestModeManager.setSimulatedRole(ctx.getSource().getPlayerOrException(), StringArgument.getString(ctx, "role"));
                                             return 1;
