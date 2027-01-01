@@ -162,8 +162,7 @@ public class LhtrkMilestonesMod implements ModInitializer {
 
         server.getPlayerList().broadcastSystemMessage(msg, false);
 
-        var soundEvent = selectMilestoneSound(milestone);
-        var soundHolder = BuiltInRegistries.SOUND_EVENT.wrapAsHolder(soundEvent);
+        var soundHolder = selectMilestoneSound(milestone);
         for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             p.connection.send(new ClientboundSoundPacket(
                     soundHolder,
@@ -177,15 +176,15 @@ public class LhtrkMilestonesMod implements ModInitializer {
     }
 
     /** Scales celebration fanfare with milestone magnitude: <100 orb, <200 levelup, <300 beacon select, <500 beacon activate, 500+ challenge toast. */
-    private static net.minecraft.sounds.SoundEvent selectMilestoneSound(int milestone) {
+    private static net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> selectMilestoneSound(int milestone) {
         if (milestone < 100) {
-            return SoundEvents.EXPERIENCE_ORB_PICKUP;
+            return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.EXPERIENCE_ORB_PICKUP);
         } else if (milestone < 200) {
-            return SoundEvents.PLAYER_LEVELUP;
+            return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.PLAYER_LEVELUP);
         } else if (milestone < 300) {
-            return SoundEvents.BEACON_POWER_SELECT;
+            return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.BEACON_POWER_SELECT);
         } else if (milestone < 500) {
-            return SoundEvents.BEACON_ACTIVATE;
+            return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.BEACON_ACTIVATE);
         }
         return SoundEvents.UI_TOAST_CHALLENGE_COMPLETE;
     }
