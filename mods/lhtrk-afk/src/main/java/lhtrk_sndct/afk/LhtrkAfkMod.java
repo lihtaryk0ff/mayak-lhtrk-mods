@@ -1,5 +1,6 @@
 package lhtrk_sndct.afk;
 
+import lhtrk_sndct.core.LhtrkPerms;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -183,7 +184,7 @@ public class LhtrkAfkMod implements ModInitializer {
                             return 1;
                         })
                         .then(Commands.argument("target", EntityArgument.player())
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .executes(ctx -> {
                                     ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
                                     if (isAfk(target)) {

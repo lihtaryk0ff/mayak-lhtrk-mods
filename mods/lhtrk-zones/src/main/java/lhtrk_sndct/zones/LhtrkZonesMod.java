@@ -609,8 +609,8 @@ public class LhtrkZonesMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String regRoot : new String[]{"region", "регіон", "reg", "рег"}) {
                 dispatcher.register(Commands.literal(regRoot)
-                        .requires(src -> src.getEntity() instanceof ServerPlayer sp
-                                && (LhtrkAccessMod.isConsoleOrOp(src) || LhtrkAccessMod.isFullPlayer(sp)))
+                        .requires(LhtrkPerms.req(src -> src.getEntity() instanceof ServerPlayer sp
+                                && (LhtrkAccessMod.isConsoleOrOp(src) || LhtrkAccessMod.isFullPlayer(sp))))
                         .executes(ctx -> {
                             RegionDialog.openMain(ctx.getSource().getPlayerOrException());
                             return 1;
@@ -619,7 +619,7 @@ public class LhtrkZonesMod implements ModInitializer {
 
             // OP-only UI Tour command for automated live screenshot QA: /regtour <player> <screen>
             dispatcher.register(Commands.literal("regtour")
-                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                     .then(Commands.argument("player", StringArgumentType.word())
                             .then(Commands.argument("screen", StringArgumentType.word())
                                     .executes(ctx -> {
@@ -641,8 +641,8 @@ public class LhtrkZonesMod implements ModInitializer {
 
             for (String root : new String[]{"zone", "zn"}) {
                 dispatcher.register(Commands.literal(root)
-                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
-                                || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
+                        .requires(LhtrkPerms.req(src -> LhtrkAccessMod.isConsoleOrOp(src)
+                                || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp))))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             RegionDialog.openMain(player);
@@ -702,30 +702,30 @@ public class LhtrkZonesMod implements ModInitializer {
                         .then(Commands.literal("list")
                                 .executes(ctx -> listZones(ctx.getSource())))
                         .then(Commands.literal("permanent")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
                                         .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), true, null))
                                         .then(Commands.argument("sizeChunks", IntegerArgumentType.integer(3, 15))
                                                 .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), true, IntegerArgumentType.getInteger(ctx, "sizeChunks"))))))
                         .then(Commands.literal("unpermanent")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
                                         .executes(ctx -> setZonePermanent(ctx.getSource(), StringArgumentType.getString(ctx, "target"), false, null))))
                         .then(Commands.literal("adminremove")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
                                         .executes(ctx -> adminRemoveZone(ctx.getSource(), StringArgumentType.getString(ctx, "target")))))
                         .then(Commands.literal("adminkick")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.argument("target", StringArgumentType.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
                                         .then(Commands.argument("member", StringArgumentType.word())
                                                 .executes(ctx -> adminKickMember(ctx.getSource(), StringArgumentType.getString(ctx, "target"), StringArgumentType.getString(ctx, "member"))))))
                         .then(Commands.literal("poi")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.literal("add")
                                         .then(Commands.argument("type", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("bridge", "metro", "port"), builder))
@@ -735,7 +735,7 @@ public class LhtrkZonesMod implements ModInitializer {
                                         .then(Commands.argument("name", StringArgumentType.greedyString())
                                                 .executes(ctx -> removeInfraPoi(ctx.getSource(), StringArgumentType.getString(ctx, "name").trim())))))
                         .then(Commands.literal("admin")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .then(Commands.literal("promote")
                                         .then(Commands.argument("target", StringArgumentType.word())
                                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(getZoneIdentifiers(), builder))
@@ -767,7 +767,7 @@ public class LhtrkZonesMod implements ModInitializer {
                                                 .then(Commands.argument("days", IntegerArgumentType.integer(1, 180))
                                                         .executes(ctx -> adminExtendZone(ctx.getSource(), StringArgumentType.getString(ctx, "target"), IntegerArgumentType.getInteger(ctx, "days")))))))
                         .then(Commands.literal("reload")
-                                .requires(LhtrkAccessMod::hasStaffAccess)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                                 .executes(ctx -> {
                                     reloadConfig();
                                     COOP_MANAGER.reload();
@@ -781,8 +781,8 @@ public class LhtrkZonesMod implements ModInitializer {
             // Cooperatives UI & CLI: /coop and /кооп
             for (String coopRoot : new String[]{"coop", "кооп"}) {
                 dispatcher.register(Commands.literal(coopRoot)
-                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
-                                || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp)))
+                        .requires(LhtrkPerms.req(src -> LhtrkAccessMod.isConsoleOrOp(src)
+                                || (src.getEntity() instanceof ServerPlayer sp && LhtrkAccessMod.isFullPlayer(sp))))
                         .executes(ctx -> {
                             ServerPlayer p = ctx.getSource().getPlayerOrException();
                             CoopDialog.openMain(p);
@@ -839,7 +839,7 @@ public class LhtrkZonesMod implements ModInitializer {
 
             // OP-only UI Tour command for CoopDialog QA: /cooptour <player> <screen>
             dispatcher.register(Commands.literal("cooptour")
-                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                     .then(Commands.argument("player", StringArgumentType.word())
                             .then(Commands.argument("screen", StringArgumentType.word())
                                     .executes(ctx -> {

@@ -1,5 +1,6 @@
 package lhtrk_sndct.portals;
 
+import lhtrk_sndct.core.LhtrkPerms;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -337,7 +338,7 @@ public class LhtrkPortalsMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"portal", "pt"}) {
                 dispatcher.register(Commands.literal(cmd)
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.literal("pos1")
                             .executes(ctx -> setCornerPos(ctx.getSource().getPlayerOrException(), true, ctx.getSource()::sendSuccess)))
                     .then(Commands.literal("pos2")

@@ -1,9 +1,13 @@
 package lhtrk_sndct.core;
 
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.Permissions;
+
+import java.util.function.Predicate;
 
 /**
  * Shared server operator and command-source privilege checks for LHTRK modules.
@@ -44,5 +48,23 @@ public final class LhtrkPerms {
         }
         return source.getEntity() == null
                 && source.permissions().hasPermission(Permissions.COMMANDS_OWNER);
+    }
+
+    /**
+     * Wraps a {@link CommandSourceStack} predicate in Fabric 26.4+'s {@link PermissionPredicates#custom}
+     * so Brigadier {@code .requires(...)} passes {@code CommandBox.convertNodePermissionCheck}.
+     */
+    public static Predicate<CommandSourceStack> req(Predicate<CommandSourceStack> check) {
+        return PermissionPredicates.custom(ctx -> {
+            CommandSourceStack src = ctx.get(PermissionContext.COMMAND_SOURCE_STACK);
+            if (src != null) {
+                return check.test(src);
+            }
+            var entity = ctx.get(PermissionContext.ENTITY);
+            if (entity instanceof ServerPlayer sp) {
+                return check.test(sp.createCommandSourceStack());
+            }
+            return false;
+        }, false);
     }
 }

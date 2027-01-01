@@ -1,5 +1,6 @@
 package lhtrk_sndct.admin;
 
+import lhtrk_sndct.core.LhtrkPerms;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
@@ -194,7 +195,7 @@ public class LhtrkAdminMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String cmd : new String[]{"mayak", "mk"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
+                        .requires(LhtrkPerms.req(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source)))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             teleportToDimensionSpawn(self, LhtrkAccessMod.MAYAK_DIM, adminConfig.mayakWorldName, 0x00F5D4);
@@ -213,7 +214,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"overworld", "ow"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
+                        .requires(LhtrkPerms.req(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source)))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             teleportToDimensionSpawn(self, Level.OVERWORLD, adminConfig.overworldName, 0x55FF55);
@@ -232,7 +233,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"setmayakspawn", "sms"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source))
+                        .requires(LhtrkPerms.req(source -> source.getEntity() instanceof ServerPlayer && LhtrkAccessMod.hasStaffAccess(source)))
                         .executes(ctx -> {
                             ServerPlayer self = ctx.getSource().getPlayerOrException();
                             LhtrkAccessMod.setMayakSpawn(self.getX(), self.getY(), self.getZ());
@@ -245,7 +246,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmdName : new String[]{"techrestart", "trestart", "tr"}) {
                 dispatcher.register(Commands.literal(cmdName)
-                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .executes(ctx -> {
                             RestartScheduler.startTechRestart(ctx.getSource().getServer(), RestartScheduler.getDefaultTechSeconds());
                             return 1;
@@ -268,7 +269,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"lhtrkreload", "lr"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .executes(ctx -> {
                             reloadAllConfigs(ctx.getSource());
                             return 1;
@@ -277,7 +278,7 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"fixmayakmap", "fmm"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .executes(ctx -> fixMayakHeightmaps(ctx.getSource().getServer(), ctx.getSource()::sendSuccess, 32))
                         .then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 64))
                                 .executes(ctx -> {
@@ -288,8 +289,8 @@ public class LhtrkAdminMod implements ModInitializer {
 
             for (String cmd : new String[]{"testmode", "tm"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(src -> LhtrkAccessMod.isConsoleOrOp(src)
-                                || (src.getEntity() instanceof ServerPlayer sp && TestModeManager.isInTestMode(sp)))
+                        .requires(LhtrkPerms.req(src -> LhtrkAccessMod.isConsoleOrOp(src)
+                                || (src.getEntity() instanceof ServerPlayer sp && TestModeManager.isInTestMode(sp))))
                         .executes(ctx -> {
                             if (ctx.getSource().getEntity() instanceof ServerPlayer sp) {
                                 TestModeGui.open(sp);
@@ -308,7 +309,7 @@ public class LhtrkAdminMod implements ModInitializer {
                                     return 1;
                                 }))
                         .then(Commands.literal("players")
-                                .requires(LhtrkAccessMod::isConsoleOrOp)
+                                .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                                 .executes(ctx -> {
                                     TestModeGui.openPlayerPicker(ctx.getSource().getPlayerOrException());
                                     return 1;
@@ -318,14 +319,14 @@ public class LhtrkAdminMod implements ModInitializer {
                         .then(Commands.literal("on")
                                 .executes(ctx -> TestModeManager.enable(ctx.getSource().getPlayerOrException(), LOGGER))
                                 .then(Commands.argument("target", EntityArgument.player())
-                                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                                        .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                                         .executes(ctx -> TestModeManager.enableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER))))
                         .then(Commands.literal("off")
                                 .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, false))
                                 .then(Commands.literal("stay")
                                         .executes(ctx -> TestModeManager.disable(ctx.getSource().getPlayerOrException(), LOGGER, true)))
                                 .then(Commands.argument("target", EntityArgument.player())
-                                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                                        .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                                         .executes(ctx -> TestModeManager.disableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER, false))
                                         .then(Commands.literal("stay")
                                                 .executes(ctx -> TestModeManager.disableFor(ctx.getSource(), EntityArgument.getPlayer(ctx, "target"), LOGGER, true)))))

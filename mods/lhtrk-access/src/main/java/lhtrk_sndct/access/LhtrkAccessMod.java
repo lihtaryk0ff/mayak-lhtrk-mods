@@ -714,8 +714,8 @@ public class LhtrkAccessMod implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             for (String crCmd : new String[]{"creative", "креатив", "cr"}) {
                 dispatcher.register(Commands.literal(crCmd)
-                        .requires(src -> src.getEntity() instanceof ServerPlayer sp
-                                && (isConsoleOrOp(src) || isInTestMode(sp)))
+                        .requires(LhtrkPerms.req(src -> src.getEntity() instanceof ServerPlayer sp
+                                && (isConsoleOrOp(src) || isInTestMode(sp))))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             boolean opDirect = isConsoleOrOp(ctx.getSource()) && !isInTestMode(player);
@@ -786,9 +786,9 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String svCmd : new String[]{"survival", "основа", "маяк", "hub", "виживання", "назад"}) {
                 dispatcher.register(Commands.literal(svCmd)
-                        .requires(src -> accessConfig.creativeServerMode
+                        .requires(LhtrkPerms.req(src -> accessConfig.creativeServerMode
                                 || isConsoleOrOp(src)
-                                || (src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp)))
+                                || (src.getEntity() instanceof ServerPlayer sp && isInTestMode(sp))))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             if (!accessConfig.creativeServerMode) {
@@ -806,7 +806,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             dispatcher.register(Commands.literal("sub")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("player", StringArgumentType.word())
                             .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     ctx.getSource().getServer().getPlayerNames(), builder))
@@ -843,7 +843,7 @@ public class LhtrkAccessMod implements ModInitializer {
                             })));
 
             dispatcher.register(Commands.literal("unsub")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("player", StringArgumentType.word())
                             .suggests((ctx, builder) -> {
                                 List<String> names = new ArrayList<>();
@@ -889,7 +889,7 @@ public class LhtrkAccessMod implements ModInitializer {
                             })));
 
             var sublistNode = dispatcher.register(Commands.literal("sublist")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(ctx -> {
                         if (PLAYERS_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Гравців (subscribers.json) порожній."), false);
@@ -901,11 +901,11 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("sl")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(sublistNode.getCommand()));
 
             var subreloadNode = dispatcher.register(Commands.literal("subreload")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(ctx -> {
                         loadSubscribers();
                         loadMedia();
@@ -922,12 +922,12 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("sr")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(subreloadNode.getCommand()));
 
             for (String cmd : new String[]{"media", "md"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .then(Commands.literal("link")
                                 .then(Commands.argument("player", StringArgumentType.word())
                                         .suggests((ctx, builder) -> LhtrkSuggest.suggest(
@@ -982,7 +982,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             dispatcher.register(Commands.literal("stream")
-                    .requires(source -> source.getEntity() instanceof ServerPlayer sp && (isMedia(sp) || isConsoleOrOp(source)))
+                    .requires(LhtrkPerms.req(source -> source.getEntity() instanceof ServerPlayer sp && (isMedia(sp) || isConsoleOrOp(source))))
                     .then(Commands.literal("off")
                             .then(Commands.argument("platform", StringArgumentType.word())
                                     .suggests((ctx, builder) -> LhtrkSuggest.suggest(List.of("twitch", "youtube"), builder))
@@ -1003,7 +1003,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"unmedia", "unmd"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::hasStaffAccess)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         MEDIA_WHITELIST.stream().map(s -> s.name).toList(), builder))
@@ -1034,7 +1034,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             var medialistNode = dispatcher.register(Commands.literal("medialist")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(ctx -> {
                         if (MEDIA_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Медіа (media.json) порожній."), false);
@@ -1051,7 +1051,7 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("ml")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .executes(medialistNode.getCommand()));
 
             dispatcher.register(Commands.literal("stuck")
@@ -1100,7 +1100,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"moder", "mod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
@@ -1132,7 +1132,7 @@ public class LhtrkAccessMod implements ModInitializer {
 
             for (String cmd : new String[]{"unmoder", "unmod"}) {
                 dispatcher.register(Commands.literal(cmd)
-                        .requires(LhtrkAccessMod::isConsoleOrOp)
+                        .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                         .then(Commands.argument("player", StringArgumentType.word())
                                 .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         MODER_WHITELIST.stream().map(s -> s.name).toList(), builder))
@@ -1163,7 +1163,7 @@ public class LhtrkAccessMod implements ModInitializer {
             }
 
             var moderlistNode = dispatcher.register(Commands.literal("moderlist")
-                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                     .executes(ctx -> {
                         if (MODER_WHITELIST.isEmpty()) {
                             ctx.getSource().sendSuccess(() -> Component.literal("◇ Список Модерів (moder.json) порожній."), false);
@@ -1175,11 +1175,11 @@ public class LhtrkAccessMod implements ModInitializer {
                         return 1;
                     }));
             dispatcher.register(Commands.literal("modlist")
-                    .requires(LhtrkAccessMod::isConsoleOrOp)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::isConsoleOrOp))
                     .executes(moderlistNode.getCommand()));
 
             dispatcher.register(Commands.literal("k")
-                    .requires(LhtrkAccessMod::hasStaffAccess)
+                    .requires(LhtrkPerms.req(LhtrkAccessMod::hasStaffAccess))
                     .then(Commands.argument("target", EntityArgument.player())
                             .executes(ctx -> {
                                 ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
