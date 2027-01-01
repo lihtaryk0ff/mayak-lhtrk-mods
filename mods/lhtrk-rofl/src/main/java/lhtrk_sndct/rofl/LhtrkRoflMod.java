@@ -12,7 +12,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import lhtrk_sndct.core.LhtrkSuggest;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
@@ -114,16 +114,16 @@ public class LhtrkRoflMod implements ModInitializer {
                                 }))
                         .then(Commands.literal("on")
                                 .then(Commands.argument("player", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ctx.getSource().getServer().getPlayerNames(), builder))
                                         .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), true))))
                         .then(Commands.literal("off")
                                 .then(Commands.argument("player", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 config.peacemodeTargets, builder))
                                         .executes(ctx -> setPeaceMode(ctx.getSource(), StringArgumentType.getString(ctx, "player"), false))))
                         .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         ctx.getSource().getServer().getPlayerNames(), builder))
                                 .executes(ctx -> {
                                     String name = StringArgumentType.getString(ctx, "player");

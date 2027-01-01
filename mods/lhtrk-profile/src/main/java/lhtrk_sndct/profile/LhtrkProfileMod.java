@@ -10,7 +10,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import lhtrk_sndct.core.LhtrkSuggest;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -264,7 +264,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(thLit)
                     .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("style", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     List.of("mono_dark", "mayak_light", "book", "grimoire", "темна", "світла", "сувій", "аметист"), builder))
                             .executes(ctx -> {
                                 ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -331,7 +331,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(wallLit)
                     .requires(LhtrkProfileMod::hasExtendedCommands)
                     .then(Commands.argument("target", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                             .then(Commands.argument("text", StringArgumentType.greedyString())
                                     .executes(ctx -> {
@@ -399,7 +399,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(titLit)
                     .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("target", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                             .then(Commands.argument("text", StringArgumentType.greedyString())
                                     .executes(ctx -> {
@@ -428,7 +428,7 @@ public class LhtrkProfileMod implements ModInitializer {
             root.then(Commands.literal(cbLit)
                     .requires(LhtrkAccessMod::hasStaffAccess)
                     .then(Commands.argument("target", StringArgumentType.word())
-                            .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                            .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                     getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                             .executes(ctx -> {
                                 String targetName = StringArgumentType.getString(ctx, "target");
@@ -446,7 +446,7 @@ public class LhtrkProfileMod implements ModInitializer {
 
         // Target player profile: /профіль <нік>
         root.then(Commands.argument("target", StringArgumentType.word())
-                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                 .executes(ctx -> {
                     ServerPlayer viewer = ctx.getSource().getPlayerOrException();
@@ -476,7 +476,7 @@ public class LhtrkProfileMod implements ModInitializer {
                     return 1;
                 })
                 .then(Commands.argument("target", StringArgumentType.word())
-                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                 getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                         .executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -534,10 +534,10 @@ public class LhtrkProfileMod implements ModInitializer {
                         }))
                 .then(Commands.literal("give")
                         .then(Commands.argument("target", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                 .then(Commands.argument("badgeId", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ProfileStorage.getBadges().keySet(), builder))
                                         .executes(ctx -> {
                                             String targetName = StringArgumentType.getString(ctx, "target");
@@ -562,10 +562,10 @@ public class LhtrkProfileMod implements ModInitializer {
                                         }))))
                 .then(Commands.literal("take")
                         .then(Commands.argument("target", StringArgumentType.word())
-                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                         getSuggestedPlayerNames(ctx.getSource().getServer()), builder))
                                 .then(Commands.argument("badgeId", StringArgumentType.word())
-                                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        .suggests((ctx, builder) -> LhtrkSuggest.suggest(
                                                 ProfileStorage.getBadges().keySet(), builder))
                                         .executes(ctx -> {
                                             String targetName = StringArgumentType.getString(ctx, "target");
