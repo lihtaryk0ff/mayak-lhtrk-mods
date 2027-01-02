@@ -79,7 +79,7 @@ public final class BlueMapBridge {
             "mayak.png", "public.png", "medieval.png", "fantasy.png", "modern.png",
             "eastern.png", "nordic.png", "steampunk.png", "cyberpunk.png", "gothic.png",
             "desert.png", "nature.png", "nautical.png", "farm.png", "city.png",
-            "other.png", "bridge.png", "metro.png", "port.png"
+            "other.png", "bridge.png", "metro.png", "port.png", "trade_hall.png"
     };
     private static final String[] BUNDLED_PORTAL_ICONS = {
             "portal_overworld.png", "portal_creative.png", "portal_mayak.png"
@@ -332,14 +332,14 @@ public final class BlueMapBridge {
                 tempSet.put("tsub_" + z.id + "_" + sub.slotCol + "_" + sub.slotRow + "_" + sIdx, subMarker);
             }
 
-            // Custom POI icon at the zone center
+            // Custom POI icon at the zone center (elevated above island hills so it is never occluded)
             String iconPath = resolveZoneIcon(z, style);
             POIMarker iconMarker = POIMarker.builder()
                     .label(labelPrefix + z.name)
                     .detail(detailHtml)
-                    .position(centerX, markerY + 2.0, centerZ)
+                    .position(centerX, 108.0, centerZ)
                     .icon(iconPath, 16, 16)
-                    .maxDistance(1200)
+                    .maxDistance(2500)
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
 
