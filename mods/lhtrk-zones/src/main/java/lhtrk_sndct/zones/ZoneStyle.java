@@ -12,24 +12,24 @@ import java.util.List;
  *
  * <p>Each constant defines its serialized config ID, Ukrainian display label, SGUI menu icon item,
  * RGB/hex accent color (used for ActionBar notifications and BlueMap polygon fill/outline), and
- * BlueMap SVG marker icon path under {@code assets/zones/}.
+ * BlueMap PNG marker icon path under {@code assets/zones/}.
  */
 public enum ZoneStyle {
-    MEDIEVAL("medieval", "Середньовіччя", Items.STONE_BRICKS, 0xF4C430, "#F4C430", "assets/zones/medieval.svg"),
-    FANTASY("fantasy", "Фентезі", Items.AMETHYST_CLUSTER, 0xA855F7, "#A855F7", "assets/zones/fantasy.svg"),
-    HITECH("hitech", "Хай-тек", Items.QUARTZ_BLOCK, 0x38BDF8, "#38BDF8", "assets/zones/modern.svg"),
-    MODERN("modern", "Модерн", Items.PRISMARINE_BRICKS, 0x00F5D4, "#00F5D4", "assets/zones/modern.svg"),
-    EASTERN("eastern", "Східний", Items.CHERRY_SAPLING, 0xFF4D6D, "#FF4D6D", "assets/zones/eastern.svg"),
-    NORDIC("nordic", "Скандинавія", Items.SPRUCE_LOG, 0x60A5FA, "#60A5FA", "assets/zones/nordic.svg"),
-    STEAMPUNK("steampunk", "Стімпанк", Items.COPPER_INGOT, 0xD97706, "#D97706", "assets/zones/steampunk.svg"),
-    CYBERPUNK("cyberpunk", "Кіберпанк", Items.SEA_LANTERN, 0xEC4899, "#EC4899", "assets/zones/cyberpunk.svg"),
-    GOTHIC("gothic", "Готика", Items.DEEPSLATE_BRICKS, 0x818CF8, "#818CF8", "assets/zones/gothic.svg"),
-    DESERT("desert", "Античний / Пустеля", Items.CHISELED_SANDSTONE, 0xFBBF24, "#FBBF24", "assets/zones/desert.svg"),
-    NATURE("nature", "Природний / Ельфійський", Items.MOSS_BLOCK, 0x22C55E, "#22C55E", "assets/zones/nature.svg"),
-    NAUTICAL("nautical", "Морський / Портовий", Items.OAK_BOAT, 0x38BDF8, "#38BDF8", "assets/zones/nautical.svg"),
-    FARM("farm", "Ферми / Техно", Items.WHEAT, 0x4ADE80, "#4ADE80", "assets/zones/farm.svg"),
-    CITY("city", "Спільне місто", Items.BELL, 0xF97316, "#F97316", "assets/zones/city.svg"),
-    OTHER("other", "Вільний стиль", Items.PAINTING, 0x94A3B8, "#94A3B8", "assets/zones/other.svg");
+    MEDIEVAL("medieval", "Середньовіччя", Items.STONE_BRICKS, 0xF4C430, "#F4C430", "assets/zones/medieval.png"),
+    FANTASY("fantasy", "Фентезі", Items.AMETHYST_CLUSTER, 0xA855F7, "#A855F7", "assets/zones/fantasy.png"),
+    HITECH("hitech", "Хай-тек", Items.QUARTZ_BLOCK, 0x38BDF8, "#38BDF8", "assets/zones/modern.png"),
+    MODERN("modern", "Модерн", Items.PRISMARINE_BRICKS, 0x00F5D4, "#00F5D4", "assets/zones/modern.png"),
+    EASTERN("eastern", "Східний", Items.CHERRY_SAPLING, 0xFF4D6D, "#FF4D6D", "assets/zones/eastern.png"),
+    NORDIC("nordic", "Скандинавія", Items.SPRUCE_LOG, 0x60A5FA, "#60A5FA", "assets/zones/nordic.png"),
+    STEAMPUNK("steampunk", "Стімпанк", Items.COPPER_INGOT, 0xD97706, "#D97706", "assets/zones/steampunk.png"),
+    CYBERPUNK("cyberpunk", "Кіберпанк", Items.SEA_LANTERN, 0xEC4899, "#EC4899", "assets/zones/cyberpunk.png"),
+    GOTHIC("gothic", "Готика", Items.DEEPSLATE_BRICKS, 0x818CF8, "#818CF8", "assets/zones/gothic.png"),
+    DESERT("desert", "Античний / Пустеля", Items.CHISELED_SANDSTONE, 0xFBBF24, "#FBBF24", "assets/zones/desert.png"),
+    NATURE("nature", "Природний / Ельфійський", Items.MOSS_BLOCK, 0x22C55E, "#22C55E", "assets/zones/nature.png"),
+    NAUTICAL("nautical", "Морський / Портовий", Items.OAK_BOAT, 0x38BDF8, "#38BDF8", "assets/zones/nautical.png"),
+    FARM("farm", "Ферми / Техно", Items.WHEAT, 0x4ADE80, "#4ADE80", "assets/zones/farm.png"),
+    CITY("city", "Спільне місто", Items.BELL, 0xF97316, "#F97316", "assets/zones/city.png"),
+    OTHER("other", "Вільний стиль", Items.PAINTING, 0x94A3B8, "#94A3B8", "assets/zones/other.png");
 
     public final String id;
     public final String displayName;

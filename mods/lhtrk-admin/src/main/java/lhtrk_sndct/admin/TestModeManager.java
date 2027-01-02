@@ -314,6 +314,10 @@ public final class TestModeManager {
 
     public static int cycleFlightSpeed(ServerPlayer player) {
         if (player == null) return 1;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return 1;
+        }
         int cur = getFlightSpeedLevel(player);
         int next = (cur % 3) + 1;
         FLIGHT_SPEED_LEVEL.put(player.getUUID(), next);
@@ -325,6 +329,10 @@ public final class TestModeManager {
 
     public static void setXpLevel(ServerPlayer player, int level) {
         if (player == null) return;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return;
+        }
         int clamped = Math.max(0, Math.min(1000, level));
         player.experienceLevel = clamped;
         player.experienceProgress = 0.0F;
@@ -335,6 +343,10 @@ public final class TestModeManager {
 
     public static void resetTestSettings(ServerPlayer player) {
         if (player == null) return;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return;
+        }
         UUID id = player.getUUID();
         PORTAL_LEVEL_CHECK.remove(id);
         FAKE_ADVANCEMENTS.remove(id);
@@ -455,6 +467,10 @@ public final class TestModeManager {
 
     public static int clearTestInventory(ServerPlayer player, Logger logger) {
         if (storeDir == null) return 0;
+        if (!isInTestMode(player)) {
+            player.sendSystemMessage(Component.literal("◇ Спочатку увімкни тест-мод (/tm on).").withColor(0xFF2A85));
+            return 0;
+        }
         try {
             Files.deleteIfExists(testInvPath(player));
             if (isInTestMode(player)) {
