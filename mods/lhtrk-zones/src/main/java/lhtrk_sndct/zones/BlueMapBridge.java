@@ -12,8 +12,12 @@ import de.bluecolored.bluemap.api.math.Shape;
 import java.awt.geom.Area;
 import java.awt.geom.PathIterator;
 import java.awt.geom.Rectangle2D;
+import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -71,8 +75,49 @@ public final class BlueMapBridge {
         BlueMapAPI.getInstance().ifPresent(api -> syncWithApi(api, mapId, zones, infra, bufferBlocks));
     }
 
+    private static final String[] BUNDLED_ZONE_ICONS = {
+            "mayak.png", "public.png", "medieval.png", "fantasy.png", "modern.png",
+            "eastern.png", "nordic.png", "steampunk.png", "cyberpunk.png", "gothic.png",
+            "desert.png", "nature.png", "nautical.png", "farm.png", "city.png",
+            "other.png", "bridge.png", "metro.png", "port.png"
+    };
+    private static final String[] BUNDLED_PORTAL_ICONS = {
+            "portal_overworld.png", "portal_creative.png", "portal_mayak.png"
+    };
+
+    private static void deployBundledAssets(BlueMapAPI api) {
+        try {
+            Path webRoot = api.getWebApp().getWebRoot();
+            copyBundledGroup(webRoot, "zones", BUNDLED_ZONE_ICONS);
+            copyBundledGroup(webRoot, "portals", BUNDLED_PORTAL_ICONS);
+        } catch (Exception e) {
+            LhtrkZonesMod.LOGGER.warn("BlueMap: не вдалося розгорнути іконки у webroot: {}", e.getMessage());
+        }
+    }
+
+    private static void copyBundledGroup(Path webRoot, String folder, String[] files) {
+        Path targetDir = webRoot.resolve("assets").resolve(folder);
+        try {
+            Files.createDirectories(targetDir);
+        } catch (Exception e) {
+            LhtrkZonesMod.LOGGER.warn("BlueMap: помилка створення директорії {}: {}", targetDir, e.getMessage());
+            return;
+        }
+        ClassLoader cl = BlueMapBridge.class.getClassLoader();
+        for (String name : files) {
+            String resPath = "bluemap_assets/" + folder + "/" + name;
+            try (InputStream in = cl.getResourceAsStream(resPath)) {
+                if (in == null) continue;
+                Files.copy(in, targetDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception e) {
+                LhtrkZonesMod.LOGGER.warn("BlueMap: помилка копіювання {}: {}", resPath, e.getMessage());
+            }
+        }
+    }
+
     private static void syncWithApi(BlueMapAPI api, String mapId, List<LhtrkZonesMod.ZoneEntry> zones,
                                     List<LhtrkZonesMod.InfraPoi> infra, int bufferBlocks) {
+        deployBundledAssets(api);
         Optional<BlueMapMap> optMap = api.getMap(mapId);
         if (optMap.isEmpty()) {
             LhtrkZonesMod.LOGGER.warn("BlueMap: карту '{}' не знайдено, маркери зон пропущено.", mapId);
@@ -293,7 +338,7 @@ public final class BlueMapBridge {
                     .label(labelPrefix + z.name)
                     .detail(detailHtml)
                     .position(centerX, markerY + 2.0, centerZ)
-                    .icon(iconPath, 14, 14)
+                    .icon(iconPath, 16, 16)
                     .maxDistance(1200)
                     .build();
             iconsSet.put("icon_" + z.id, iconMarker);
@@ -327,10 +372,10 @@ public final class BlueMapBridge {
         // Infrastructure markers (bridges, metro, ports)
         for (LhtrkZonesMod.InfraPoi poi : infra) {
             String icon = switch (poi.type) {
-                case "bridge" -> "assets/zones/bridge.svg";
-                case "metro" -> "assets/zones/metro.svg";
-                case "port" -> "assets/zones/port.svg";
-                default -> "assets/zones/other.svg";
+                case "bridge" -> "assets/zones/bridge.png";
+                case "metro" -> "assets/zones/metro.png";
+                case "port" -> "assets/zones/port.png";
+                default -> "assets/zones/other.png";
             };
             String typeLabel = switch (poi.type) {
                 case "bridge" -> "Міст";
@@ -346,7 +391,7 @@ public final class BlueMapBridge {
                     .label(poi.name)
                     .detail(poiDetail)
                     .position(poi.x, poi.y, poi.z)
-                    .icon(icon, 14, 14)
+                    .icon(icon, 16, 16)
                     .maxDistance(2000)
                     .build();
             infraSet.put(poi.id, m);
@@ -504,8 +549,8 @@ public final class BlueMapBridge {
     }
 
     private static String resolveZoneIcon(LhtrkZonesMod.ZoneEntry z, ZoneStyle style) {
-        if ("mayak_island".equals(z.id)) return "assets/zones/mayak.svg";
-        if ("public_build_island".equals(z.id)) return "assets/zones/public.svg";
+        if ("mayak_island".equals(z.id)) return "assets/zones/mayak.png";
+        if ("public_build_island".equals(z.id)) return "assets/zones/public.png";
         return style.iconPath;
     }
 
